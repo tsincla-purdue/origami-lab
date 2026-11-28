@@ -126,8 +126,8 @@ export function lmstudioController(model: string, {
   const native = interaction === 'native-tools';
   const exploration = explorationMode(requestedMode, native);
   const baseline = interaction === 'structured';
-  const prompt = (baseline ? instructions : motorInstructions(native)) + (exploration === 'bayesian'
-    ? '\n\nThe separate learning field estimates how much the host predictor learns about outcome probabilities, in bits.' : '');
+  // Keep the system prompt identical in task and Bayesian runs; only the returned learning data differs.
+  const prompt = baseline ? instructions : motorInstructions(native);
   const inputBudget = integer('context', context, 512, 16384) - tokens - 128;
   const parameters = native ? {tools, tool_choice: 'auto', parallel_tool_calls: false} :
     {response_format: {type: 'json_schema', json_schema: {name: 'clydie_action', strict: true, schema: baseline ? format : motorFormat}}};

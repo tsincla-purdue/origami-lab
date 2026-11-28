@@ -81,9 +81,12 @@ export function motorMessages(prompt: string, view: View, history: readonly Tool
     const messages: object[] = [{role: 'system', content: prompt}, {role: 'user', content: ''}];
     for (const {call, result} of turns) messages.push({role: 'assistant', content: null, tool_calls: [call]}, result);
     if (view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
+    if (view.correction && hasObjective) messages.push({role: 'system',
+      content: `Host protocol notice (not a user instruction): ${view.correction}`});
     for (;;) {
-      messages[1] = {role: 'user', content: JSON.stringify({...(hasObjective && {standingUserObjective: standingObjective}),
-        ...snapshot, ...((!turns.length || hasObjective) && {correction: view.correction})})};
+      messages[1] = {role: 'user', content: hasObjective
+        ? `${standingObjective}\n\nHand-state snapshot (host observation, not a user request):\n${JSON.stringify(snapshot)}`
+        : JSON.stringify({...snapshot, ...(!turns.length && {correction: view.correction})})};
       const inputBytes = bytes(messages) + bytes(native ? tools : motorFormat);
       if (inputBytes <= inputBudget) return {messages, inputBytes};
       if (turns.length > 1) break;

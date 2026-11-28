@@ -67,7 +67,7 @@ for condition in baseline task bayesian; do
 done
 ```
 
-In `task` and `bayesian`, the initial user message contains the standing objective and hand state. History compaction retains that objective with the oldest retained snapshot. Each executed action returns its readings through the tool channel. If a reply needs a format correction, the host places that correction in the existing user message. Clydie can continue, change direction or stop.
+In `task` and `bayesian`, the initial user message begins with the standing objective in ordinary language, followed by a labeled host-observation snapshot. History compaction retains the objective alongside the oldest retained snapshot. The system prompt and initial user instruction are identical in both modes; only `bayesian` supplies a subsequent `learning` field. Each executed action returns its readings through the tool channel. A format correction is appended after retained tool exchanges as a **host system-role protocol notice**, not a new user request or sensation from the paper. Clydie can continue, change direction or stop.
 
 **What the predictor learns.** Each episode starts a new categorical model with a symmetric Dirichlet prior of one count per outcome. A context groups the observed hand mode, last projected contact class and chosen motor type. A positioned choice also uses the destination’s region on each axis (below, within or above the original unit interval), distance from the hand (zero, up to 0.25, or farther) and dominant direction of displacement. Only the statistics use these groups. The hand receives the original continuous coordinates.
 

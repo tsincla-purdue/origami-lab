@@ -7,6 +7,11 @@ const view: View = {handMode: 'idle', motor: {x: 0, y: 0}, nextMotorIndex: 0, re
   inquiryNotebook: [], omittedInquiryNotes: 0};
 const quiet = {motor: view.motor, snapped: false, outcome: null, contact: null, proximity: 0, events: [], omittedEvents: 0};
 const flip = {action: 'flip'} as const;
+const objectivePrefix = `${standingObjective}\n\nHand-state snapshot (host observation, not a user request):\n`;
+function objectiveSnapshot(content: string) {
+  expect(content.startsWith(objectivePrefix)).toBe(true);
+  return JSON.parse(content.slice(objectivePrefix.length));
+}
 
 it('computes posterior-to-prior Dirichlet KL and its predictive expectation in bits', () => {
   const model = createCuriosity();
@@ -90,14 +95,15 @@ it('keeps the task in one user message through compaction and learns once per ex
     expect(requests).toHaveLength(5);
     for (const [i, {messages}] of requests.entries()) {
       expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
-      expect(JSON.parse(messages[1].content).standingUserObjective).toBe(standingObjective);
       expect(messages[1].role).toBe('user');
+      expect(objectiveSnapshot(messages[1].content)).not.toHaveProperty('correction');
       expect(messages.filter(m => m.role !== 'user').some(m => m.content?.includes(standingObjective))).toBe(false);
-      if (i) expect(messages.at(-1)?.role).toBe('tool');
+      if (i) expect(messages.at(-1)?.role).toBe(i === 3 ? 'system' : 'tool');
     }
-    expect(JSON.parse(requests[0].messages[1].content)).toMatchObject({nextMotorIndex: 0, motor: {x: 0, y: 0}});
-    expect(JSON.parse(requests[3].messages[1].content).correction).toBeTruthy();
-    expect(JSON.parse(requests[4].messages[1].content).nextMotorIndex).toBeGreaterThan(0);
+    expect(objectiveSnapshot(requests[0].messages[1].content)).toMatchObject({nextMotorIndex: 0, motor: {x: 0, y: 0}});
+    expect(requests[3].messages.at(-1)).toMatchObject({role: 'system',
+      content: expect.stringContaining('Host protocol notice (not a user instruction): Request exactly one motor function.')});
+    expect(objectiveSnapshot(requests[4].messages[1].content).nextMotorIndex).toBeGreaterThan(0);
     expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
     if (mode === 'task') {
       expect(r.curiosity).toBeUndefined();
@@ -129,6 +135,25 @@ it('keeps the task in one user message through compaction and learns once per ex
       expect(() => replayEpisode(copy)).toThrow(/disagrees/);
     }
   }
+});
+
+it('keeps task and Bayesian instructions identical before feedback', async () => {
+  const choice: Choice[] = [{action: 'stop'}];
+  const task = await simulate(choice, 'task');
+  const bayesian = await simulate(choice, 'bayesian');
+  expect(task.requests[0].messages).toEqual(bayesian.requests[0].messages);
+  expect(task.r.controller.instructions).toBe(bayesian.r.controller.instructions);
+  expect(replayEpisode(task.r).status).toBe('verified');
+  expect(replayEpisode(bayesian.r).status).toBe('verified');
+});
+
+it('keeps a first-choice protocol correction out of the standing user instruction', async () => {
+  const {r, requests} = await simulate(['invalid', {action: 'stop'}], 'task');
+  const messages = requests[1].messages;
+  expect(messages.map(m => m.role)).toEqual(['system', 'user', 'system']);
+  expect(objectiveSnapshot(messages[1].content).correction).toBeUndefined();
+  expect(messages[2].content).toContain('Host protocol notice (not a user instruction)');
+  expect(replayEpisode(r).status).toBe('verified');
 });
 
 it('scores only the executed prefix of an interrupted move and starts fresh each episode', async () => {
