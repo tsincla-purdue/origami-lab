@@ -6,7 +6,7 @@ import {defaults, observe, lmstudioController, importExperiment, ollamaControlle
   serializeExperiment, summarize} from '../.clydie-build/episode.js';
 
 const options = Object.fromEntries([
-  'controller', 'interaction', 'lmstudio-info', 'model', 'endpoint', 'seed', 'temperature', 'top-p', 'tokens', 'context',
+  'controller', 'interaction', 'exploration-mode', 'lmstudio-info', 'model', 'endpoint', 'seed', 'temperature', 'top-p', 'tokens', 'context',
   'max-commands', 'max-decisions', 'duration-ms', 'timeout-ms', 'step', 'pixels-per-unit',
   'trajectory-limit', 'sensory-limit', 'recent-limit', 'notebook-limit', 'initial', 'output', 'export',
 ].map(key => [key, {type: 'string'}]));
@@ -22,6 +22,7 @@ function inspect(record) {
   const motors = [...record.trajectory.entries, ...record.overflow];
   console.log('Controller', record.controller.type, record.controller.model ?? record.controller.policy, 'seed', record.controller.seed ?? record.controller.options?.seed);
   if (record.controller.type === 'lmstudio') console.log('Interaction', record.controller.interaction ?? 'structured', record.controller.serverInfo ?? '');
+  if (record.controller.explorationMode) console.log('Exploration', record.controller.explorationMode, record.curiosity ?? '');
   console.log('Tactile trajectory', record.trajectory.truncated ? 'incomplete' : 'complete');
   for (const [i, d] of record.decisions.entries()) {
     console.log(`\nDecision ${i + 1} before motor ${d.motorStart}`);
@@ -31,6 +32,7 @@ function inspect(record) {
       if (record.version === 2) console.log('Inquiry (model), visible before choice', JSON.stringify(d.view.inquiryNotebook));
     }
     console.log(record.controller.interaction === 'native-tools' ? 'Tool request (model, raw message)' : 'Controller reply', d.raw ?? '(no reply)');
+    if (d.prediction) console.log('Bayesian prediction (host, before action)', JSON.stringify(d.prediction));
     if (d.tool) console.log('Tool feedback (host)', d.tool.result.tool_call_id, d.tool.result.content);
     if (d.choice?.note) console.log('Inquiry (model), before motor', d.motorStart, d.choice.note);
     if (d.error) console.log('  Error', d.error);
@@ -53,7 +55,7 @@ function inspect(record) {
 async function main() {
   if (values.help) {
     console.log('npm run clydie -- --controller ollama --model TAG [--seed N] [--output DIR]');
-    console.log('npm run clydie -- --controller lmstudio --model ID [--interaction structured|motor-json|native-tools] [--endpoint URL]');
+    console.log('npm run clydie -- --controller lmstudio --model ID [--interaction structured|motor-json|native-tools] [--exploration-mode baseline|task|bayesian] [--endpoint URL]');
     console.log('npm run clydie -- --controller random [--seed N] [--max-commands N]');
     console.log('npm run clydie -- inspect FILE | replay FILE [--export NEW_FILE]');
     console.log('All controls and defaults are documented in docs/CLYDIE.md.');
@@ -78,12 +80,15 @@ async function main() {
   if (type !== 'lmstudio' && (values.interaction !== undefined || values['lmstudio-info'] !== undefined)) {
     throw new Error('--interaction and --lmstudio-info apply to LM Studio.');
   }
+  if (type !== 'lmstudio' && (values['exploration-mode'] ?? 'baseline') !== 'baseline') {
+    throw new Error('The standing objective requires --controller lmstudio --interaction native-tools.');
+  }
   let controller;
   switch (type) {
     case 'random': controller = randomController(seed); break;
     case 'ollama': controller = ollamaController(values.model ?? '', {...options, context: number('context', 4096)}); break;
     case 'lmstudio':
-      controller = lmstudioController(values.model ?? '', {...options, interaction: values.interaction,
+      controller = lmstudioController(values.model ?? '', {...options, interaction: values.interaction, explorationMode: values['exploration-mode'],
         context: number('context', 4096), serverInfo: values['lmstudio-info']
           ? JSON.parse(await readFile(values['lmstudio-info'], 'utf8')) : undefined});
       break;

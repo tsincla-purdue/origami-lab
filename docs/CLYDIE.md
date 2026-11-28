@@ -46,6 +46,37 @@ The host retains up to `--recent-limit` complete exchanges. Each request starts 
 
 Version 4 stores the exact messages for returned completions in `decisions[].responseMetadata.messages`, the raw reply, latency, and the call and host result in `decisions[].tool`. Offline replay reconstructs the messages, motor path and paired result from the starting sheet. Replay also supports v1–v3. Native v3 records reproduce the original tool result with only the final hand position. See the matched-run commands and interpretation guide. [Local verification guide](verification/clydie-interactions.md)
 
+### Compare autonomous learning objectives
+
+Use `--exploration-mode` independently of the sampling settings. The two new conditions use LM Studio’s `native-tools` interaction so the standing user objective and the hand’s tool results have distinct message roles.
+
+| Condition | Standing user objective | Predictor feedback |
+| --- | --- | --- |
+| `baseline` (default) | Original invitation only | None |
+| `task` | Original invitation and the user’s autonomous prediction-learning objective | None |
+| `bayesian` | Same invitation and user objective as `task` | One `learning` field per executed choice |
+
+Load the same model in LM Studio with an 8192-token context for this comparison. The standing objective and intact tool/result pairs need more space under the host’s conservative UTF-8 budget. A 4096-token configuration can exhaust that budget on the second request. This loop uses a fresh square, the same seed and the same inference and motor limits in every condition.
+
+```sh
+for condition in baseline task bayesian; do
+  npm run clydie -- --controller lmstudio --interaction native-tools \
+    --exploration-mode "$condition" --model qwen/qwen3-4b-2507 \
+    --context 8192 --seed 17 --temperature 0.7 --top-p 0.9 --tokens 128 \
+    --max-commands 40 --output "runs/clydie/$condition"
+done
+```
+
+In `task` and `bayesian`, the initial user message contains the standing objective and hand state. History compaction retains that objective with the oldest retained snapshot. Each executed action returns its readings through the tool channel. If a reply needs a format correction, the host places that correction in the existing user message. Clydie can continue, change direction or stop.
+
+**What the predictor learns.** Each episode starts a new categorical model with a symmetric Dirichlet prior of one count per outcome. A context groups the observed hand mode, last projected contact class and chosen motor type. A positioned choice also uses the destination’s region on each axis (below, within or above the original unit interval), distance from the hand (zero, up to 0.25, or farther) and dominant direction of displacement. Only the statistics use these groups. The hand receives the original continuous coordinates.
+
+Each executed choice supplies one outcome, even if a move crosses several features. The model checks all projected samples in the executed prefix and uses the first matching category in this fixed precedence order, starting with failed grip, acquired grip, resistance, rejected, unverified, accepted, snap acquisition, contact event, other event, no reported event. The full ordered readings and positions remain available separately. Invalid requests, `stop` and actions interrupted before their first motor command supply no observations.
+
+**How to read the scores.** For category counts $a_i$ including the prior, let $A=\sum_i a_i$. Before the action the model predicts $p_i=a_i/A$. Observing category $i$ increments its count once. The realized information gain is the KL divergence from the updated Dirichlet distribution to the preceding one. For integer counts it is $g_i=[\ln(A/a_i)+H_{a_i}-H_A]/\ln 2$ bits, with $H_n=\sum_{j=1}^n 1/j$. The expected gain before execution is $\sum_i p_i g_i$. Records round both gains to 12 decimal places. An unexpected failure can be informative. Even a variable outcome eventually yields little information about its probabilities once that context has many observations.
+
+Version 5 task and Bayesian episodes record the condition under `controller.explorationMode`. Bayesian records include `curiosity` with the model revision, prior, distance threshold and outcome order. A decision’s `prediction` records its context, pre-action probability vector in that order, prior observation count and expected gain. The separate host `learning` field in the tool result records the observed category, prior observation count, expected gain and realized gain. It describes epistemic progress in this coarse predictor. The tactile readings still describe what the hand felt, and the model retains authority over every action. Replay rebuilds the predictor from the verified trajectory and checks the forecasts and returned scores. Use `inspect` and `replay` below with the model server stopped.
+
 ## Inspect, replay and continue
 
 These commands use a saved demonstration record and work with the model server stopped. Use a new filename for each export.
@@ -68,6 +99,7 @@ npm run dev
 | --- | --- | --- |
 | `--controller`, `--model` | `ollama`, model required | Select `ollama`, `lmstudio` or `random`. Supply the installed model identifier for either model provider. |
 | `--endpoint` | Loopback port 11434 (Ollama) or 1234 (LM Studio) | Model server base URL. The default structured interaction shares its prompt and tactile view with Ollama. |
+| `--exploration-mode` | `baseline` | Select `baseline`, `task` or `bayesian`. The latter two require native tools. |
 | `--interaction` | `structured` | LM Studio supports `structured`, `motor-json` and `native-tools`. |
 | `--lmstudio-info FILE` | Unreported version/configuration, unverified tool support | Include operator-observed LM Studio metadata in the episode. |
 | `--seed` | 1 | Integer 0–2147483647. Sets the baseline generator or the requested model sampling seed. |
@@ -122,7 +154,7 @@ The random baseline samples positions uniformly from the original unit square. A
 
 | Field | Contents |
 | --- | --- |
-| `version`, `controller`, `settings`, `started`, `elapsedMs` | Version 2 for the structured baseline or version 4 for new motor-only experiments, controller and seed, model tag, prompt, schema and generation options where applicable, all limits and timing. |
+| `version`, `controller`, `settings`, `started`, `elapsedMs` | Version 2 for the structured baseline or version 4 for baseline motor-only experiments, version 5 for standing objectives, controller and seed, model tag, prompt, schema and generation options where applicable, all limits and timing. |
 | `initial`, `experiment` | Full starting and final canonical experiments, including the Origamio revision and numerical policy. |
 | `decisions[]` | Pre-decision host view, raw model reply when available, generated token count when reported, validated choice or diagnostic, and a zero-based `motorStart` and `motorCount`. |
 | `trajectory`, `overflow` | The native tactile log plus any subsequent host diagnostic entries. Each pairs a motor command with its complete feedback. Decision ranges index the concatenation. |

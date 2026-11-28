@@ -48,6 +48,16 @@ export const instructions = `${contract} Your optional note (question, conjectur
 
 ${jsonMotorInstructions}`;
 
+export const standingObjective = 'Explore this sheet of paper autonomously. Your objective is to develop an increasingly accurate ability to predict the consequences of your interactions with it. Choose your own questions and experiments, and use your observations to decide what to investigate next. When your current activity ceases to be informative, consider investigating something else. You have full authority to continue, change direction, or stop. No further instructions from the user are necessary.';
+
+export type ExplorationMode = 'baseline' | 'task' | 'bayesian';
+export function explorationMode(value: unknown, native: boolean): ExplorationMode {
+  if (value === undefined || value === 'baseline') return 'baseline';
+  if (value !== 'task' && value !== 'bayesian') throw new Error('Choose baseline, task or bayesian for exploration mode.');
+  if (!native) throw new Error('The standing objective requires --controller lmstudio --interaction native-tools.');
+  return value;
+}
+
 export type Interaction = 'structured' | 'motor-json' | 'native-tools';
 export function motorInstructions(native: boolean) {
   const shared = `${invitation}

@@ -1,5 +1,6 @@
 // LM Studio wire protocol. Host results are constructed from projected tactile readings only.
-import {actions, format, object, parseChoice, point, positionedActions,
+import type {Learning} from './curiosity';
+import {actions, standingObjective, format, object, parseChoice, point, positionedActions,
   type Choice, type Interaction, type View} from './protocol';
 
 export const motorFormat = {oneOf: format.oneOf.map(({properties: {note, ...properties}, ...branch}) =>
@@ -47,7 +48,7 @@ export function rememberTool(turns: ToolTurn[], turn: ToolTurn, limit: number) {
 }
 
 export function toolExchange(call: Call, motorStart: number, senses: Sense[], after: Pick<View, 'motor' | 'handMode'>,
-  includePositions = true): ToolExchange {
+  includePositions = true, learning?: Learning): ToolExchange {
   // The range is linear. Keep every successive reading (and repeated event) without repeating stationary fields.
   type Reading = Omit<Sense, 'motor'>;
   const readings: {count: number; sense?: Reading; changes?: Record<string, unknown>}[] = [];
@@ -65,23 +66,24 @@ export function toolExchange(call: Call, motorStart: number, senses: Sense[], af
     previous = sense;
   }
   const positions = includePositions ? senses.map(({motor}) => [motor.x, motor.y]) : undefined;
-  const content = JSON.stringify({motorStart, motorCount: senses.length, motor: after.motor, handMode: after.handMode, readings, positions});
+  const content = JSON.stringify({motorStart, motorCount: senses.length, motor: after.motor, handMode: after.handMode, readings, positions, learning});
   return {call, result: {role: 'tool', tool_call_id: call.id, content}};
 }
 
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
-export function motorMessages(prompt: string, view: View, history: readonly ToolTurn[], native: boolean, inputBudget: number) {
+export function motorMessages(prompt: string, view: View, history: readonly ToolTurn[], native: boolean, inputBudget: number, hasObjective = false) {
   const turns = [...history];
   for (;;) {
     const {inquiryNotebook, omittedInquiryNotes, correction, ...state} = turns[0]?.before ?? view;
     const snapshot = {...state, recent: [...state.recent], sensoryMemory: [...state.sensoryMemory]};
     const messages: object[] = [{role: 'system', content: prompt}, {role: 'user', content: ''}];
     for (const {call, result} of turns) messages.push({role: 'assistant', content: null, tool_calls: [call]}, result);
-    if (view.correction && turns.length) messages.push({role: 'user', content: view.correction});
+    if (view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
     for (;;) {
-      messages[1] = {role: 'user', content: JSON.stringify({...snapshot, ...(!turns.length && {correction: view.correction})})};
+      messages[1] = {role: 'user', content: JSON.stringify({...(hasObjective && {standingUserObjective: standingObjective}),
+        ...snapshot, ...((!turns.length || hasObjective) && {correction: view.correction})})};
       const inputBytes = bytes(messages) + bytes(native ? tools : motorFormat);
       if (inputBytes <= inputBudget) return {messages, inputBytes};
       if (turns.length > 1) break;

@@ -56,7 +56,7 @@ async function report(files) {
     throw new Error('Expected three verified LM Studio episodes with distinct interactions.');
   }
   const configuration = r => [r.initial, r.settings, r.controller.model, r.controller.options,
-    r.controller.context, r.controller.serverInfo?.version, r.controller.serverInfo?.modelConfiguration];
+    r.controller.explorationMode ?? 'baseline', r.controller.context, r.controller.serverInfo?.version, r.controller.serverInfo?.modelConfiguration];
   for (const r of records) {
     if (!isDeepStrictEqual(configuration(r), configuration(records[0]))) throw new Error('Run configurations differ.');
   }
