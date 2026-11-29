@@ -51,14 +51,14 @@ ${jsonMotorInstructions}`;
 export const standingObjective = 'Explore this sheet of paper autonomously. Your objective is to develop an increasingly accurate ability to predict the consequences of your interactions with it. Choose your own questions and experiments, and use your observations to decide what to investigate next. When your current activity ceases to be informative, consider investigating something else. You have full authority to continue, change direction, or stop. No further instructions from the user are necessary.';
 
 export type ExplorationMode = 'baseline' | 'task' | 'bayesian';
-export function explorationMode(value: unknown, native: boolean): ExplorationMode {
+export function explorationMode(value: unknown, interaction: Interaction): ExplorationMode {
   if (value === undefined || value === 'baseline') return 'baseline';
   if (value !== 'task' && value !== 'bayesian') throw new Error('Choose baseline, task or bayesian for exploration mode.');
-  if (!native) throw new Error('The standing objective requires --controller lmstudio --interaction native-tools.');
+  if (interaction !== 'native-tools' && interaction !== 'hermes-tools') throw new Error('The standing objective requires native-tools or hermes-tools with LM Studio.');
   return value;
 }
 
-export type Interaction = 'structured' | 'motor-json' | 'native-tools';
+export type Interaction = 'structured' | 'motor-json' | 'native-tools' | 'hermes-tools';
 export function motorInstructions(native: boolean) {
   const shared = `${invitation}
 
@@ -128,5 +128,6 @@ export type View = {
 };
 export interface Controller {
   metadata: Record<string, unknown>;
-  decide(view: View, signal: AbortSignal, history?: readonly HistoryTurn[]): Promise<{raw: string; generatedTokens?: number; responseMetadata?: Record<string, unknown>}>;
+  decide(view: View, signal: AbortSignal, history?: readonly HistoryTurn[],
+    recordInput?: (input: {messages: object[]; inputBytes: number}) => void): Promise<{raw: string; generatedTokens?: number; responseMetadata?: Record<string, unknown>}>;
 }

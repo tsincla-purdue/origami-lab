@@ -1,4 +1,4 @@
-import {motorFormat, motorMessages, tools} from './interaction';
+import {hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
 import {explorationMode, format, instructions, motorInstructions, object,
   type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
 
@@ -111,38 +111,46 @@ type StudioInfo = {version?: string; modelConfiguration?: object; toolSupport?: 
 export function lmstudioController(model: string, {
   endpoint = 'http://127.0.0.1:1234', seed = 1, temperature = .7, topP = .9, tokens = 128,
   interaction = 'structured' as Interaction, explorationMode: requestedMode = 'baseline' as ExplorationMode,
-  context = 4096, serverInfo = {} as StudioInfo,
+  toolChoice = undefined as 'required' | 'auto' | undefined, context = 4096, serverInfo = {} as StudioInfo,
 } = {}): Controller {
   const url = modelURL(model, endpoint);
   const base = url.pathname.replace(/\/$/, '');
   url.pathname = (base.endsWith('/v1') ? base : base + '/v1') + '/chat/completions';
   const options = {...sampling(seed, temperature, topP), max_tokens: integer('tokens', tokens, 1, 512)};
-  if (!['structured', 'motor-json', 'native-tools'].includes(interaction)) throw new Error('Unknown LM Studio interaction mode.');
+  if (!['structured', 'motor-json', 'native-tools', 'hermes-tools'].includes(interaction)) throw new Error('Unknown LM Studio interaction mode.');
   if (!object(serverInfo) || (serverInfo.version !== undefined && typeof serverInfo.version !== 'string') ||
       (serverInfo.modelConfiguration !== undefined && !object(serverInfo.modelConfiguration)) ||
       (serverInfo.toolSupport !== undefined && !['native', 'default', 'unverified'].includes(serverInfo.toolSupport))) {
     throw new Error('Expected LM Studio version, modelConfiguration object and native, default or unverified toolSupport.');
   }
   const native = interaction === 'native-tools';
-  const exploration = explorationMode(requestedMode, native);
+  const hermes = interaction === 'hermes-tools';
+  if (toolChoice !== undefined && (!native || !['auto', 'required'].includes(toolChoice))) {
+    throw new Error('--tool-choice requires native-tools and a value of auto or required.');
+  }
+  const exploration = explorationMode(requestedMode, interaction);
   const baseline = interaction === 'structured';
   // Keep the system prompt identical in task and Bayesian runs; only the returned learning data differs.
-  const prompt = baseline ? instructions : motorInstructions(native);
+  const prompt = baseline ? instructions : hermes ? motorInstructions(true) + '\n' + hermesInstructions : motorInstructions(native);
   const inputBudget = integer('context', context, 512, 16384) - tokens - 128;
-  const parameters = native ? {tools, tool_choice: 'auto', parallel_tool_calls: false} :
+  const parameters = native ? {tools, tool_choice: toolChoice ?? 'required', parallel_tool_calls: false} : hermes ? {} :
     {response_format: {type: 'json_schema', json_schema: {name: 'clydie_action', strict: true, schema: baseline ? format : motorFormat}}};
   return {
     metadata: {type: 'lmstudio', model, url: url.href, options, instructions: prompt, interaction, ...parameters,
       ...(exploration !== 'baseline' && {explorationMode: exploration}),
       context, inputBudget, serverInfo: {version: serverInfo.version ?? null, modelConfiguration: serverInfo.modelConfiguration ?? null,
         toolSupport: serverInfo.toolSupport ?? 'unverified'}},
-    async decide(view, signal, history = []) {
+    async decide(view, signal, history = [], recordInput) {
       const input = baseline ? {messages: baselineMessages(view), inputBytes: undefined} :
-        motorMessages(prompt, view, history, native, inputBudget, exploration !== 'baseline');
+        motorMessages(prompt, view, history, interaction, inputBudget, exploration !== 'baseline');
+      if (hermes && input.inputBytes !== undefined) recordInput?.({messages: input.messages, inputBytes: input.inputBytes});
       const {reply, body} = await chat('LM Studio', url, model, input.messages, signal, {...options, ...parameters});
       const choice = reply?.choices?.[0];
       if (!choice?.message || (!native && typeof choice.message.content !== 'string')) {
         throw new ProviderError('LM Studio returned no message content.', body);
+      }
+      if (hermes && (choice.message.role !== 'assistant' || choice.message.tool_calls?.length || choice.message.function_call)) {
+        throw new ProviderError('Expected an assistant text message from the Hermes transport.', body);
       }
       return {raw: native ? JSON.stringify(choice.message) : choice.message.content, generatedTokens: reply.usage?.completion_tokens,
         responseMetadata: {id: reply.id, model: reply.model, finishReason: choice.finish_reason, usage: reply.usage,

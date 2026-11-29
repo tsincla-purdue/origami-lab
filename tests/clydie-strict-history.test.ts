@@ -31,7 +31,7 @@ it.each(['baseline', 'task', 'bayesian'] as const)('recovers with a strict templ
     const request = JSON.parse(String(init.body));
     requests.push(request.messages);
     if (!compatible(request.messages)) return new Response('Invalid chat-template role sequence', {status: 400});
-    expect(request.tool_choice).toBe('auto');
+    expect(request.tool_choice).toBe('required');
     expect(request.parallel_tool_calls).toBe(false);
     return Response.json({choices: [{message: replies.shift()}]});
   });

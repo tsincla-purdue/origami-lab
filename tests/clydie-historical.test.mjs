@@ -46,7 +46,7 @@ it('reproduces the pre-curiosity v4 baseline messages and motor trajectory', asy
     return Response.json({choices: [{message: JSON.parse(record.decisions[i++].raw)}]});
   });
   try {
-    const controller = lmstudioController('mock', {interaction: 'native-tools', context: record.controller.context});
+    const controller = lmstudioController('mock', {interaction: 'native-tools', toolChoice: 'auto', context: record.controller.context});
     const current = await runEpisode(controller, record.settings, record.initial);
     expect(current.version).toBe(6);
     expect(requests).toEqual(record.decisions.map(d => d.responseMetadata.messages));

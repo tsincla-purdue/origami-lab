@@ -68,7 +68,7 @@ function formatError(err: unknown) {
 
 type Entry = TactileTrajectory['entries'][number];
 type Decision = {
-  prediction?: Prediction; tool?: ToolExchange; latencyMs?: number;
+  formatCorrection?: string; prediction?: Prediction; tool?: ToolExchange; latencyMs?: number;
   inquiry?: View['inquiryNotebook'][number];
   view: View; raw?: string; generatedTokens?: number; choice?: Choice; error?: string;
   responseMetadata?: Record<string, unknown>;
@@ -79,14 +79,14 @@ type Ending = 'motor-limit' | 'decision-limit' | 'duration' | 'model-timeout' | 
 const nativeMemoryPolicy = {...memoryPolicy, rejectedProse: 'truncate-before-observations'} as const;
 
 export interface Episode {
-  version: 2 | 3 | 4 | 5 | 6; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy | typeof nativeMemoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
+  version: 2 | 3 | 4 | 5 | 6 | 7; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy | typeof nativeMemoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
   initial: Experiment; decisions: Decision[]; trajectory: TactileTrajectory; overflow: Entry[];
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
 }
 
 function interactionMode(controller: Controller['metadata']): Interaction {
   const mode = controller.interaction ?? 'structured';
-  if (mode === 'structured' || (controller.type === 'lmstudio' && (mode === 'native-tools' || mode === 'motor-json'))) return mode;
+  if (mode === 'structured' || (controller.type === 'lmstudio' && (mode === 'native-tools' || mode === 'hermes-tools' || mode === 'motor-json'))) return mode;
   throw new Error('Unsupported recorded interaction mode.');
 }
 
@@ -94,7 +94,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   initial = createExperiment(), signal?: AbortSignal): Promise<Episode> {
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
-  const exploration = explorationMode(controller.metadata.explorationMode, mode === 'native-tools');
+  const exploration = explorationMode(controller.metadata.explorationMode, mode);
   const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
   const turns: HistoryTurn[] = [];
   const session = createTactileSession(initial, config);
@@ -126,7 +126,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
         request.addEventListener('abort', rejectOnAbort, {once: true});
       });
       // Controllers receive a detached observation. Session, host history and diagnostics stay here.
-      const reply = await Promise.race([controller.decide(structuredClone(decision.view), request, structuredClone(turns)), cancelled]);
+      const reply = await Promise.race([controller.decide(structuredClone(decision.view), request, structuredClone(turns),
+        input => { decision.responseMetadata = structuredClone(input); }), cancelled]);
       decision.raw = reply.raw;
       decision.generatedTokens = reply.generatedTokens;
       if (reply.responseMetadata) decision.responseMetadata = reply.responseMetadata;
@@ -146,7 +147,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     let call: ToolExchange['call'] | undefined;
     try {
-      const parsed = decode(decision.raw, mode);
+      const parsed = decode(decision.raw, mode, decisions.length - 1);
+      if (parsed.formatCorrection) decision.formatCorrection = parsed.formatCorrection;
       decision.choice = parsed.choice;
       call = parsed.call;
     } catch (err) {
@@ -177,7 +179,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     if (choice.action === 'stop') { ending = 'agent-stop'; break; }
   }
   const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
-  return {version: mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
+  return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
     ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
     ending, inquiryNotebook: memory.inquiryNotebook, sensoryMemory: memory.sensoryMemory, experiment: session.experiment()};
@@ -196,7 +198,7 @@ type HistoricalEpisode = Pick<Episode, 'initial' | 'experiment' | 'trajectory' |
 };
 
 export function replayEpisode(record: Episode | HistoricalEpisode) {
-  if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5 && record.version !== 6) throw new Error('Unsupported Clydie episode version.');
+  if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5 && record.version !== 6 && record.version !== 7) throw new Error('Unsupported Clydie episode version.');
   const initial = importExperiment(JSON.stringify(record.initial));
   const {trajectory} = record;
   if (trajectory.truncated || record.overflow.length) return {status: 'incomplete' as const};
@@ -231,7 +233,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
   }
   if (record.version !== 1) {
     const mode = interactionMode(record.controller);
-    const exploration = explorationMode(record.controller.explorationMode, mode === 'native-tools');
+    const exploration = explorationMode(record.controller.explorationMode, mode);
+    if ((record.version === 7) !== (mode === 'hermes-tools')) throw new Error('Hermes text-tool history requires version 7.');
     if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
     if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
     const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
@@ -247,21 +250,22 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
       policy === nativeMemoryPolicy ? nativeMemoryPolicy.rejectedProse : 'truncate-after-observations';
     const interrupted = record.ending === 'duration' || record.ending === 'host-stop' ||
       (record.ending === 'motor-limit' && trajectory.entries.length === config.maxCommands);
-    for (const d of record.decisions) {
+    for (const [decisionIndex, d] of record.decisions.entries()) {
       const view = memory.view(correction);
       if (sortedJSON(d.view) !== sortedJSON(view)) throw new Error('Replay disagrees with recorded controller view.');
-      if (record.version >= 3 && d.raw !== undefined) {
+      if (record.version >= 3 && (d.raw !== undefined || (record.version === 7 && d.responseMetadata))) {
         const {instructions, inputBudget} = record.controller;
         if (typeof instructions !== 'string' || typeof inputBudget !== 'number' || !Number.isFinite(inputBudget)) {
           throw new Error('Missing recorded input configuration.');
         }
-        const input = motorMessages(instructions, view, turns, mode === 'native-tools', inputBudget, exploration !== 'baseline', correctionPolicy);
+        const input = motorMessages(instructions, view, turns, mode, inputBudget, exploration !== 'baseline', correctionPolicy);
         if (input.inputBytes !== d.responseMetadata?.inputBytes || sortedJSON(input.messages) !== sortedJSON(d.responseMetadata?.messages)) {
           throw new Error('Replay disagrees with recorded model input.');
         }
       }
       if (d.choice) {
-        const {choice: parsed, call} = decode(d.raw ?? '', mode);
+        const {choice: parsed, call, formatCorrection} = decode(d.raw ?? '', mode, decisionIndex);
+        if (record.version === 7 && formatCorrection !== d.formatCorrection) throw new Error('Replay disagrees with recorded tag correction.');
         if (sortedJSON(parsed) !== sortedJSON(d.choice)) throw new Error('Replay disagrees with recorded choice.');
         const inquiry = parsed.note ? memory.inquire(parsed.note) : undefined;
         if (sortedJSON(inquiry) !== sortedJSON(d.inquiry)) throw new Error('Replay disagrees with time-stamped inquiry.');
@@ -288,12 +292,12 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         if (exchange) rememberTurn(turns, {...exchange, before: view}, config.recentLimit);
         correction = undefined;
       } else {
-        if (d.motorCount || d.inquiry || d.tool || d.prediction) throw new Error('Invalid decision issued motor commands or inquiry.');
+        if (d.motorCount || d.inquiry || d.tool || d.prediction || (record.version === 7 && d.formatCorrection)) throw new Error('Invalid decision issued motor commands or inquiry.');
         // Only format failures can lead to another request. Transport and deadline errors end the run.
         if (d !== record.decisions.at(-1) || (record.version >= 3 && record.ending === 'decision-limit')) {
           if (d.raw === undefined) throw new Error('Missing model reply before correction.');
           let error: string | undefined;
-          try { decode(d.raw, mode); } catch (err) { error = formatError(err); }
+          try { decode(d.raw, mode, decisionIndex); } catch (err) { error = formatError(err); }
           if (!error || error !== d.error) throw new Error('Replay disagrees with format correction.');
           correction = error;
           if (record.version === 6) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);

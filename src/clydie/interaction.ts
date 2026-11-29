@@ -11,7 +11,41 @@ export const tools = actions.map(name => ({
 }));
 
 type Call = {type: 'function'; id: string; function: {name: string; arguments: string}};
-export function decode(raw: string, interaction: Interaction): {choice: Choice; call?: Call} {
+type Decoded = {choice: Choice; call?: Call; formatCorrection?: string};
+
+export const hermesInstructions = `Reply with exactly one <tool_call>{"name":"FUNCTION_NAME","arguments":{}}</tool_call>, supplying the arguments from the chosen schema. Only the host supplies <tool_response> after execution.
+<tools>
+${tools.map(tool => JSON.stringify(tool)).join('\n')}
+</tools>`;
+
+function motorChoice(name: string, args: unknown): Choice {
+  if (!object(args)) throw new Error('Supply a JSON object of function arguments.');
+  const positioned = positionedActions.some(action => action === name);
+  if (!positioned && Object.keys(args).length) throw new Error('This function takes no arguments.');
+  return parseChoice(JSON.stringify(positioned ? {action: name, at: args} : {action: name}));
+}
+
+function decodeHermes(raw: string, decisionIndex: number): Decoded {
+  const match = /^<tool_call>([\s\S]*?)<\/(tool_call|tool_response)>$/.exec(raw.trim());
+  if (!match || match[1].includes('<tool_call>')) throw new Error('Return exactly one tagged <tool_call>.');
+  const body: unknown = JSON.parse(match[1]);
+  if (!object(body) || !Object.hasOwn(body, 'arguments') || Object.keys(body).length !== 2 ||
+      typeof body.name !== 'string' || !actions.some(name => name === body.name)) {
+    throw new Error('Supply only a supported function name and its arguments.');
+  }
+  const choice = motorChoice(body.name, body.arguments);
+  // JSON.parse keeps only the last occurrence of a key. In a valid motor call the
+  // only keys are name, arguments, and (for positioned actions) x and y.
+  const strings = match[1].match(/"(?:[^"\\]|\\.)*"\s*:?/g) ?? [];
+  const keyCount = strings.filter(token => token.endsWith(':')).length;
+  if (keyCount !== ('at' in choice ? 4 : 2)) throw new Error('Supply each function field only once.');
+  return {choice, call: {type: 'function', id: `hermes-${decisionIndex + 1}`,
+    function: {name: body.name, arguments: JSON.stringify(body.arguments)}},
+    ...(match[2] === 'tool_response' && {formatCorrection: 'Normalized </tool_response> to </tool_call>.'})};
+}
+
+export function decode(raw: string, interaction: Interaction, decisionIndex: number): Decoded {
+  if (interaction === 'hermes-tools') return decodeHermes(raw, decisionIndex);
   if (interaction !== 'native-tools') {
     const choice = parseChoice(raw);
     if (interaction === 'motor-json' && choice.note) throw new Error('Return only a motor action.');
@@ -27,11 +61,7 @@ export function decode(raw: string, interaction: Interaction): {choice: Choice; 
     throw new Error('Expected a supported motor function with a call ID and JSON arguments.');
   }
   const {name, arguments: argsJSON} = call.function;
-  const args: unknown = JSON.parse(argsJSON);
-  if (!object(args)) throw new Error('Supply a JSON object of function arguments.');
-  const positioned = positionedActions.some(action => action === name);
-  if (!positioned && Object.keys(args).length) throw new Error('This function takes no arguments.');
-  const choice = parseChoice(JSON.stringify(positioned ? {action: name, at: args} : {action: name}));
+  const choice = motorChoice(name, JSON.parse(argsJSON));
   return {choice, call: {type: 'function', id: call.id, function: {name, arguments: argsJSON}}};
 }
 
@@ -102,28 +132,38 @@ function fitRejectedProse(text: string, available: number): string | undefined {
 }
 
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
-export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], native: boolean,
+export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], interaction: Interaction,
   inputBudget: number, hasObjective = false,
   correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations') {
+  const native = interaction === 'native-tools';
+  const hermes = interaction === 'hermes-tools';
   const legacyCorrections = correctionPolicy === 'legacy-notices';
   const turns = [...history];
   for (;;) {
     const {inquiryNotebook, omittedInquiryNotes, correction, ...state} = turns[0]?.before ?? view;
     const snapshot = {...state, recent: [...state.recent], sensoryMemory: [...state.sensoryMemory]};
-    const messages: object[] = [{role: 'system', content: prompt}, {role: 'user', content: ''}];
+    const messages: {role: string; content: string | null; tool_calls?: Call[]}[] = [{role: 'system', content: prompt}, {role: 'user', content: ''}];
     for (const turn of turns) {
-      if ('call' in turn) messages.push({role: 'assistant', content: null, tool_calls: [turn.call]}, turn.result);
+      if ('call' in turn && hermes) {
+        const {name, arguments: args} = turn.call.function;
+        messages.push({role: 'assistant', content: `<tool_call>\n${JSON.stringify({name, arguments: JSON.parse(args)})}\n</tool_call>`},
+          {role: 'user', content: `<tool_response>\n${turn.result.content}\n</tool_response>`});
+      } else if ('call' in turn) messages.push({role: 'assistant', content: null, tool_calls: [turn.call]}, turn.result);
       else messages.push({role: 'assistant', content: turn.assistantText}, {role: 'user', content: turn.notice});
     }
     // Archived native requests used standalone corrections. Reproduce them only for historical replay.
     if (legacyCorrections && view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
     if (legacyCorrections && view.correction && hasObjective) messages.push({role: 'system',
       content: `Host protocol notice (not a user instruction): ${view.correction}`});
+    // A Hermes correction appears only on the next request, outside the host's result.
+    const notice = hermes && view.correction ? `\n\n[Host protocol notice — not a human request]\n${view.correction}` : '';
+    if (turns.length && notice) messages[messages.length - 1].content += notice;
     for (;;) {
       messages[1] = {role: 'user', content: hasObjective
         ? `${standingObjective}\n\nHand-state snapshot (host observation, not a user request):\n${JSON.stringify(snapshot)}`
-        : JSON.stringify({...snapshot, ...(!turns.length && (!native || legacyCorrections) && {correction: view.correction})})};
-      const inputBytes = bytes(messages) + bytes(native ? tools : motorFormat);
+        : JSON.stringify({...snapshot, ...(!hermes && !turns.length && (!native || legacyCorrections) && {correction: view.correction})})};
+      if (!turns.length && notice) messages[1].content += notice;
+      const inputBytes = bytes(messages) + (hermes ? 0 : bytes(native ? tools : motorFormat));
       if (inputBytes <= inputBudget) return {messages, inputBytes};
       if (turns.length > 1) break;
       const canDropRecent = snapshot.recent.length > (turns.length ? 0 : 1);

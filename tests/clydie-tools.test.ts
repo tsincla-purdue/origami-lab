@@ -46,7 +46,7 @@ it.each([
       expect(JSON.stringify(requests[0].response_format)).not.toContain('"note"');
       continue;
     }
-    expect(requests[0]).toMatchObject({tool_choice: 'auto', parallel_tool_calls: false});
+    expect(requests[0]).toMatchObject({tool_choice: 'required', parallel_tool_calls: false});
     expect(requests[0]).not.toHaveProperty('response_format');
     expect(requests[0].tools.map((t: any) => t.function.name)).toEqual(actions);
     const move = r.decisions[1];

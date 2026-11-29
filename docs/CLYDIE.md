@@ -19,7 +19,7 @@ npm run clydie -- --controller ollama --model smollm2:360m --seed 17 --max-comma
 
 ### LM Studio
 
-Load an instruction model that supports structured output in LM Studio. Start the local server from the Developer tab. Its default address is `http://127.0.0.1:1234`. Copy the loaded model identifier from the server or from the `id` field in its model list.
+Load an instruction model in LM Studio. For the default interaction, choose one that supports structured output. Start the local server from the Developer tab. Its default address is `http://127.0.0.1:1234`. Copy the loaded model identifier from the server or from the `id` field in its model list.
 
 ```sh
 curl http://127.0.0.1:1234/v1/models
@@ -36,9 +36,10 @@ The command prints the run directory, a behavioral summary and a motor replay re
 | --- | --- | --- |
 | `structured` (default) | Constrained JSON with an optional inquiry note | The v0.3 view with host readings and separate model notebook |
 | `motor-json` | Constrained JSON with motor fields only | A bounded hand and sensory view, with no notebook |
-| `native-tools` | One of eight OpenAI-compatible motor functions with `tool_choice: "auto"` | A host-generated `role: "tool"` result paired with the assistant call by ID |
+| `native-tools` | One of eight OpenAI-compatible motor functions with `tool_choice: "required"` by default | A host-generated `role: "tool"` result paired with the assistant call by ID |
+| `hermes-tools` | One motor function encoded as tagged assistant text | An alternating user-role message containing the actual host result in `<tool_response>` tags |
 
-All three use the same invitation, hand, interpolation and recorder. The two motor-only prompts share their measurement contract and motor instructions verbatim. Their final paragraph describes the response format and, for tools, how to read the host result. In tool mode, positioned functions take flat numeric `x` and `y` arguments. The other functions take `{}`. The host disables parallel calls and validates exactly one call. Invalid or missing calls consume a decision and receive a format correction. The raw assistant message, including any accompanying prose, stays available for inspection. For a valid call, only the function call is echoed in the assistant message.
+All four modes use the same invitation, hand, interpolation and recorder. The motor-only prompts share their measurement contract and motor instructions. Transport-specific instructions describe how to request an action and read the result. In tool mode, positioned functions take flat numeric `x` and `y` arguments. The other functions take `{}`. The host disables parallel calls and validates exactly one call. Invalid or missing calls consume a decision and receive a format correction. The raw assistant message, including any accompanying prose, stays available for inspection. For a valid call, only the function call is echoed in the assistant message.
 
 A tool result identifies the executed motor range and final hand state. The first reading gives the projected sensation. Subsequent entries change fields in order, with `null` marking a cleared landmark. Each count repeats the entire reading, including its events. After expanding the counts, sample `i` pairs with `positions[i]`, the exact hand coordinates `[x,y]` for motor index `motorStart + i`. A crossing felt during a step is associated with the sampled hand position at the end of that step. The engine’s event and target coordinates stay private. A stopped or interrupted action can have zero commands. The terminal tool result is recorded even when there is no next inference.
 
@@ -48,9 +49,35 @@ The host retains up to `--recent-limit` complete exchanges, counting each call/r
 
 Native-tool episode version 6 stores the exact messages for returned completions in `decisions[].responseMetadata.messages`, the raw reply, latency, and the call and host result in `decisions[].tool`. Offline replay reconstructs the messages, motor path and paired result from the starting sheet. Replay also supports v1–v5 and reconstructs the historical correction roles for archived requests. Native v3 records reproduce the original tool result with only the final hand position. See the matched-run commands and interpretation guide. [Local verification guide](verification/clydie-interactions.md)
 
+### Hermes-compatible text calls
+
+Select `--interaction hermes-tools` with the loaded model's identifier. The system prompt presents the motor schemas inside `<tools>`. The request uses ordinary chat messages and omits the API tool and response-format parameters. The model returns one complete JSON object with `name` and `arguments` inside `<tool_call>…</tool_call>`. For example, a release is `<tool_call>{"name":"release","arguments":{}}</tool_call>`. Only the observed closing-tag error `</tool_response>` is accepted as an alternative. The host records this normalization in `decisions[].formatCorrection`.
+
+The host checks the function, arguments and coordinates before execution. Prose, pseudo-code, extra fields, multiple calls and incomplete JSON consume a decision and execute zero commands. The next request includes a short host notice. Rejected text stays in the record and the notice expires after that request. Validated calls return the same readings and learning data as native tools, including the outcome of a failed grip. The hand's result is serialized as JSON inside `<tool_response>` in a user-role message. The adapter retains complete call/result pairs and includes the tagged definitions in its input-byte budget.
+
+Version 7 records preserve the original assistant text, submitted messages, validated choice, motor commands and feedback. A host-generated ID such as `hermes-3` identifies a validated call by its one-based decision number. Offline replay rebuilds the canonical tagged history and verifies the recorded corrections, IDs, executed motor path and results.
+
+For the six-decision smoke test, load the model with an 8192-token context, start the server and run this in PowerShell. Substitute the identifier reported by your server if it differs.
+
+```powershell
+npm.cmd run clydie -- `
+  --controller lmstudio --interaction hermes-tools --exploration-mode task `
+  --model clydie-hermes3 --context 8192 --seed 17 --temperature 0.7 --top-p 0.9 --tokens 128 `
+  --max-commands 8 --max-decisions 6 --timeout-ms 60000 --output runs/clydie/hermes3-adapter-smoke
+```
+
+Check for at least one executed motor command. Use the printed run directory for the offline check, which should print `Motor replay verified`.
+
+```powershell
+npm.cmd run clydie -- inspect "<run-directory>/episode.json"
+npm.cmd run clydie -- replay "<run-directory>/episode.json"
+```
+
+A `decision-limit` ending with only format errors means the model replied but supplied no valid action. A `provider-error` or `model-timeout` ending identifies a request failure. After a successful smoke run, repeat the existing ten-minute `task` and `bayesian` runs with `--interaction hermes-tools` and the same model, sampling parameters and episode limits as the matched experiment.
+
 ### Compare autonomous learning objectives
 
-Use `--exploration-mode` independently of the sampling settings. The two new conditions use LM Studio’s `native-tools` interaction so the standing user objective and the hand’s tool results have distinct message roles.
+Use `--exploration-mode` independently of the sampling settings. Both `native-tools` and `hermes-tools` support the standing user objective and return the hand’s results in separate messages.
 
 | Condition | Standing user objective | Predictor feedback |
 | --- | --- | --- |
@@ -69,7 +96,7 @@ for condition in baseline task bayesian; do
 done
 ```
 
-In `task` and `bayesian`, the initial user message begins with the standing objective in ordinary language, followed by a labeled host-observation snapshot. History compaction retains the objective alongside the oldest retained snapshot. The two modes share the system prompt and initial user instruction. Bayesian tool results also include a `learning` field. Each executed action returns its readings through the tool channel. Later user-role notices identify host protocol errors. The standing objective appears once per submitted history, in the initial user message. Clydie can continue, change direction or stop.
+In `task` and `bayesian`, the initial user message begins with the standing objective in ordinary language, followed by a labeled host-observation snapshot. History compaction retains the objective alongside the oldest retained snapshot. The two modes share the system prompt and initial user instruction. Bayesian tool results also include a `learning` field. Each executed action returns its readings through the selected tool format. Host protocol notices identify validation errors. The standing objective appears once per submitted history, in the initial user message. Clydie can continue, change direction or stop.
 
 **What the predictor learns.** Each episode starts a new categorical model with a symmetric Dirichlet prior of one count per outcome. A context groups the observed hand mode, last projected contact class and chosen motor type. A positioned choice also uses the destination’s region on each axis (below, within or above the original unit interval), distance from the hand (zero, up to 0.25, or farther) and dominant direction of displacement. Only the statistics use these groups. The hand receives the original continuous coordinates.
 
@@ -101,8 +128,9 @@ npm run dev
 | --- | --- | --- |
 | `--controller`, `--model` | `ollama`, model required | Select `ollama`, `lmstudio` or `random`. Supply the installed model identifier for either model provider. |
 | `--endpoint` | Loopback port 11434 (Ollama) or 1234 (LM Studio) | Model server base URL. The default structured interaction shares its prompt and tactile view with Ollama. |
-| `--exploration-mode` | `baseline` | Select `baseline`, `task` or `bayesian`. The latter two require native tools. |
-| `--interaction` | `structured` | LM Studio supports `structured`, `motor-json` and `native-tools`. |
+| `--exploration-mode` | `baseline` | Select `baseline`, `task` or `bayesian`. The latter two require native or Hermes tools. |
+| `--interaction` | `structured` | LM Studio supports `structured`, `motor-json`, `native-tools` and `hermes-tools`. |
+| `--tool-choice` | `required` for native tools | Select `auto` to reproduce the previous native transport setting. The effective value is recorded in `controller.tool_choice`. |
 | `--lmstudio-info FILE` | Unreported version/configuration, unverified tool support | Include operator-observed LM Studio metadata in the episode. |
 | `--seed` | 1 | Integer 0–2147483647. Sets the baseline generator or the requested model sampling seed. |
 | `--temperature`, `--top-p` | 0.7, 0.9 | Model sampling parameters. |
@@ -156,7 +184,7 @@ The random baseline samples positions uniformly from the original unit square. A
 
 | Field | Contents |
 | --- | --- |
-| `version`, `controller`, `settings`, `started`, `elapsedMs` | Episode format (v2 for structured, v4 for motor JSON, v6 for new native-tool runs), controller, seed, model tag, prompt, schema and generation options where applicable, limits and timing. |
+| `version`, `controller`, `settings`, `started`, `elapsedMs` | Episode format (v2 for structured, v4 for motor JSON, v6 for native tools, v7 for Hermes text tools), controller, seed, model tag, prompt, schema and generation options where applicable, limits and timing. |
 | `initial`, `experiment` | Full starting and final canonical experiments, including the Origamio revision and numerical policy. |
 | `decisions[]` | Pre-decision host view, raw model reply when available, generated token count when reported, validated choice or diagnostic, and a zero-based `motorStart` and `motorCount`. |
 | `trajectory`, `overflow` | The native tactile log plus any subsequent host diagnostic entries. Each pairs a motor command with its complete feedback. Decision ranges index the concatenation. |
