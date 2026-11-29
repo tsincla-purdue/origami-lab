@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
-import {expect, it} from 'vitest';
-import {replayEpisode} from '../src/clydie/episode';
+import {expect, it, vi} from 'vitest';
+import {lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
 
 for (const path of ['../docs/verification/clydie-v0/a.json.gz', './fixtures/clydie-v01-replay.json.gz']) {
   it(`replays historical sensations in ${path}`, () => {
@@ -33,4 +33,25 @@ it('replays version 3 native calls with their original endpoint-only tool result
   expect(JSON.parse(record.decisions[0].tool.result.content)).not.toHaveProperty('positions');
   expect(replayEpisode(record).status).toBe('verified');
   expect(() => replayEpisode({...record, version: 4})).toThrow(/recorded tool call or host result/);
+});
+
+it('reproduces the pre-curiosity v4 baseline messages and motor trajectory', async () => {
+  const path = new URL('./fixtures/clydie-v4-baseline.json.gz', import.meta.url);
+  const record = JSON.parse(gunzipSync(readFileSync(path)));
+  expect(replayEpisode(record).status).toBe('verified');
+  let i = 0;
+  const requests = [];
+  vi.stubGlobal('fetch', async (_url, init) => {
+    requests.push(JSON.parse(init.body).messages);
+    return Response.json({choices: [{message: JSON.parse(record.decisions[i++].raw)}]});
+  });
+  try {
+    const controller = lmstudioController('mock', {interaction: 'native-tools', context: record.controller.context});
+    const current = await runEpisode(controller, record.settings, record.initial);
+    expect(current.version).toBe(4);
+    expect(requests).toEqual(record.decisions.map(d => d.responseMetadata.messages));
+    expect(current.controller).toEqual(record.controller);
+    expect(current.trajectory).toEqual(record.trajectory);
+    expect(current.experiment).toEqual(record.experiment);
+  } finally { vi.unstubAllGlobals(); }
 });

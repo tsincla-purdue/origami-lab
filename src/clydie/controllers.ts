@@ -1,5 +1,6 @@
 import {motorFormat, motorMessages, tools} from './interaction';
-import {format, instructions, motorInstructions, object, type Interaction, type Action, type Controller, type View} from './protocol';
+import {explorationMode, format, instructions, motorInstructions, object,
+  type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
 
 export function integer(name: string, n: number, min: number, max: number) {
   if (!Number.isSafeInteger(n) || n < min || n > max) throw new RangeError(`${name} must be an integer in [${min}, ${max}].`);
@@ -109,7 +110,8 @@ export function ollamaController(model: string, {
 type StudioInfo = {version?: string; modelConfiguration?: object; toolSupport?: 'native' | 'default' | 'unverified'};
 export function lmstudioController(model: string, {
   endpoint = 'http://127.0.0.1:1234', seed = 1, temperature = .7, topP = .9, tokens = 128,
-  interaction = 'structured' as Interaction, context = 4096, serverInfo = {} as StudioInfo,
+  interaction = 'structured' as Interaction, explorationMode: requestedMode = 'baseline' as ExplorationMode,
+  context = 4096, serverInfo = {} as StudioInfo,
 } = {}): Controller {
   const url = modelURL(model, endpoint);
   const base = url.pathname.replace(/\/$/, '');
@@ -122,18 +124,21 @@ export function lmstudioController(model: string, {
     throw new Error('Expected LM Studio version, modelConfiguration object and native, default or unverified toolSupport.');
   }
   const native = interaction === 'native-tools';
+  const exploration = explorationMode(requestedMode, native);
   const baseline = interaction === 'structured';
+  // Keep the system prompt identical in task and Bayesian runs; only the returned learning data differs.
   const prompt = baseline ? instructions : motorInstructions(native);
   const inputBudget = integer('context', context, 512, 16384) - tokens - 128;
   const parameters = native ? {tools, tool_choice: 'auto', parallel_tool_calls: false} :
     {response_format: {type: 'json_schema', json_schema: {name: 'clydie_action', strict: true, schema: baseline ? format : motorFormat}}};
   return {
     metadata: {type: 'lmstudio', model, url: url.href, options, instructions: prompt, interaction, ...parameters,
+      ...(exploration !== 'baseline' && {explorationMode: exploration}),
       context, inputBudget, serverInfo: {version: serverInfo.version ?? null, modelConfiguration: serverInfo.modelConfiguration ?? null,
         toolSupport: serverInfo.toolSupport ?? 'unverified'}},
     async decide(view, signal, history = []) {
       const input = baseline ? {messages: baselineMessages(view), inputBytes: undefined} :
-        motorMessages(prompt, view, history, native, inputBudget);
+        motorMessages(prompt, view, history, native, inputBudget, exploration !== 'baseline');
       const {reply, body} = await chat('LM Studio', url, model, input.messages, signal, {...options, ...parameters});
       const choice = reply?.choices?.[0];
       if (!choice?.message || (!native && typeof choice.message.content !== 'string')) {
