@@ -1,5 +1,5 @@
 // The controller's entire view. Runtime imports of the paper engine belong to the host.
-import type {ToolTurn} from './interaction';
+import type {HistoryTurn} from './interaction';
 import type {SensoryFact, SensoryStep} from './memory';
 import type {TactileCommand, TactileFeedback} from '../lab/tactile';
 
@@ -128,5 +128,5 @@ export type View = {
 };
 export interface Controller {
   metadata: Record<string, unknown>;
-  decide(view: View, signal: AbortSignal, history?: readonly ToolTurn[]): Promise<{raw: string; generatedTokens?: number; responseMetadata?: Record<string, unknown>}>;
+  decide(view: View, signal: AbortSignal, history?: readonly HistoryTurn[]): Promise<{raw: string; generatedTokens?: number; responseMetadata?: Record<string, unknown>}>;
 }

@@ -37,12 +37,27 @@ export function decode(raw: string, interaction: Interaction): {choice: Choice; 
 
 type Sense = View['recent'][number]['sense'];
 export type ToolExchange = {call: Call; result: {role: 'tool'; tool_call_id: string; content: string}};
-export type ToolTurn = ToolExchange & {before: View};
+type Rejection = {assistantText: string; notice: string};
+export type HistoryTurn = (ToolExchange | Rejection) & {before: View};
 
-export function rememberTool(turns: ToolTurn[], turn: ToolTurn, limit: number) {
+export function rejectedTurn(raw: string, error: string, before: View): HistoryTurn {
+  // A rejected envelope contributes only assistant prose. Never echo its role, call IDs or arguments as calls.
+  let assistantText = '[Invalid motor response]';
+  try {
+    const message = JSON.parse(raw);
+    if (message?.role === 'assistant' && typeof message.content === 'string' && message.content.trim()) {
+      assistantText = message.content;
+    }
+  } catch { /* No parseable assistant message. The raw reply stays in the decision log. */ }
+  return {before, assistantText, notice: `[Host protocol notice — not a human request]\n${error}`};
+}
+
+export function rememberTurn(turns: HistoryTurn[], turn: HistoryTurn, limit: number) {
   // Some backends reuse IDs. Keep associations unique within each submitted conversation.
-  const duplicate = turns.findIndex(previous => previous.call.id === turn.call.id);
-  if (duplicate >= 0) turns.splice(0, duplicate + 1);
+  if ('call' in turn) {
+    const duplicate = turns.findIndex(previous => 'call' in previous && previous.call.id === turn.call.id);
+    if (duplicate >= 0) turns.splice(0, duplicate + 1);
+  }
   turns.push(turn);
   if (turns.length > limit) turns.shift();
 }
@@ -72,28 +87,60 @@ export function toolExchange(call: Call, motorStart: number, senses: Sense[], af
 
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
+// Fit the JSON-escaped string at a Unicode code point boundary. The full reply remains in decision.raw.
+function fitRejectedProse(text: string, available: number): string | undefined {
+  const suffix = '… [truncated]';
+  if (bytes(suffix) > available) return undefined;
+  const chars = Array.from(text);
+  let low = 0, high = chars.length;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (bytes(chars.slice(0, mid).join('') + suffix) <= available) low = mid;
+    else high = mid - 1;
+  }
+  return chars.slice(0, low).join('') + suffix;
+}
+
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
-export function motorMessages(prompt: string, view: View, history: readonly ToolTurn[], native: boolean, inputBudget: number, hasObjective = false) {
+export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], native: boolean,
+  inputBudget: number, hasObjective = false,
+  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations') {
+  const legacyCorrections = correctionPolicy === 'legacy-notices';
   const turns = [...history];
   for (;;) {
     const {inquiryNotebook, omittedInquiryNotes, correction, ...state} = turns[0]?.before ?? view;
     const snapshot = {...state, recent: [...state.recent], sensoryMemory: [...state.sensoryMemory]};
     const messages: object[] = [{role: 'system', content: prompt}, {role: 'user', content: ''}];
-    for (const {call, result} of turns) messages.push({role: 'assistant', content: null, tool_calls: [call]}, result);
-    if (view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
-    if (view.correction && hasObjective) messages.push({role: 'system',
+    for (const turn of turns) {
+      if ('call' in turn) messages.push({role: 'assistant', content: null, tool_calls: [turn.call]}, turn.result);
+      else messages.push({role: 'assistant', content: turn.assistantText}, {role: 'user', content: turn.notice});
+    }
+    // Archived native requests used standalone corrections. Reproduce them only for historical replay.
+    if (legacyCorrections && view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
+    if (legacyCorrections && view.correction && hasObjective) messages.push({role: 'system',
       content: `Host protocol notice (not a user instruction): ${view.correction}`});
     for (;;) {
       messages[1] = {role: 'user', content: hasObjective
         ? `${standingObjective}\n\nHand-state snapshot (host observation, not a user request):\n${JSON.stringify(snapshot)}`
-        : JSON.stringify({...snapshot, ...(!turns.length && {correction: view.correction})})};
+        : JSON.stringify({...snapshot, ...(!turns.length && (!native || legacyCorrections) && {correction: view.correction})})};
       const inputBytes = bytes(messages) + bytes(native ? tools : motorFormat);
       if (inputBytes <= inputBudget) return {messages, inputBytes};
       if (turns.length > 1) break;
+      const canDropRecent = snapshot.recent.length > (turns.length ? 0 : 1);
+      const exhaustedSnapshot = !snapshot.sensoryMemory.length && !canDropRecent;
+      const latest = turns[0];
+      if (latest && 'assistantText' in latest && (correctionPolicy === 'truncate-before-observations' || exhaustedSnapshot)) {
+        const originalBytes = bytes(latest.assistantText);
+        const content = fitRejectedProse(latest.assistantText, inputBudget - inputBytes + originalBytes);
+        if (content !== undefined) {
+          messages[2] = {role: 'assistant', content};
+          return {messages, inputBytes: inputBytes - originalBytes + bytes(content)};
+        }
+      }
       if (snapshot.sensoryMemory.length) snapshot.sensoryMemory.shift();
-      else if (snapshot.recent.length > (turns.length ? 0 : 1)) snapshot.recent.shift();
+      else if (canDropRecent) snapshot.recent.shift();
       else throw new Error(`Complete model input needs ${inputBytes} bytes, exceeding the ${inputBudget}-byte input budget.`);
     }
-    turns.shift(); // Always retain the most recent complete assistant/result pair.
+    turns.shift(); // Evict a whole call/result or rejected reply/notice pair.
   }
 }
