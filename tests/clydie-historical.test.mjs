@@ -48,10 +48,21 @@ it('reproduces the pre-curiosity v4 baseline messages and motor trajectory', asy
   try {
     const controller = lmstudioController('mock', {interaction: 'native-tools', context: record.controller.context});
     const current = await runEpisode(controller, record.settings, record.initial);
-    expect(current.version).toBe(4);
+    expect(current.version).toBe(6);
     expect(requests).toEqual(record.decisions.map(d => d.responseMetadata.messages));
     expect(current.controller).toEqual(record.controller);
     expect(current.trajectory).toEqual(record.trajectory);
     expect(current.experiment).toEqual(record.experiment);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it.each([4, 5])('replays original correction messages in archived v%i native history', version => {
+  const path = new URL(`./fixtures/clydie-v${version}-corrections.json.gz`, import.meta.url);
+  const record = JSON.parse(gunzipSync(readFileSync(path)));
+  const messages = record.decisions[3].responseMetadata.messages;
+  expect(messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'tool', version === 5 ? 'system' : 'user']);
+  expect(replayEpisode(record).status).toBe('verified');
+  expect(() => replayEpisode({...record, version: 6})).toThrow(/recorded model input/);
+  messages.pop();
+  expect(() => replayEpisode(record)).toThrow(/recorded model input/);
 });

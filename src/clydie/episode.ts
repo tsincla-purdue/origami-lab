@@ -3,7 +3,7 @@ import {
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
 import {createCuriosity, curiosityConfig, type Prediction} from './curiosity';
-import {decode, motorMessages, rememberTool, toolExchange, type ToolExchange, type ToolTurn} from './interaction';
+import {decode, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
 import {integer, ProviderError} from './controllers';
 import {explorationMode, observe, parseChoice, type Action, type Choice, type Controller, type Interaction, type Point, type View} from './protocol';
@@ -77,7 +77,7 @@ type Decision = {
 };
 type Ending = 'motor-limit' | 'decision-limit' | 'duration' | 'model-timeout' | 'provider-error' | 'host-stop' | 'agent-stop';
 export interface Episode {
-  version: 2 | 3 | 4 | 5; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
+  version: 2 | 3 | 4 | 5 | 6; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
   initial: Experiment; decisions: Decision[]; trajectory: TactileTrajectory; overflow: Entry[];
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
 }
@@ -94,7 +94,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode === 'native-tools');
   const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
-  const turns: ToolTurn[] = [];
+  const turns: HistoryTurn[] = [];
   const session = createTactileSession(initial, config);
   const started = new Date().toISOString();
   const start = performance.now(), deadline = start + config.durationMs;
@@ -150,6 +150,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     } catch (err) {
       decision.error = formatError(err);
       correction = decision.error;
+      if (mode === 'native-tools') rememberTurn(turns, rejectedTurn(decision.raw, correction, decision.view), config.recentLimit);
       continue;
     }
     correction = undefined;
@@ -169,12 +170,12 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     if (call) {
       const learning = predictor && decision.prediction && senses.length ? predictor.update(decision.prediction, senses) : undefined;
       decision.tool = toolExchange(call, decision.motorStart, senses, memory, true, learning);
-      rememberTool(turns, {...decision.tool, before: decision.view}, config.recentLimit);
+      rememberTurn(turns, {...decision.tool, before: decision.view}, config.recentLimit);
     }
     if (choice.action === 'stop') { ending = 'agent-stop'; break; }
   }
   const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
-  return {version: exploration !== 'baseline' ? 5 : mode === 'structured' ? 2 : 4,
+  return {version: mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
     ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(memoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
     ending, inquiryNotebook: memory.inquiryNotebook, sensoryMemory: memory.sensoryMemory, experiment: session.experiment()};
@@ -193,7 +194,7 @@ type HistoricalEpisode = Pick<Episode, 'initial' | 'experiment' | 'trajectory' |
 };
 
 export function replayEpisode(record: Episode | HistoricalEpisode) {
-  if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5) throw new Error('Unsupported Clydie episode version.');
+  if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5 && record.version !== 6) throw new Error('Unsupported Clydie episode version.');
   const initial = importExperiment(JSON.stringify(record.initial));
   const {trajectory} = record;
   if (trajectory.truncated || record.overflow.length) return {status: 'incomplete' as const};
@@ -229,10 +230,11 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
   if (record.version !== 1) {
     const mode = interactionMode(record.controller);
     const exploration = explorationMode(record.controller.explorationMode, mode === 'native-tools');
-    if ((record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
+    if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
+    if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
     const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
     if (sortedJSON(record.curiosity) !== sortedJSON(predictor && curiosityConfig)) throw new Error('Unknown predictor configuration.');
-    const turns: ToolTurn[] = [];
+    const turns: HistoryTurn[] = [];
     if ((mode === 'structured') !== (record.version === 2)) throw new Error('Interaction and episode version disagree.');
     const memory = createMemory(config);
     let correction: string | undefined;
@@ -247,7 +249,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         if (typeof instructions !== 'string' || typeof inputBudget !== 'number' || !Number.isFinite(inputBudget)) {
           throw new Error('Missing recorded input configuration.');
         }
-        const input = motorMessages(instructions, view, turns, mode === 'native-tools', inputBudget, exploration !== 'baseline');
+        const input = motorMessages(instructions, view, turns, mode === 'native-tools', inputBudget, exploration !== 'baseline', record.version < 6);
         if (input.inputBytes !== d.responseMetadata?.inputBytes || sortedJSON(input.messages) !== sortedJSON(d.responseMetadata?.messages)) {
           throw new Error('Replay disagrees with recorded model input.');
         }
@@ -277,7 +279,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         const learning = predictor && prediction && senses.length ? predictor.update(prediction, senses) : undefined;
         const exchange = call && toolExchange(call, d.motorStart, senses, memory, record.version >= 4, learning);
         if (sortedJSON(exchange) !== sortedJSON(d.tool)) throw new Error('Replay disagrees with recorded tool call or host result.');
-        if (exchange) rememberTool(turns, {...exchange, before: view}, config.recentLimit);
+        if (exchange) rememberTurn(turns, {...exchange, before: view}, config.recentLimit);
         correction = undefined;
       } else {
         if (d.motorCount || d.inquiry || d.tool || d.prediction) throw new Error('Invalid decision issued motor commands or inquiry.');
@@ -288,6 +290,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           try { decode(d.raw, mode); } catch (err) { error = formatError(err); }
           if (!error || error !== d.error) throw new Error('Replay disagrees with format correction.');
           correction = error;
+          if (record.version === 6) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);
         }
       }
     }

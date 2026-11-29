@@ -108,8 +108,11 @@ it('rejects missing, multiple, malformed and unsupported calls, then recovers on
   expect(r.decisions.slice(0, -1).every(d => d.error && !d.choice && !d.tool && d.motorCount === 0)).toBe(true);
   expect(requests).toHaveLength(bad.length + 1);
   for (const req of requests.slice(1)) {
-    expect(req.messages.map((m: any) => m.role)).toEqual(['system', 'user']);
-    expect(JSON.parse(req.messages[1].content).correction).toBeTruthy();
+    expect(req.messages.slice(0, 2).map((m: any) => m.role)).toEqual(['system', 'user']);
+    for (let j = 2; j < req.messages.length; j += 2) {
+      expect(req.messages[j]).toEqual({role: 'assistant', content: expect.any(String)});
+      expect(req.messages[j + 1]).toMatchObject({role: 'user', content: expect.stringContaining('Host protocol notice')});
+    }
   }
   expect(replayEpisode(r).status).toBe('verified');
 });
@@ -179,10 +182,11 @@ it('retains every hand position when a complete tool result is too large for the
 it('keeps the last host result paired through a correction and preserves dropped-response diagnostics', async () => {
   const requests = mock([native({action: 'release'}, 0), json({action: 'flip'}), response(call('stop', '{}'))]);
   const r = await runEpisode(controller('native-tools'));
-  expect(requests[2].messages.map((m: any) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'user']);
+  expect(requests[2].messages.map((m: any) => m.role)).toEqual(['system', 'user', 'assistant', 'tool', 'assistant', 'user']);
   expect(requests[2].messages[3]).toEqual(r.decisions[0].tool?.result);
-  expect(requests[2].messages[4].content).toBe(r.decisions[1].error);
-  expect(requests[2].messages[4].content).not.toContain('flip');
+  expect(requests[2].messages[4]).toEqual(json({action: 'flip'}));
+  expect(requests[2].messages[5].content).toContain(r.decisions[1].error);
+  expect(requests[2].messages[5].content).not.toContain('flip');
   expect(replayEpisode(r).status).toBe('verified');
 
   vi.stubGlobal('fetch', () => new Response('unsupported tools', {status: 400}));

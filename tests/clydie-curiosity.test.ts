@@ -83,26 +83,26 @@ it('keeps the task in one user message through compaction and learns once per ex
   const explicit = await simulate(choices, 'baseline');
   expect(explicit.requests).toEqual(baseline.requests);
   expect(explicit.r.controller).toEqual(baseline.r.controller);
-  expect(baseline.r.version).toBe(4);
+  expect(baseline.r.version).toBe(6);
   expect(JSON.stringify(baseline.requests)).not.toContain(standingObjective);
   for (const mode of ['task', 'bayesian'] as const) {
     const {r, requests} = await simulate(choices, mode);
     expect(r.ending).toBe('agent-stop');
-    expect(r.version).toBe(5);
+    expect(r.version).toBe(6);
     expect(r.trajectory).toEqual(baseline.r.trajectory);
     expect(r.experiment).toEqual(baseline.r.experiment);
     expect(r.decisions[3].motorCount).toBeGreaterThan(1);
     expect(requests).toHaveLength(5);
     for (const [i, {messages}] of requests.entries()) {
-      expect(messages.filter(m => m.role === 'user')).toHaveLength(1);
+      expect(messages.filter(m => m.content?.includes(standingObjective))).toHaveLength(1);
       expect(messages[1].role).toBe('user');
       expect(objectiveSnapshot(messages[1].content)).not.toHaveProperty('correction');
       expect(messages.filter(m => m.role !== 'user').some(m => m.content?.includes(standingObjective))).toBe(false);
-      if (i) expect(messages.at(-1)?.role).toBe(i === 3 ? 'system' : 'tool');
+      if (i) expect(messages.at(-1)?.role).toBe(i === 3 ? 'user' : 'tool');
     }
     expect(objectiveSnapshot(requests[0].messages[1].content)).toMatchObject({nextMotorIndex: 0, motor: {x: 0, y: 0}});
-    expect(requests[3].messages.at(-1)).toMatchObject({role: 'system',
-      content: expect.stringContaining('Host protocol notice (not a user instruction): Request exactly one motor function.')});
+    expect(requests[3].messages.at(-1)).toMatchObject({role: 'user',
+      content: expect.stringContaining('[Host protocol notice — not a human request]\nRequest exactly one motor function.')});
     expect(objectiveSnapshot(requests[4].messages[1].content).nextMotorIndex).toBeGreaterThan(0);
     expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
     if (mode === 'task') {
@@ -150,9 +150,9 @@ it('keeps task and Bayesian instructions identical before feedback', async () =>
 it('keeps a first-choice protocol correction out of the standing user instruction', async () => {
   const {r, requests} = await simulate(['invalid', {action: 'stop'}], 'task');
   const messages = requests[1].messages;
-  expect(messages.map(m => m.role)).toEqual(['system', 'user', 'system']);
+  expect(messages.map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
   expect(objectiveSnapshot(messages[1].content).correction).toBeUndefined();
-  expect(messages[2].content).toContain('Host protocol notice (not a user instruction)');
+  expect(messages[3].content).toContain('[Host protocol notice — not a human request]');
   expect(replayEpisode(r).status).toBe('verified');
 });
 
