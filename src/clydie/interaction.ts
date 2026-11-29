@@ -103,7 +103,9 @@ function fitRejectedProse(text: string, available: number): string | undefined {
 
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
 export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], native: boolean,
-  inputBudget: number, hasObjective = false, legacyCorrections = false) {
+  inputBudget: number, hasObjective = false,
+  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations') {
+  const legacyCorrections = correctionPolicy === 'legacy-notices';
   const turns = [...history];
   for (;;) {
     const {inquiryNotebook, omittedInquiryNotes, correction, ...state} = turns[0]?.before ?? view;
@@ -124,22 +126,20 @@ export function motorMessages(prompt: string, view: View, history: readonly Hist
       const inputBytes = bytes(messages) + bytes(native ? tools : motorFormat);
       if (inputBytes <= inputBudget) return {messages, inputBytes};
       if (turns.length > 1) break;
-      if (snapshot.sensoryMemory.length) snapshot.sensoryMemory.shift();
-      else if (snapshot.recent.length > (turns.length ? 0 : 1)) snapshot.recent.shift();
-      else {
-        // Preserve the newest notice even if the rejected prose alone would exhaust the request budget.
-        const latest = turns[0];
-        if (latest && 'assistantText' in latest) {
-          const original = latest.assistantText;
-          const available = inputBudget - inputBytes + bytes(original);
-          const content = fitRejectedProse(original, available);
-          if (content !== undefined) {
-            messages[2] = {role: 'assistant', content};
-            return {messages, inputBytes: inputBytes - bytes(original) + bytes(content)};
-          }
+      const canDropRecent = snapshot.recent.length > (turns.length ? 0 : 1);
+      const exhaustedSnapshot = !snapshot.sensoryMemory.length && !canDropRecent;
+      const latest = turns[0];
+      if (latest && 'assistantText' in latest && (correctionPolicy === 'truncate-before-observations' || exhaustedSnapshot)) {
+        const originalBytes = bytes(latest.assistantText);
+        const content = fitRejectedProse(latest.assistantText, inputBudget - inputBytes + originalBytes);
+        if (content !== undefined) {
+          messages[2] = {role: 'assistant', content};
+          return {messages, inputBytes: inputBytes - originalBytes + bytes(content)};
         }
-        throw new Error(`Complete model input needs ${inputBytes} bytes, exceeding the ${inputBudget}-byte input budget.`);
       }
+      if (snapshot.sensoryMemory.length) snapshot.sensoryMemory.shift();
+      else if (canDropRecent) snapshot.recent.shift();
+      else throw new Error(`Complete model input needs ${inputBytes} bytes, exceeding the ${inputBudget}-byte input budget.`);
     }
     turns.shift(); // Evict a whole call/result or rejected reply/notice pair.
   }

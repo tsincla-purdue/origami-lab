@@ -76,8 +76,10 @@ type Decision = {
   motorStart: number; motorCount: number;
 };
 type Ending = 'motor-limit' | 'decision-limit' | 'duration' | 'model-timeout' | 'provider-error' | 'host-stop' | 'agent-stop';
+const nativeMemoryPolicy = {...memoryPolicy, rejectedProse: 'truncate-before-observations'} as const;
+
 export interface Episode {
-  version: 2 | 3 | 4 | 5 | 6; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
+  version: 2 | 3 | 4 | 5 | 6; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy | typeof nativeMemoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
   initial: Experiment; decisions: Decision[]; trajectory: TactileTrajectory; overflow: Entry[];
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
 }
@@ -176,7 +178,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   }
   const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
   return {version: mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
-    ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(memoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
+    ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
     ending, inquiryNotebook: memory.inquiryNotebook, sensoryMemory: memory.sensoryMemory, experiment: session.experiment()};
 }
@@ -238,7 +240,11 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     if ((mode === 'structured') !== (record.version === 2)) throw new Error('Interaction and episode version disagree.');
     const memory = createMemory(config);
     let correction: string | undefined;
-    if (sortedJSON(record.memoryPolicy) !== sortedJSON(memoryPolicy)) throw new Error('Unknown sensory memory policy.');
+    const policy = record.version === 6 && 'rejectedProse' in record.memoryPolicy ? nativeMemoryPolicy : memoryPolicy;
+    if (sortedJSON(record.memoryPolicy) !== sortedJSON(policy)) throw new Error('Unknown sensory memory policy.');
+    // Early v6 episodes evicted snapshot observations before shortening the rejected reply.
+    const correctionPolicy = record.version < 6 ? 'legacy-notices' :
+      policy === nativeMemoryPolicy ? nativeMemoryPolicy.rejectedProse : 'truncate-after-observations';
     const interrupted = record.ending === 'duration' || record.ending === 'host-stop' ||
       (record.ending === 'motor-limit' && trajectory.entries.length === config.maxCommands);
     for (const d of record.decisions) {
@@ -249,7 +255,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         if (typeof instructions !== 'string' || typeof inputBudget !== 'number' || !Number.isFinite(inputBudget)) {
           throw new Error('Missing recorded input configuration.');
         }
-        const input = motorMessages(instructions, view, turns, mode === 'native-tools', inputBudget, exploration !== 'baseline', record.version < 6);
+        const input = motorMessages(instructions, view, turns, mode === 'native-tools', inputBudget, exploration !== 'baseline', correctionPolicy);
         if (input.inputBytes !== d.responseMetadata?.inputBytes || sortedJSON(input.messages) !== sortedJSON(d.responseMetadata?.messages)) {
           throw new Error('Replay disagrees with recorded model input.');
         }

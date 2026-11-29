@@ -66,3 +66,11 @@ it.each([4, 5])('replays original correction messages in archived v%i native his
   messages.pop();
   expect(() => replayEpisode(record)).toThrow(/recorded model input/);
 });
+
+it('replays early v6 episodes that compacted the snapshot before rejected prose', () => {
+  const path = new URL('./fixtures/clydie-v6-prose-compaction.json.gz', import.meta.url);
+  const record = JSON.parse(gunzipSync(readFileSync(path)));
+  expect(replayEpisode(record).status).toBe('verified');
+  record.memoryPolicy.rejectedProse = 'truncate-before-observations';
+  expect(() => replayEpisode(record)).toThrow(/recorded model input/);
+});

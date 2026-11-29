@@ -18,8 +18,8 @@ function compatible(messages: Message[]) {
   return true;
 }
 
-function call(id: string, name: string) {
-  return {role: 'assistant', tool_calls: [{type: 'function', id, function: {name, arguments: '{}'}}]};
+function call(id: string, name: string, args: object = {}) {
+  return {role: 'assistant', tool_calls: [{type: 'function', id, function: {name, arguments: JSON.stringify(args)}}]};
 }
 
 it.each(['baseline', 'task', 'bayesian'] as const)('recovers with a strict template in %s', async explorationMode => {
@@ -57,9 +57,12 @@ it.each(['baseline', 'task', 'bayesian'] as const)('recovers with a strict templ
   expect(() => replayEpisode(r)).toThrow(/recorded model input/);
 });
 
-it('compacts oversized rejected prose inside the wire budget and keeps the full raw reply', async () => {
+it.each([
+  {context: 4096, keepSensoryMemory: true},
+  {context: 3800, keepSensoryMemory: false},
+])('prioritizes tactile evidence over rejected prose in a $context-token context', async ({context, keepSensoryMemory}) => {
   const prose = 'A "fold"? 🌱\n'.repeat(1000);
-  const replies = [call('one', 'release'), {role: 'assistant', content: prose}, call('two', 'flip'), call('three', 'stop')];
+  const replies = [call('one', 'beginTrace', {x: .5, y: .5}), {role: 'assistant', content: prose}, call('two', 'flip'), call('three', 'stop')];
   const requests: Message[][] = [];
   const sizes: number[] = [];
   vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
@@ -69,16 +72,22 @@ it('compacts oversized rejected prose inside the wire budget and keeps the full 
     sizes.push(new TextEncoder().encode(JSON.stringify(messages) + JSON.stringify(tools)).length);
     return Response.json({choices: [{message: replies.shift()}]});
   });
-  const r = await runEpisode(lmstudioController('mock', {interaction: 'native-tools', context: 4096}));
+  const r = await runEpisode(lmstudioController('mock', {interaction: 'native-tools', context}));
   expect(r.ending).toBe('agent-stop');
-  expect(sizes.every(size => size <= 4096 - 128 - 128)).toBe(true);
+  expect(sizes.every(size => size <= context - 128 - 128)).toBe(true);
   expect(r.decisions.map(d => d.responseMetadata?.inputBytes)).toEqual(sizes);
   expect(requests[2].map(m => m.role)).toEqual(['system', 'user', 'assistant', 'user']);
+  const {recent, sensoryMemory} = r.decisions[1].view;
+  expect(recent).toMatchObject([{sense: {contact: 'surface'}}]);
+  expect(sensoryMemory).toHaveLength(1);
+  expect(JSON.parse(requests[2][1].content!)).toMatchObject({recent, sensoryMemory: keepSensoryMemory ? sensoryMemory : []});
   const echoed = requests[2][2].content!;
   const marker = '… [truncated]';
   expect(echoed.endsWith(marker)).toBe(true);
   expect(echoed.length).toBeGreaterThan(marker.length);
-  expect(prose.startsWith(echoed.slice(0, -marker.length))).toBe(true);
+  const prefix = echoed.slice(0, -marker.length);
+  expect(prose.startsWith(prefix)).toBe(true);
+  expect(prefix).not.toMatch(/[\uD800-\uDBFF]$/u);
   expect(requests[2][2].tool_calls).toBeUndefined();
   expect(JSON.parse(r.decisions[1].raw!).content).toBe(prose);
   expect(requests[3].at(-1)).toEqual(r.decisions[2].tool?.result);
