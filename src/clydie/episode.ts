@@ -1,12 +1,12 @@
 import {
-  TACTILE_VERSION, createExperiment, createTactileSession, importExperiment, replayTactileTrajectory, serializeExperiment,
-  type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
+  TACTILE_VERSION, createExperiment, createTactileSession, importExperiment, serializeExperiment,
+  type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileNoOpReason, type TactileTrajectory,
 } from '../lab';
 import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
 import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
-import {integer, ProviderError} from './controllers';
+import {integer, noOpPolicy, ProviderError} from './controllers';
 import {explorationMode, observe, parseChoice, type Action, type Choice, type Controller, type Interaction, type Point, type View} from './protocol';
 
 export {clydieController, lmstudioController, ollamaController, randomController} from './controllers';
@@ -67,11 +67,37 @@ function formatError(err: unknown) {
   return err instanceof SyntaxError ? 'Expected one JSON object.' : (err as Error).message;
 }
 
+type TactileSession = ReturnType<typeof createTactileSession>;
+
+function noOpReason(session: TactileSession, choice: Choice) {
+  switch (choice.action) {
+    case 'move': return session.noOpReason({kind: 'move', at: choice.at});
+    case 'beginTrace': return session.noOpReason({kind: 'trace', at: choice.at});
+    case 'release': return session.noOpReason({kind: 'release'});
+  }
+}
+
+function checkReply(raw: string, mode: Interaction, decisionIndex: number, motor: Point, preflight?: TactileSession):
+  ReturnType<typeof decode> | {error: string; noOpReason?: TactileNoOpReason} {
+  let decoded: ReturnType<typeof decode>;
+  try { decoded = decode(raw, mode, decisionIndex); }
+  catch (err) { return {error: formatError(err)}; }
+  const reason = preflight && noOpReason(preflight, decoded.choice);
+  if (!reason) return decoded;
+  const position = `(${motor.x}, ${motor.y})`;
+  const error = reason === 'stationary-move'
+    ? `Your hand is already at ${position}. Move takes an absolute destination. Choose another destination or a different motor action.`
+    : reason === 'stationary-trace'
+      ? `Your hand is already tracing at ${position}. Move to sample a path, or choose a different motor action.`
+      : 'Your hand is idle and has nothing to release. Choose a different motor action.';
+  return {error, noOpReason: reason};
+}
+
 type Entry = TactileTrajectory['entries'][number];
 type Decision = {
   formatCorrection?: string; prediction?: Prediction; tool?: ToolExchange; latencyMs?: number;
   inquiry?: View['inquiryNotebook'][number];
-  view: View; raw?: string; generatedTokens?: number; choice?: Choice; error?: string;
+  view: View; raw?: string; generatedTokens?: number; choice?: Choice; error?: string; noOpReason?: TactileNoOpReason;
   responseMetadata?: Record<string, unknown>;
   providerResponse?: {body: string; truncated: boolean};
   motorStart: number; motorCount: number;
@@ -108,6 +134,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const predictor = exploration === 'bayesian' ? createCuriosity(controller.metadata.boredomPolicy === boredomPolicy) : undefined;
   const turns: HistoryTurn[] = [];
   const session = createTactileSession(initial, config);
+  const preflight = controller.metadata.noOpPolicy === noOpPolicy ? session : undefined;
   const started = new Date().toISOString();
   const start = performance.now(), deadline = start + config.durationMs;
   const duration = AbortSignal.timeout(config.durationMs);
@@ -156,20 +183,19 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       decision.error = 'Controller exceeded its response deadline.';
       ending = 'model-timeout'; break;
     }
-    let call: ToolExchange['call'] | undefined;
-    try {
-      const parsed = decode(decision.raw, mode, decisions.length - 1);
-      if (parsed.formatCorrection) decision.formatCorrection = parsed.formatCorrection;
-      decision.choice = parsed.choice;
-      call = parsed.call;
-    } catch (err) {
-      decision.error = formatError(err);
-      correction = hostOnlyRetries ? groundedRetryCorrection(decisions.length, stopStatus === 'pending') : decision.error;
+    const reply = checkReply(decision.raw, mode, decisions.length - 1, memory.motor, preflight);
+    if ('error' in reply) {
+      const {error, noOpReason} = reply;
+      decision.error = error;
+      if (noOpReason) decision.noOpReason = noOpReason;
+      correction = hostOnlyRetries ? groundedRetryCorrection(decisions.length, stopStatus === 'pending', noOpReason && error) : error;
       if (mode === 'native-tools' && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(decision.raw, correction, decision.view), config.recentLimit);
       continue;
     }
     correction = undefined;
-    const choice = decision.choice;
+    const {choice, call, formatCorrection} = reply;
+    decision.choice = choice;
+    if (formatCorrection) decision.formatCorrection = formatCorrection;
     stopStatus = nextStopStatus(choice, stopStatus, confirmStop);
     if (predictor && choice.action !== 'stop') decision.prediction = predictor.predict(decision.view, choice);
     if (choice.note) decision.inquiry = memory.inquire(choice.note);
@@ -217,6 +243,13 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
   const config = settings(record.settings);
   if (trajectory.pixelsPerUnit !== config.pixelsPerUnit || trajectory.entries.length > config.maxCommands ||
       record.decisions.length > config.maxDecisions) throw new Error('Trajectory exceeds recorded settings.');
+  if (![1, 2, 3].includes(trajectory.version)) throw new Error('Unsupported tactile trajectory.');
+  const session = createTactileSession(initial, {pixelsPerUnit: config.pixelsPerUnit, sensoryVersion: trajectory.version});
+  function replayMotor({command, feedback}: Entry) {
+    const actual = execute(session.hand, command);
+    if (sortedJSON(actual) !== sortedJSON(feedback)) throw new Error('Replay disagrees with recorded tactile feedback.');
+    return actual;
+  }
   let count = 0;
   for (const d of record.decisions) {
     if (d.motorStart !== count || !Number.isSafeInteger(d.motorCount) || d.motorCount < 0) throw new Error('Invalid decision motor range.');
@@ -224,7 +257,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
   }
   if (count !== trajectory.entries.length) throw new Error('Decision log and trajectory length disagree.');
   let motor = {x: 0, y: 0};
-  for (const {command} of trajectory.entries) {
+  for (const entry of trajectory.entries) {
+    const {command} = entry;
     const {kind, ...args} = command;
     if (!['trace', 'drag', 'move', 'release', 'mark', 'flip', 'unfold'].includes(kind) || 'action' in args || 'note' in args) {
       throw new Error('Unknown recorded motor command.');
@@ -237,11 +271,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
       }
       motor = choice.at;
     }
-  }
-  const result = replayTactileTrajectory(initial, trajectory);
-  if (sortedJSON(result.feedback) !== sortedJSON(trajectory.entries.map(entry => entry.feedback)) ||
-      sortedJSON(result.experiment) !== sortedJSON(record.experiment)) {
-    throw new Error('Replay disagrees with recorded feedback or canonical experiment.');
+    if (record.version === 1) replayMotor(entry);
   }
   if (record.version !== 1) {
     const mode = interactionMode(record.controller);
@@ -254,6 +284,11 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     const retry = record.controller.retryPolicy;
     const hostOnlyRetries = retry === groundedRetryPolicy;
     if (retry !== undefined && (!hostOnlyRetries || cue !== actionCuePolicy)) throw new Error('Unsupported recorded retry policy.');
+    const rejectsNoOps = record.controller.noOpPolicy === noOpPolicy;
+    if (record.controller.noOpPolicy !== undefined && (!rejectsNoOps || !hostOnlyRetries || trajectory.version !== 3)) {
+      throw new Error('Unsupported recorded no-op policy.');
+    }
+    const preflight = rejectsNoOps ? session : undefined;
     const stopPolicy = record.controller.stopPolicy;
     const confirmStop = stopPolicy === confirmStopPolicy;
     if (stopPolicy !== undefined && (!confirmStop || !hostOnlyRetries)) throw new Error('Unsupported recorded stop policy.');
@@ -301,7 +336,9 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         }
       }
       if (d.choice) {
-        const {choice: parsed, call, formatCorrection} = decode(d.raw ?? '', mode, decisionIndex);
+        const reply = checkReply(d.raw ?? '', mode, decisionIndex, memory.motor, preflight);
+        if ('error' in reply || d.noOpReason !== undefined) throw new Error('Replay disagrees with recorded choice.');
+        const {choice: parsed, call, formatCorrection} = reply;
         if (record.version === 7 && formatCorrection !== d.formatCorrection) throw new Error('Replay disagrees with recorded tag correction.');
         if (sortedJSON(parsed) !== sortedJSON(d.choice)) throw new Error('Replay disagrees with recorded choice.');
         stopStatus = nextStopStatus(parsed, stopStatus, confirmStop);
@@ -318,7 +355,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           if (next.done || sortedJSON(next.value) !== sortedJSON(command)) {
             throw new Error(`Recorded command at motor index ${i} disagrees with the choice's motor path.`);
           }
-          const sense = observe(result.feedback[i], command);
+          const sense = observe(replayMotor(trajectory.entries[i]), command);
           memory.record(asAction(command), sense);
           if (call) senses.push(sense);
         }
@@ -332,13 +369,15 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         correction = undefined;
       } else {
         if (d.motorCount || d.inquiry || d.tool || d.prediction || (record.version === 7 && d.formatCorrection)) throw new Error('Invalid decision issued motor commands or inquiry.');
-        // Only format failures can lead to another request. Transport and deadline errors end the run.
-        if (d !== record.decisions.at(-1) || (record.version >= 3 && record.ending === 'decision-limit')) {
+        // Rejected requests can lead to another decision. Transport and deadline errors end the run.
+        if (d.noOpReason !== undefined || d !== record.decisions.at(-1) || (record.version >= 3 && record.ending === 'decision-limit')) {
           if (d.raw === undefined) throw new Error('Missing model reply before correction.');
-          let error: string | undefined;
-          try { decode(d.raw, mode, decisionIndex); } catch (err) { error = formatError(err); }
-          if (!error || error !== d.error) throw new Error('Replay disagrees with format correction.');
-          correction = hostOnlyRetries ? groundedRetryCorrection(decisionIndex + 1, stopStatus === 'pending') : error;
+          const reply = checkReply(d.raw, mode, decisionIndex, memory.motor, preflight);
+          if (!('error' in reply) || reply.error !== d.error || reply.noOpReason !== d.noOpReason) {
+            throw new Error('Replay disagrees with recorded rejection or correction.');
+          }
+          const {error, noOpReason} = reply;
+          correction = hostOnlyRetries ? groundedRetryCorrection(decisionIndex + 1, stopStatus === 'pending', noOpReason && error) : error;
           if (record.version === 6 && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);
         }
       }
@@ -353,6 +392,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     if (sortedJSON(record.sensoryMemory) !== sortedJSON(memory.sensoryMemory) ||
         sortedJSON(record.inquiryNotebook) !== sortedJSON(memory.inquiryNotebook)) throw new Error('Replay disagrees with final memory.');
   }
+  if (sortedJSON(session.experiment()) !== sortedJSON(record.experiment)) throw new Error('Replay disagrees with canonical experiment.');
   return {status: 'verified' as const};
 }
 

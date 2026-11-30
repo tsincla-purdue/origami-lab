@@ -42,6 +42,8 @@ export type TactileCommand =
   | {readonly kind: 'drag' | 'trace' | 'move'; readonly at: Vec}
   | {readonly kind: 'release' | 'mark' | 'flip' | 'unfold'};
 
+export type TactileNoOpReason = 'stationary-move' | 'stationary-trace' | 'idle-release';
+
 export interface TactileTrajectory {
   readonly version: 1 | 2 | 3;
   readonly pixelsPerUnit: number;
@@ -200,6 +202,31 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     }
   }
 
+  const atCurrentPosition = (at: Vec) => position.x === at.x && position.y === at.y;
+
+  function noOpReason(action: TactileCommand): TactileNoOpReason | undefined {
+    switch (action.kind) {
+      case 'move': {
+        if (!atCurrentPosition(action.at)) return;
+        if (mode === 'drag') {
+          const preview = gestures.previewDrag(input(action.at));
+          if (preview) {
+            const current = {draft, issue, observation: gestures.snapObservation(), snapKey: gestures.tracking()?.snapKey};
+            // A fresh projection can change the draft or constraint at the same motor position.
+            if (JSON.stringify(preview) !== JSON.stringify(current)) return;
+          }
+        }
+        return 'stationary-move';
+      }
+      case 'trace':
+        if (mode === 'trace' && atCurrentPosition(action.at)) return 'stationary-trace';
+        break;
+      case 'release':
+        if (!mode && !lock && !draft && !gestures.pinned()) return 'idle-release';
+        break;
+    }
+  }
+
   function command(action: TactileCommand): TactileFeedback {
     events = [];
     verdict = undefined;
@@ -208,8 +235,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       case 'trace':
         checkPosition(action.at);
         // Keep a tracing finger down at the same point. The common recorder below still logs the command.
-        if (version === 3 && action.kind === 'trace' && mode === 'trace' &&
-            position.x === action.at.x && position.y === action.at.y) break;
+        if (version === 3 && action.kind === 'trace' && mode === 'trace' && atCurrentPosition(action.at)) break;
         end();
         position = action.at;
         if (action.kind === 'trace') {
@@ -304,6 +330,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   };
   return {
     hand,
+    noOpReason,
     experiment: () => experiment,
     trajectory: (): TactileTrajectory | undefined => logLimit
       ? structuredClone({version, pixelsPerUnit, entries, truncated})

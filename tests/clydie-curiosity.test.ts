@@ -66,7 +66,7 @@ it('flags the third low score and resets at exactly 0.05 bits', () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
-async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode | 'live' | 'bare-flag',
+async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode | 'live' | 'bare-flag' | 'explained-flag',
   maxCommands = 100, recentLimit = 1) {
   let i = 0;
   const requests: {messages: {role: string; content: string}[]; tools: object[]}[] = [];
@@ -80,12 +80,14 @@ async function simulate(choices: (Choice | 'invalid')[], explorationMode?: Explo
   });
   const live = explorationMode === 'live';
   const bareFlag = explorationMode === 'bare-flag';
+  const explainedFlag = explorationMode === 'explained-flag';
+  const archived = bareFlag || explainedFlag;
   const model = live ? clydieController('mock', {seed: 17}) :
     lmstudioController('mock', {interaction: 'native-tools', context: 8192,
-      explorationMode: bareFlag ? 'bayesian' : explorationMode,
-      ...(bareFlag && {seed: 17, cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true})});
+      explorationMode: archived ? 'bayesian' : explorationMode,
+      ...(archived && {seed: 17, cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true, explainBoredom: explainedFlag})});
   if (bareFlag) model.metadata.boredomPolicy = boredomPolicy;
-  const r = await runEpisode(model, {recentLimit, maxCommands, ...((live || bareFlag) && {maxDecisions: choices.length})});
+  const r = await runEpisode(model, {recentLimit, maxCommands, ...((live || archived) && {maxDecisions: choices.length})});
   return {r, requests};
 }
 
@@ -217,18 +219,19 @@ it('counts one score per multi-step call across contexts and unscored decisions'
   const right: Choice = {action: 'move', at: {x: -.5, y: -.5}};
   const warmup = Array.from({length: 16}, (_, i) => i % 2 === 0 ? right : left);
   const choices: (Choice | 'invalid')[] = [
-    {action: 'beginTrace', at: left.at}, ...warmup, 'invalid', {action: 'stop'}, right, left,
+    {action: 'beginTrace', at: left.at}, ...warmup, 'invalid', left, {action: 'stop'}, right, right, left,
   ];
-  const {r} = await simulate(choices, 'live');
+  const {r, requests} = await simulate(choices, 'live');
   expect(r.ending).toBe('decision-limit');
   expect(r.settings.recentLimit).toBe(1);
-  const [first, second, invalid, stop, third, fourth] = r.decisions.slice(15);
+  const [first, second, invalid, beforeFlag, stop, third, afterFlag, fourth] = r.decisions.slice(15);
   expect(first.prediction?.context).not.toBe(second.prediction?.context);
   expect(third.prediction?.context).toBe(first.prediction?.context);
   expect(fourth.prediction?.context).toBe(second.prediction?.context);
-  expect([first, second, invalid, stop, third, fourth].map(d => d.motorCount)).toEqual([4, 4, 0, 0, 4, 4]);
+  expect(r.decisions.slice(15).map(d => d.motorCount)).toEqual([4, 4, 0, 0, 0, 4, 0, 4]);
   expect(invalid.error).toBeDefined();
   expect(invalid.tool).toBeUndefined();
+  expect([beforeFlag.noOpReason, afterFlag.noOpReason]).toEqual(['stationary-move', 'stationary-move']);
   expect(JSON.parse(stop.tool!.result.content)).toMatchObject({stopStatus: 'pending'});
   expect(JSON.parse(stop.tool!.result.content)).not.toHaveProperty('learning');
   const scores = [first, second, third, fourth].map(d => JSON.parse(d.tool!.result.content).learning);
@@ -236,6 +239,10 @@ it('counts one score per multi-step call across contexts and unscored decisions'
   expect(scores.every(score => score.realizedInformationGainBits < .05)).toBe(true);
   for (const score of scores.slice(0, 2)) expect(score).not.toHaveProperty('boring');
   for (const score of scores.slice(2)) expect(score.boring).toBe(true);
+  const retry = requests.at(-1)!.messages.slice(-2);
+  expect(retry).toEqual([third.tool!.result, hostNotice(
+    'Action rejected (decision 22). The hand did not move. Your hand is already at (-0.5, -0.5). Move takes an absolute destination. ' +
+    `Choose another destination or a different motor action. ${explainBoredom} Call exactly one motor function.`)]);
   expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
 });
 
@@ -248,10 +255,11 @@ const explainBoredom = '`boring: true` means each of your last three scored acti
 const actionCue = 'Request exactly one motor function.';
 const stopCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
 
-it('explains the first and each consecutive flagged result in the Tiny action sequence', async () => {
-  const {r, requests} = await simulate(tinyChoices, 'live', 1024, 6);
+it('replays the PR #50 Tiny actions with the original explanatory notices', async () => {
+  const {r, requests} = await simulate(tinyChoices, 'explained-flag', 1024, 6);
   expect(r.controller.boredomPolicy).toBe('three-low-gains-v1');
   expect(r.controller.boredomCuePolicy).toBe('explain-latest-flag-v1');
+  expect(r.controller.noOpPolicy).toBeUndefined();
   expect(r.ending).toBe('decision-limit');
   expect(r.decisions).toHaveLength(30);
   expect(r.decisions.slice(1).map(d => d.motorCount)).toEqual(Array(29).fill(1));
@@ -326,7 +334,7 @@ it.each([
   {choice: {action: 'move', at: {x: .5, y: 1}} as Choice, cue: actionCue},
   {choice: {action: 'stop'} as Choice, cue: stopCue},
 ])('uses the latest result after a flagged retry and $choice.action', async ({choice, cue}) => {
-  const {r, requests} = await simulate([...tinyChoices.slice(0, 11), 'invalid', choice, {action: 'stop'}], 'live', 1024, 6);
+  const {r, requests} = await simulate([...tinyChoices.slice(0, 11), 'invalid', choice, {action: 'stop'}], 'explained-flag', 1024, 6);
   const flagged = r.decisions[10].tool!;
   const retry = requests[12].messages;
   expect(r.decisions[11]).toMatchObject({error: actionCue, motorCount: 0});

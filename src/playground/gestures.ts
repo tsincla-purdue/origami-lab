@@ -561,6 +561,18 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     }
   }
 
+  function previewDrag(event: GestureInput) {
+    if (!drag || drag.longPress) return;
+    // Projection can update snap hysteresis and cache candidates. Keep the live gesture intact.
+    const saved = {drag, issue, observation, targets};
+    drag = {...drag};
+    try {
+      return {draft: projection(event) ?? held, issue, observation, snapKey: drag.snapKey};
+    } finally {
+      ({drag, issue, observation, targets} = saved);
+    }
+  }
+
   function finish(event: GesturePress) {
     if (!drag || event.id !== drag.id) return;
     if (drag.longPress) {
@@ -625,7 +637,7 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
   }
 
   return {
-    press, hold, noticeMovement, move, finish, leave, cancelPointer,
+    press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer,
     tracking: () => drag,
     snapObservation: () => observation,
     surfaceAt: (probe: Vec, reach: number, contactRadius: number, sensoryVersion: 1 | 2 = 2) =>

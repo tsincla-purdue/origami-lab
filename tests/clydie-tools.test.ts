@@ -151,6 +151,148 @@ const malformed = {role: 'assistant', content: 'Let me pause and see what happen
 const confirmCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
 const hostNotice = (instruction: string) => ({role: 'user', content: `[Host protocol notice — not a human request]\n${instruction}`});
 
+it('rejects stationary repeats after tracing an edge and preserves the next probe', async () => {
+  const trace: Action = {action: 'beginTrace', at: {x: 1, y: 1}};
+  const down: Action = {action: 'move', at: {x: 1, y: 0}};
+  const up: Action = {action: 'move', at: {x: 1, y: .5}};
+  const replies = [trace, down, down, down, up].map(native);
+  const requests = mock([...replies]);
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: replies.length});
+  expect(episode.controller.noOpPolicy).toBe('tactile-preflight-v1');
+  expect(episode.ending).toBe('decision-limit');
+  expect(episode.decisions.map(d => d.motorCount)).toEqual([1, 8, 0, 0, 4]);
+  const [, edge, first, second, next] = episode.decisions;
+  for (const [i, rejected] of [first, second].entries()) {
+    expect(rejected).toMatchObject({noOpReason: 'stationary-move', raw: JSON.stringify(replies[i + 2]), motorStart: 9,
+      view: {motor: down.at, handMode: 'tracing'}});
+    expect(rejected.choice).toBeUndefined();
+    expect(rejected.tool).toBeUndefined();
+    expect(rejected.prediction).toBeUndefined();
+    expect(requests[i + 3].messages.slice(-3)).toEqual([
+      {role: 'assistant', content: null, tool_calls: [edge.tool!.call]},
+      edge.tool!.result,
+      hostNotice(`Action rejected (decision ${i + 3}). The hand did not move. Your hand is already at (1, 0). Move takes an absolute destination. Choose another destination or a different motor action. Call exactly one motor function.`),
+    ]);
+    const {messages, tools} = requests[i + 3];
+    const bytes = new TextEncoder().encode(JSON.stringify(messages) + JSON.stringify(tools)).length;
+    expect(episode.decisions[i + 3].responseMetadata?.inputBytes).toBe(bytes);
+    expect(bytes).toBeLessThanOrEqual(Number(episode.controller.inputBudget));
+  }
+  expect(next.view).toMatchObject({motor: down.at, nextMotorIndex: 9});
+  expect(next.view.recent).toEqual(first.view.recent.slice(-next.view.recent.length));
+  expect(JSON.parse(next.tool!.result.content).positions).toEqual([[1, .125], [1, .25], [1, .375], [1, .5]]);
+
+  mock([trace, down, up].map(native));
+  const direct = await runEpisode(clydieController('mock'), {maxDecisions: 3});
+  expect(episode.trajectory).toEqual(direct.trajectory);
+  expect(next.prediction).toEqual(direct.decisions[2].prediction);
+  expect(JSON.parse(next.tool!.result.content).learning).toEqual(JSON.parse(direct.decisions[2].tool!.result.content).learning);
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+
+  const wrongReason = structuredClone(episode);
+  wrongReason.decisions[2].noOpReason = 'stationary-trace';
+  expect(() => replayEpisode(wrongReason)).toThrow(/recorded rejection/);
+  const wrongNotice = structuredClone(episode);
+  const messages = wrongNotice.decisions[3].responseMetadata!.messages as {content: string}[];
+  messages.at(-1)!.content = 'The hand moved.';
+  expect(() => replayEpisode(wrongNotice)).toThrow(/recorded model input/);
+});
+
+it('charges a no-op loop to the decision budget alone', async () => {
+  const requests = mock([move, move, move, move].map(native));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: 4, maxCommands: 3, step: 1});
+  expect(episode.ending).toBe('decision-limit');
+  expect(requests).toHaveLength(4);
+  expect(episode.trajectory.entries).toHaveLength(1);
+  expect(episode.decisions.slice(1).map(d => d.noOpReason)).toEqual(Array(3).fill('stationary-move'));
+  expect(episode.decisions.slice(1).every(d => !d.prediction && !d.tool)).toBe(true);
+  expect(replayEpisode(episode).status).toBe('verified');
+});
+
+it('distinguishes idle or trace repeats from tiny motion, grip attempts, and trace release', async () => {
+  const origin = {x: 0, y: 0};
+  const trace: Action = {action: 'beginTrace', at: origin};
+  const tiny: Action = {action: 'move', at: {x: Number.EPSILON, y: 0}};
+  const release: Action = {action: 'release'};
+  const center = {x: .5, y: .5};
+  const choices: Action[] = [{action: 'move', at: origin}, release, trace, trace, tiny, release,
+    {action: 'beginTrace', at: center}, {action: 'beginDrag', at: center}, release];
+  mock(choices.map(native));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: choices.length});
+  const [idleMove, idleRelease, start, traceRepeat, shortMove, lift, , grip, failedRelease] = episode.decisions;
+  expect(episode.decisions.map(d => d.motorCount)).toEqual([0, 0, 1, 0, 1, 1, 1, 1, 0]);
+  expect([idleMove, idleRelease, traceRepeat, failedRelease].map(d => d.noOpReason))
+    .toEqual(['stationary-move', 'idle-release', 'stationary-trace', 'idle-release']);
+  const traced = JSON.parse(start.tool!.result.content);
+  const moved = JSON.parse(shortMove.tool!.result.content);
+  expect(traced.handMode).toBe('tracing');
+  expect(moved.positions).toEqual([[Number.EPSILON, 0]]);
+  expect(moved.readings[0].sense.contact).toBe(traced.readings[0].sense.contact);
+  expect(JSON.parse(lift.tool!.result.content).handMode).toBe('idle');
+  expect(grip.view).toMatchObject({motor: center, handMode: 'tracing'});
+  expect(JSON.parse(grip.tool!.result.content)).toMatchObject({handMode: 'idle', learning: {outcome: 'grip-failed'}});
+  expect(episode.trajectory.entries.at(-1)?.feedback.validation?.code).toBe('no-grab');
+  expect(replayEpisode(episode).status).toBe('verified');
+});
+
+it('rejects inert samples of a fresh grip and a settled drag without disturbing the fold', async () => {
+  const at = {x: 1, y: 0};
+  const grip: Action = {action: 'beginDrag', at};
+  const aim: Action = {action: 'move', at: {x: .02, y: .006}};
+  const release: Action = {action: 'release'};
+  const choices: Action[] = [{action: 'beginTrace', at}, grip, {action: 'move', at}, aim, aim, release];
+  mock(choices.map(native));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: choices.length, step: 1});
+  const [, pickedUp, fresh, dragged, settled, dropped] = episode.decisions;
+  expect(episode.decisions.map(d => d.motorCount)).toEqual([1, 1, 0, 1, 0, 1]);
+  expect(JSON.parse(pickedUp.tool!.result.content).learning.outcome).toBe('grip-acquired');
+  expect([fresh.noOpReason, settled.noOpReason]).toEqual(['stationary-move', 'stationary-move']);
+  expect(JSON.parse(dragged.tool!.result.content).readings[0].sense.events).toContainEqual({kind: 'snap-acquired', constraint: 'point'});
+  expect(JSON.parse(dropped.tool!.result.content).handMode).toBe('idle');
+  expect(episode.trajectory.entries.at(-1)?.feedback.validation?.status).toBe('accepted');
+
+  mock([choices[0], grip, aim, release].map(native));
+  const direct = await runEpisode(clydieController('mock'), {maxDecisions: 4, step: 1});
+  expect(episode.trajectory).toEqual(direct.trajectory);
+  expect(episode.experiment).toEqual(direct.experiment);
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+});
+
+it('executes a same-position drag that resolves a competing fold draft', async () => {
+  const grip: Action = {action: 'beginDrag', at: {x: .625, y: .375}};
+  const aim: Action = {action: 'move', at: {x: -.3, y: .82}};
+  const waypoints: Action[] = [[-.15, .91], [.16, 1.12], [.02, 1.34]]
+    .map(([x, y]) => ({action: 'move', at: {x, y}}));
+  const choices: Action[] = [grip, ...waypoints, aim, aim, aim, {action: 'release'}];
+  mock(choices.map(native));
+  // At this scale the point and axis snap regions overlap.
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: choices.length, step: 1, pixelsPerUnit: 32});
+  const [competing, resolved, settled, release] = episode.decisions.slice(4);
+  expect(episode.trajectory.entries[competing.motorStart].feedback.validation?.code).toBe('competing-interpretations');
+  expect(resolved.view.motor).toEqual(aim.at);
+  expect(resolved).toMatchObject({choice: aim, motorCount: 1});
+  expect(episode.trajectory.entries[resolved.motorStart].feedback).toMatchObject({motor: aim.at, snapped: true, events: []});
+  expect(episode.trajectory.entries[resolved.motorStart].feedback.validation).toBeUndefined();
+  expect(settled).toMatchObject({noOpReason: 'stationary-move', motorCount: 0});
+  expect(episode.trajectory.entries[release.motorStart].feedback.validation?.status).toBe('accepted');
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+});
+
+it('keeps stop confirmation pending through a no-op rejection', async () => {
+  const release: Action = {action: 'release'};
+  const requests = mock([stop, release, stop].map(native));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: 3});
+  expect(episode.ending).toBe('agent-stop');
+  expect(episode.decisions.map(d => d.motorCount)).toEqual([0, 0, 0]);
+  const [pending, rejected, confirmed] = episode.decisions;
+  expect(rejected.noOpReason).toBe('idle-release');
+  expect(requests[2].messages.slice(-2)).toEqual([pending.tool!.result, hostNotice(
+    'Action rejected (decision 2). The hand did not move. Your hand is idle and has nothing to release. Choose a different motor action. ' +
+    `Call exactly one motor function. ${confirmCue}`)]);
+  expect(JSON.parse(confirmed.tool!.result.content).stopStatus).toBe('confirmed');
+  expect(replayEpisode(episode).status).toBe('verified');
+});
+
 it.each([
   {name: 'stop → stop', replies: [stop, stop], statuses: ['pending', 'confirmed'], motors: [0, 0], ending: 'agent-stop'},
   {name: 'stop → move → stop → stop', replies: [stop, move, stop, stop], statuses: ['pending', undefined, 'pending', 'confirmed'],
@@ -219,6 +361,8 @@ it('keeps the grip and paper through a pending stop and continues along the same
   expect(JSON.parse(drag.tool!.result.content).readings[0].sense.events).toContainEqual({kind: 'grip-acquired'});
   expect(resume.view).toEqual(pending.view);
   expect(JSON.parse(requests[2].messages.at(-2).content)).toMatchObject({stopStatus: 'pending', handMode: 'dragging', motor: grip.at});
+  expect(episode.trajectory.entries.some(({feedback}) => feedback.events.some(event =>
+    event.kind === 'resistance' && event.validation.code === 'torn-hinge'))).toBe(true);
   mock([grip, heldMove, release].map(native));
   const uninterrupted = await runEpisode(clydieController('mock'), {maxDecisions: 3}, initial);
   expect(episode.trajectory).toEqual(uninterrupted.trajectory);
@@ -272,7 +416,7 @@ it('preserves a pending stop and records the confirmation request when the host 
 
 it('budgets the live cue and retains the complete latest tool pair during compaction', async () => {
   const count = 20;
-  const requests = mock(Array.from({length: count}, (_, i) => native({action: 'beginTrace', at: {x: .5, y: .5}}, i)));
+  const requests = mock(Array.from({length: count}, (_, i) => native({action: 'beginTrace', at: {x: i % 2 ? .6 : .5, y: .5}}, i)));
   const episode = await runEpisode(clydieController('mock'), {recentLimit: 16, maxDecisions: count});
   expect(episode.ending, episode.decisions.at(-1)?.error).toBe('decision-limit');
   expect(requests).toHaveLength(count);
