@@ -1,5 +1,7 @@
 # Clydie v0.2 on the Qwen centerline trace
 
+> Historical experiment recorded before the live CLI adopted the native Bayesian protocol. Use the original harness revision to reproduce the live commands below. Saved episodes can be inspected and replayed with the [current CLI](../CLYDIE.md).
+
 On the supplied v0.1 recording, Qwen attempted seven grips at two interior positions. Each attempt left its hand empty. Under v0.2, passing those same decisions through the current runner changed all seven model-facing events from resistance to grip failure. Every issued motor command and the final canonical sheet matched the baseline.
 
 | Measurement | Recorded v0.1 Qwen | v0.2 with choices held fixed |

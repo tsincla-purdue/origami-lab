@@ -1,5 +1,7 @@
 # Compare Clydie’s LM Studio interactions
 
+> Historical experiment recorded before the live CLI adopted the native Bayesian protocol. Use the original harness revision to reproduce the live commands below. Saved episodes can be inspected and replayed with the [current CLI](../CLYDIE.md).
+
 ## Establish the model configuration
 
 Load `qwen/qwen3-4b-2507` with a 4096-token context and start the LM Studio server. Check its exact instance ID with `curl http://127.0.0.1:1234/v1/models`. Check the loaded model’s hammer badge in the app and inspect a tool request with `lms log stream`. LM Studio documents the badge as native support. Its Default formatter supplies a tool-use prompt and can translate tool results into user messages. A successful API call alone cannot identify which template ran. [LM Studio tool-use documentation](https://lmstudio.ai/docs/developer/openai-compat/tools)

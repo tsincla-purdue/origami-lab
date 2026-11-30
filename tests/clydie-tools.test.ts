@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {createExperiment, recordMove, recordUnfold} from '../src/lab';
-import {lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
+import {clydieController, lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
 import {actions, invitation, observe, type Action, type Interaction} from '../src/clydie/protocol';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -80,6 +80,60 @@ it.each([
     expect(r.trajectory).toEqual(runs[0].trajectory);
     expect(r.experiment).toEqual(runs[0].experiment);
   }
+});
+
+it('cues the next action after native Bayesian feedback and replays the exact request', async () => {
+  const trace = native({action: 'beginTrace', at: {x: 0, y: 1}}, 0);
+  const prose = {role: 'assistant', content: 'The hand reached the corner.'};
+  const move = native({action: 'move', at: {x: .5, y: 1}}, 2);
+  const requests = mock([trace, prose, move, native({action: 'stop'}, 3)]);
+  const episode = await runEpisode(clydieController('mock'));
+  const [first, rejected, next] = episode.decisions;
+  const cue = {role: 'user', content: '[Host protocol notice — not a human request]\nRequest exactly one motor function.'};
+  expect(episode.controller).toMatchObject({type: 'lmstudio', context: 8192, interaction: 'native-tools',
+    explorationMode: 'bayesian', tool_choice: 'required', actionCue: 'after-tool-result'});
+  expect(episode.ending, episode.decisions.at(-1)?.error).toBe('agent-stop');
+  expect(requests[0].messages.map((message: {role: string}) => message.role)).toEqual(['system', 'user']);
+  expect(requests[1].messages).toEqual([...requests[0].messages,
+    {role: 'assistant', content: null, tool_calls: [first.tool?.call]}, first.tool?.result, cue]);
+  expect(JSON.parse(first.tool!.result.content).learning).toMatchObject({outcome: 'contact'});
+  expect(rejected).toMatchObject({motorCount: 0, error: 'Request exactly one motor function.'});
+  expect(rejected.tool).toBeUndefined();
+  expect(requests[2].messages).toEqual([...requests[1].messages.slice(0, -1), prose, cue]);
+  expect(requests[3].messages.slice(-3)).toEqual([
+    {role: 'assistant', content: null, tool_calls: [next.tool?.call]}, next.tool?.result, cue,
+  ]);
+
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+  const withoutCue = structuredClone(episode);
+  delete withoutCue.controller.actionCue;
+  expect(() => replayEpisode(withoutCue)).toThrow(/recorded model input/);
+  const changedCue = structuredClone(episode);
+  (changedCue.decisions[1].responseMetadata!.messages as typeof cue[]).at(-1)!.content = 'Report back.';
+  expect(() => replayEpisode(changedCue)).toThrow(/recorded model input/);
+  const badPolicy = structuredClone(episode);
+  badPolicy.controller.actionCue = 'unknown';
+  expect(() => replayEpisode(badPolicy)).toThrow(/action cue policy/);
+});
+
+it('budgets the live cue and retains the complete latest tool pair during compaction', async () => {
+  const count = 20;
+  const requests = mock(Array.from({length: count}, (_, i) => native({action: 'beginTrace', at: {x: .5, y: .5}}, i)));
+  const episode = await runEpisode(clydieController('mock'), {recentLimit: 16, maxDecisions: count});
+  expect(episode.ending, episode.decisions.at(-1)?.error).toBe('decision-limit');
+  expect(requests).toHaveLength(count);
+  for (const [i, req] of requests.entries()) {
+    const bytes = new TextEncoder().encode(JSON.stringify(req.messages) + JSON.stringify(req.tools)).length;
+    expect(episode.decisions[i].responseMetadata?.inputBytes).toBe(bytes);
+    expect(bytes + 128 + req.max_tokens).toBeLessThanOrEqual(8192);
+    if (!i) continue;
+    const tail = req.messages.slice(-3);
+    expect(tail[0].tool_calls[0].id).toBe(String(i - 1));
+    expect(tail[1]).toEqual(episode.decisions[i - 1].tool?.result);
+    expect(tail[2]).toMatchObject({role: 'user', content: expect.stringContaining('Request exactly one motor function.')});
+  }
+  expect(requests.at(-1)?.messages.length).toBeLessThan(2 + 16 * 2 + 1);
+  expect(replayEpisode(episode).status).toBe('verified');
 });
 
 it('gives both motor-only conditions the same sensing contract and motor semantics', () => {
