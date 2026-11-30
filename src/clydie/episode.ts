@@ -3,7 +3,7 @@ import {
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
 import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
-import {actionCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
+import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
 import {integer, ProviderError} from './controllers';
@@ -265,6 +265,10 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         (!reportBoredom || record.version !== 6 || mode !== 'native-tools' || exploration !== 'bayesian')) {
       throw new Error('Unsupported recorded boredom policy.');
     }
+    const explainBoredom = record.controller.boredomCuePolicy === boredomCuePolicy;
+    if (record.controller.boredomCuePolicy !== undefined && (!explainBoredom || !reportBoredom || !hostOnlyRetries)) {
+      throw new Error('Unsupported recorded boredom cue policy.');
+    }
     const predictor = exploration === 'bayesian' ? createCuriosity(reportBoredom) : undefined;
     if (sortedJSON(record.curiosity) !== sortedJSON(predictor && curiosityConfig)) throw new Error('Unknown predictor configuration.');
     const turns: HistoryTurn[] = [];
@@ -291,7 +295,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           throw new Error('Missing recorded input configuration.');
         }
         const input = motorMessages(instructions, view, turns, mode, inputBudget, exploration !== 'baseline',
-          correctionPolicy, cue === actionCuePolicy);
+          correctionPolicy, cue === actionCuePolicy, explainBoredom);
         if (input.inputBytes !== d.responseMetadata?.inputBytes || sortedJSON(input.messages) !== sortedJSON(d.responseMetadata?.messages)) {
           throw new Error('Replay disagrees with recorded model input.');
         }

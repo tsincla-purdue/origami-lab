@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createBoredomTracker, createCuriosity, curiosityConfig} from '../src/clydie/curiosity';
+import {boredomPolicy, createBoredomTracker, createCuriosity, curiosityConfig} from '../src/clydie/curiosity';
 import {clydieController, lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
 import {standingObjective, type Choice, type ExplorationMode, type View} from '../src/clydie/protocol';
 
@@ -66,9 +66,10 @@ it('flags the third low score and resets at exactly 0.05 bits', () => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
-async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode | 'live', maxCommands = 100, recentLimit = 1) {
+async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode | 'live' | 'bare-flag',
+  maxCommands = 100, recentLimit = 1) {
   let i = 0;
-  const requests: {messages: {role: string; content: string}[]}[] = [];
+  const requests: {messages: {role: string; content: string}[]; tools: object[]}[] = [];
   vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
     requests.push(JSON.parse(init.body as string));
     const choice = choices[i++];
@@ -78,9 +79,13 @@ async function simulate(choices: (Choice | 'invalid')[], explorationMode?: Explo
     return Response.json({choices: [{message: {role: 'assistant', tool_calls: calls}}]});
   });
   const live = explorationMode === 'live';
+  const bareFlag = explorationMode === 'bare-flag';
   const model = live ? clydieController('mock', {seed: 17}) :
-    lmstudioController('mock', {interaction: 'native-tools', explorationMode, context: 8192});
-  const r = await runEpisode(model, {recentLimit, maxCommands, ...(live && {maxDecisions: choices.length})});
+    lmstudioController('mock', {interaction: 'native-tools', context: 8192,
+      explorationMode: bareFlag ? 'bayesian' : explorationMode,
+      ...(bareFlag && {seed: 17, cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true})});
+  if (bareFlag) model.metadata.boredomPolicy = boredomPolicy;
+  const r = await runEpisode(model, {recentLimit, maxCommands, ...((live || bareFlag) && {maxDecisions: choices.length})});
   return {r, requests};
 }
 
@@ -234,11 +239,19 @@ it('counts one score per multi-step call across contexts and unscored decisions'
   expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
 });
 
-it('flags the recorded Tiny action sequence after the tenth stationary move', async () => {
-  const corner = {x: 1, y: 1};
-  const stationary: Choice = {action: 'move', at: corner};
-  const {r, requests} = await simulate([{action: 'beginTrace', at: corner}, ...Array(29).fill(stationary)], 'live', 1024, 6);
+const corner = {x: 1, y: 1};
+const stationary: Choice = {action: 'move', at: corner};
+const tinyChoices: Choice[] = [{action: 'beginTrace', at: corner}, ...Array<Choice>(29).fill(stationary)];
+const hostNotice = (instruction: string) => ({role: 'user', content: `[Host protocol notice — not a human request]\n${instruction}`});
+const explainBoredom = '`boring: true` means each of your last three scored actions added little information to the predictor. ' +
+  'Consider a different action that could teach you something new.';
+const actionCue = 'Request exactly one motor function.';
+const stopCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
+
+it('explains the first and each consecutive flagged result in the Tiny action sequence', async () => {
+  const {r, requests} = await simulate(tinyChoices, 'live', 1024, 6);
   expect(r.controller.boredomPolicy).toBe('three-low-gains-v1');
+  expect(r.controller.boredomCuePolicy).toBe('explain-latest-flag-v1');
   expect(r.ending).toBe('decision-limit');
   expect(r.decisions).toHaveLength(30);
   expect(r.decisions.slice(1).map(d => d.motorCount)).toEqual(Array(29).fill(1));
@@ -254,11 +267,29 @@ it('flags the recorded Tiny action sequence after the tenth stationary move', as
   expect(messages.slice(-3)).toEqual([
     {role: 'assistant', content: null, tool_calls: [exchange.call]},
     exchange.result,
-    {role: 'user', content: '[Host protocol notice — not a human request]\nRequest exactly one motor function.'},
+    hostNotice(`${explainBoredom} ${actionCue}`),
   ]);
   expect(messages.filter(m => m.content?.includes('"boring"'))).toEqual([exchange.result]);
+  expect(messages.length).toBeLessThan(2 + 6 * 2 + 1);
+  for (const [i, request] of requests.entries()) {
+    const inputBytes = new TextEncoder().encode(JSON.stringify(request.messages) + JSON.stringify(request.tools)).length;
+    expect(r.decisions[i].responseMetadata?.inputBytes).toBe(inputBytes);
+    expect(inputBytes).toBeLessThanOrEqual(Number(r.controller.inputBudget));
+    if (!i) {
+      expect(request.messages.map(m => m.role)).toEqual(['system', 'user']);
+      continue;
+    }
+    expect(request.messages.at(-2)).toEqual(r.decisions[i - 1].tool!.result);
+    expect(request.messages.at(-1)).toEqual(hostNotice(i >= 11 ? `${explainBoredom} ${actionCue}` : actionCue));
+    expect(request.messages.filter(m => m.content?.startsWith('[Host protocol notice'))).toHaveLength(1);
+  }
   expect(r.decisions[11].responseMetadata?.messages).toEqual(messages);
   expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
+
+  const changedExplanation = structuredClone(r);
+  (changedExplanation.decisions[11].responseMetadata!.messages as typeof messages).at(-1)!.content =
+    hostNotice(`Try somewhere else. ${actionCue}`).content;
+  expect(() => replayEpisode(changedExplanation)).toThrow(/recorded model input/);
 
   const removeFlag = (message: {content: string}) => {
     const report = JSON.parse(message.content);
@@ -277,4 +308,39 @@ it('flags the recorded Tiny action sequence after the tenth stationary move', as
   const changedRequest = structuredClone(r);
   removeFlag((changedRequest.decisions[11].responseMetadata!.messages as typeof messages).at(-2)!);
   expect(() => replayEpisode(changedRequest)).toThrow(/recorded model input/);
+});
+
+it('replays the PR #49 conversation with bare flags and the original notices', async () => {
+  const {r, requests} = await simulate([...tinyChoices.slice(0, 12), 'invalid', stationary], 'bare-flag', 1024, 6);
+  expect(r.controller.boredomPolicy).toBe('three-low-gains-v1');
+  expect(r.controller.boredomCuePolicy).toBeUndefined();
+  const flagged = requests[11].messages.at(-2)!;
+  expect(JSON.parse(flagged.content).learning.boring).toBe(true);
+  expect(requests[11].messages.at(-1)).toEqual(hostNotice(actionCue));
+  expect(requests[13].messages.at(-1)).toEqual(
+    hostNotice('Action rejected (decision 13). The hand did not move. Call exactly one motor function.'));
+  expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
+});
+
+it.each([
+  {choice: {action: 'move', at: {x: .5, y: 1}} as Choice, cue: actionCue},
+  {choice: {action: 'stop'} as Choice, cue: stopCue},
+])('uses the latest result after a flagged retry and $choice.action', async ({choice, cue}) => {
+  const {r, requests} = await simulate([...tinyChoices.slice(0, 11), 'invalid', choice, {action: 'stop'}], 'live', 1024, 6);
+  const flagged = r.decisions[10].tool!;
+  const retry = requests[12].messages;
+  expect(r.decisions[11]).toMatchObject({error: actionCue, motorCount: 0});
+  expect(retry).toEqual([...requests[11].messages.slice(0, -1),
+    hostNotice(`Action rejected (decision 12). The hand did not move. ${explainBoredom} Call exactly one motor function.`)]);
+  expect(retry.at(-2)).toEqual(flagged.result);
+
+  const latest = r.decisions[12].tool!;
+  expect(JSON.parse(latest.result.content).learning?.boring).toBeUndefined();
+  const next = requests[13].messages;
+  expect(next).toContainEqual(flagged.result);
+  expect(next.slice(-3)).toEqual([
+    {role: 'assistant', content: null, tool_calls: [latest.call]}, latest.result, hostNotice(cue),
+  ]);
+  expect(next.some(m => m.content?.includes(explainBoredom))).toBe(false);
+  expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
 });

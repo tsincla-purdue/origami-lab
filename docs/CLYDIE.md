@@ -33,6 +33,13 @@ After an executed call, the next request keeps the assistant call and its host-g
 Request exactly one motor function.
 ```
 
+When the latest tool result contains `learning.boring: true`, that notice explains the flag.
+
+```text
+[Host protocol notice — not a human request]
+`boring: true` means each of your last three scored actions added little information to the predictor. Consider a different action that could teach you something new. Request exactly one motor function.
+```
+
 The first valid `stop` consumes a decision and returns `stopStatus: "pending"` with the current hand state and an empty motor range. The next request keeps the call and result together and asks:
 
 ```text
@@ -49,11 +56,11 @@ The invitation starts the first request. A reply that fails validation executes 
 Action rejected (decision 11). The hand did not move. Call exactly one motor function.
 ```
 
-A rejection while a stop is pending adds the confirm-or-continue instruction to that same notice.
+If the latest tool result has the flag, the retry notice inserts the same explanation before its request for one motor function. A rejection while a stop is pending adds the confirm-or-continue instruction to the notice.
 
 The host retains up to `--recent-limit` complete exchanges. Each request starts with the hand state before the oldest retained exchange. To fit the configured context it evicts older pairs first, then removes sensory memory or recent motor observations from the snapshot. The UTF-8 input budget accounts for messages, the cue and tool schemas, and reserves the requested output tokens plus 128 tokens for template overhead. If the newest complete tool exchange and its cue cannot fit, the run ends with a diagnostic and keeps the full result in the record.
 
-Native-tool episodes use version 6. Live episodes record the cue, retry and confirmation policies under `controller.actionCue`, `controller.retryPolicy` and `controller.stopPolicy`. Offline replay rebuilds the submitted messages, the motor path, each paired result and the stop confirmation state. Archived episodes without the confirmation policy retain single-call stops.
+Native-tool episodes use version 6. Live episodes record the cue, retry and confirmation policies under `controller.actionCue`, `controller.retryPolicy` and `controller.stopPolicy`. The explanation uses `controller.boredomCuePolicy: "explain-latest-flag-v1"`. Offline replay rebuilds the submitted messages, the motor path, each paired result and the stop confirmation state. Archived episodes without the explanation policy retain their original notices. Archived episodes without the confirmation policy retain single-call stops.
 
 ## Bayesian feedback
 
@@ -65,7 +72,7 @@ Each executed choice supplies one outcome, even if a move crosses several featur
 
 Model episodes record `controller.explorationMode: "bayesian"` and include `curiosity` with the model revision, prior, distance threshold and outcome order. A decision’s `prediction` records its context, pre-action probability vector in that order, prior observation count and expected gain. The separate host `learning` field in the tool result records the observed category, prior observation count, expected gain and realized gain. It describes epistemic progress in this coarse predictor. The tactile readings still describe what the hand felt, and the model retains authority over every action. Replay rebuilds the predictor from the verified trajectory and checks the forecasts and returned scores. Use `inspect` and `replay` below with the model server stopped.
 
-Live episodes record `controller.boredomPolicy: "three-low-gains-v1"`. When the three most recent scored actions each have a recorded realized gain below 0.05 bits, the current tool result includes `learning.boring: true`. Each scored call contributes once across predictor contexts. Unscored decisions leave the sequence intact, and a score of 0.05 bits or higher resets it. The regular action cue follows the result, and Clydie chooses its response. Replay derives the flag from the scored actions even after older tool results have left the conversation. Archived episodes without this policy keep their original learning results.
+Live episodes record `controller.boredomPolicy: "three-low-gains-v1"`. When the three most recent scored actions each have a recorded realized gain below 0.05 bits, the current tool result includes `learning.boring: true`. Each scored call contributes once across predictor contexts. Unscored decisions leave the sequence intact, and a score of 0.05 bits or higher resets it. Clydie chooses its response. Replay derives the flag from the scored actions even after older tool results have left the conversation. Archived episodes without this policy keep their original learning results.
 
 ## Inspect, replay and continue
 
