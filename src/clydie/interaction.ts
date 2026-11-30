@@ -69,7 +69,12 @@ type Sense = View['recent'][number]['sense'];
 export type ToolExchange = {call: Call; result: {role: 'tool'; tool_call_id: string; content: string}};
 const hostProtocolNotice = (instruction: string) => `[Host protocol notice — not a human request]\n${instruction}`;
 export const actionCuePolicy = 'after-tool-result';
+export const groundedRetryPolicy = 'host-correction-only';
 const actionCue = hostProtocolNotice('Request exactly one motor function.');
+export function groundedRetryCorrection(decisionNumber: number) {
+  // Distinguish retry prompts even when the model uses a fixed seed.
+  return `Action rejected (decision ${decisionNumber}). The hand did not move. Call exactly one motor function.`;
+}
 
 type Rejection = {assistantText: string; notice: string};
 export type HistoryTurn = (ToolExchange | Rejection) & {before: View};
@@ -138,7 +143,7 @@ function fitRejectedProse(text: string, available: number): string | undefined {
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
 export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], interaction: Interaction,
   inputBudget: number, hasObjective = false,
-  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations',
+  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' | 'log-only' = 'truncate-before-observations',
   cueAfterToolResult = false) {
   const native = interaction === 'native-tools';
   const hermes = interaction === 'hermes-tools';
@@ -158,7 +163,9 @@ export function motorMessages(prompt: string, view: View, history: readonly Hist
     }
     // The cue prompts only the next action. Historical pairs and rejection notices stand on their own.
     const latestTurn = turns.at(-1);
-    if (cueAfterToolResult && native && latestTurn && 'call' in latestTurn) {
+    if (correctionPolicy === 'log-only' && view.correction) {
+      messages.push({role: 'user', content: hostProtocolNotice(view.correction)});
+    } else if (cueAfterToolResult && native && latestTurn && 'call' in latestTurn) {
       messages.push({role: 'user', content: actionCue});
     }
     // Archived native requests used standalone corrections. Reproduce them only for historical replay.

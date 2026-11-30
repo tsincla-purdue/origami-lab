@@ -87,7 +87,8 @@ it('cues the next action after native Bayesian feedback and replays the exact re
   const prose = {role: 'assistant', content: 'The hand reached the corner.'};
   const move = native({action: 'move', at: {x: .5, y: 1}}, 2);
   const requests = mock([trace, prose, move, native({action: 'stop'}, 3)]);
-  const episode = await runEpisode(clydieController('mock'));
+  const episode = await runEpisode(lmstudioController('mock', {context: 8192, interaction: 'native-tools',
+    explorationMode: 'bayesian', cueAfterToolResult: true}));
   const [first, rejected, next] = episode.decisions;
   const cue = {role: 'user', content: '[Host protocol notice — not a human request]\nRequest exactly one motor function.'};
   expect(episode.controller).toMatchObject({type: 'lmstudio', context: 8192, interaction: 'native-tools',
@@ -114,6 +115,34 @@ it('cues the next action after native Bayesian feedback and replays the exact re
   const badPolicy = structuredClone(episode);
   badPolicy.controller.actionCue = 'unknown';
   expect(() => replayEpisode(badPolicy)).toThrow(/action cue policy/);
+});
+
+it('keeps the last genuine feedback through repeated rejected replies', async () => {
+  const trace = native({action: 'beginTrace', at: {x: 0, y: 1}}, 0);
+  const rejectedReplies = Array.from({length: 8}, (_, i) => ({
+    role: 'assistant', content: `I moved the hand to x = ${.8 + i / 100}. <function=move></function></tool_call>`,
+  }));
+  const move = native({action: 'move', at: {x: .5, y: 1}}, 9);
+  const requests = mock([trace, ...rejectedReplies, move, native({action: 'stop'}, 10)]);
+  const episode = await runEpisode(clydieController('mock'), {recentLimit: 2});
+  const [first] = episode.decisions;
+  const beforeFirstRejection = requests[1].messages;
+  expect(episode.controller.retryPolicy).toBe('host-correction-only');
+  expect(episode.memoryPolicy).toHaveProperty('rejectedProse', 'log-only');
+  expect(beforeFirstRejection.at(-2)).toEqual(first.tool?.result);
+  for (const [i, reply] of rejectedReplies.entries()) {
+    const rejected = episode.decisions[i + 1];
+    expect(rejected).toMatchObject({raw: JSON.stringify(reply), motorCount: 0, view: {motor: {x: 0, y: 1}}});
+    const correction = {role: 'user',
+      content: `[Host protocol notice — not a human request]\nAction rejected (decision ${i + 2}). The hand did not move. Call exactly one motor function.`};
+    expect(requests[i + 2].messages).toEqual([...beforeFirstRejection.slice(0, -1), correction]);
+  }
+  expect(requests.at(-1)?.messages.at(-1)?.content).toContain('Request exactly one motor function.');
+  expect(episode.ending).toBe('agent-stop');
+  expect(replayEpisode(episode).status).toBe('verified');
+  const changedRetry = structuredClone(episode);
+  (changedRetry.decisions[2].responseMetadata!.messages as {content: string}[]).at(-1)!.content = 'The hand moved.';
+  expect(() => replayEpisode(changedRetry)).toThrow(/recorded model input/);
 });
 
 it('budgets the live cue and retains the complete latest tool pair during compaction', async () => {

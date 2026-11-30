@@ -3,7 +3,7 @@ import {
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
 import {createCuriosity, curiosityConfig, type Prediction} from './curiosity';
-import {actionCuePolicy, decode, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
+import {actionCuePolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
 import {integer, ProviderError} from './controllers';
 import {explorationMode, observe, parseChoice, type Action, type Choice, type Controller, type Interaction, type Point, type View} from './protocol';
@@ -77,9 +77,10 @@ type Decision = {
 };
 type Ending = 'motor-limit' | 'decision-limit' | 'duration' | 'model-timeout' | 'provider-error' | 'host-stop' | 'agent-stop';
 const nativeMemoryPolicy = {...memoryPolicy, rejectedProse: 'truncate-before-observations'} as const;
+const groundedMemoryPolicy = {...memoryPolicy, rejectedProse: 'log-only'} as const;
 
 export interface Episode {
-  version: 2 | 3 | 4 | 5 | 6 | 7; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy | typeof nativeMemoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
+  version: 2 | 3 | 4 | 5 | 6 | 7; curiosity?: typeof curiosityConfig; memoryPolicy: typeof memoryPolicy | typeof nativeMemoryPolicy | typeof groundedMemoryPolicy; started: string; elapsedMs: number; controller: Controller['metadata']; settings: Settings;
   initial: Experiment; decisions: Decision[]; trajectory: TactileTrajectory; overflow: Entry[];
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
 }
@@ -95,6 +96,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode);
+  const hostOnlyRetries = controller.metadata.retryPolicy === groundedRetryPolicy;
+  const episodeMemoryPolicy = hostOnlyRetries ? groundedMemoryPolicy : mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy;
   const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
   const turns: HistoryTurn[] = [];
   const session = createTactileSession(initial, config);
@@ -153,8 +156,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       call = parsed.call;
     } catch (err) {
       decision.error = formatError(err);
-      correction = decision.error;
-      if (mode === 'native-tools') rememberTurn(turns, rejectedTurn(decision.raw, correction, decision.view), config.recentLimit);
+      correction = hostOnlyRetries ? groundedRetryCorrection(decisions.length) : decision.error;
+      if (mode === 'native-tools' && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(decision.raw, correction, decision.view), config.recentLimit);
       continue;
     }
     correction = undefined;
@@ -180,7 +183,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   }
   const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
   return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
-    ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
+    ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(episodeMemoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
     ending, inquiryNotebook: memory.inquiryNotebook, sensoryMemory: memory.sensoryMemory, experiment: session.experiment()};
 }
@@ -239,6 +242,9 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         mode !== 'native-tools' || exploration !== 'bayesian' || record.controller.tool_choice !== 'required')) {
       throw new Error('Unsupported recorded action cue policy.');
     }
+    const retry = record.controller.retryPolicy;
+    const hostOnlyRetries = retry === groundedRetryPolicy;
+    if (retry !== undefined && (!hostOnlyRetries || cue !== actionCuePolicy)) throw new Error('Unsupported recorded retry policy.');
     if ((record.version === 7) !== (mode === 'hermes-tools')) throw new Error('Hermes text-tool history requires version 7.');
     if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
     if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
@@ -248,10 +254,11 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     if ((mode === 'structured') !== (record.version === 2)) throw new Error('Interaction and episode version disagree.');
     const memory = createMemory(config);
     let correction: string | undefined;
-    const policy = record.version === 6 && 'rejectedProse' in record.memoryPolicy ? nativeMemoryPolicy : memoryPolicy;
+    const policy = hostOnlyRetries ? groundedMemoryPolicy :
+      record.version === 6 && 'rejectedProse' in record.memoryPolicy ? nativeMemoryPolicy : memoryPolicy;
     if (sortedJSON(record.memoryPolicy) !== sortedJSON(policy)) throw new Error('Unknown sensory memory policy.');
     // Early v6 episodes evicted snapshot observations before shortening the rejected reply.
-    const correctionPolicy = record.version < 6 ? 'legacy-notices' :
+    const correctionPolicy = hostOnlyRetries ? groundedMemoryPolicy.rejectedProse : record.version < 6 ? 'legacy-notices' :
       policy === nativeMemoryPolicy ? nativeMemoryPolicy.rejectedProse : 'truncate-after-observations';
     const interrupted = record.ending === 'duration' || record.ending === 'host-stop' ||
       (record.ending === 'motor-limit' && trajectory.entries.length === config.maxCommands);
@@ -305,8 +312,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           let error: string | undefined;
           try { decode(d.raw, mode, decisionIndex); } catch (err) { error = formatError(err); }
           if (!error || error !== d.error) throw new Error('Replay disagrees with format correction.');
-          correction = error;
-          if (record.version === 6) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);
+          correction = hostOnlyRetries ? groundedRetryCorrection(decisionIndex + 1) : error;
+          if (record.version === 6 && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);
         }
       }
     }
