@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createCuriosity, curiosityConfig} from '../src/clydie/curiosity';
-import {lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
+import {createBoredomTracker, createCuriosity, curiosityConfig} from '../src/clydie/curiosity';
+import {clydieController, lmstudioController, replayEpisode, runEpisode} from '../src/clydie/episode';
 import {standingObjective, type Choice, type ExplorationMode, type View} from '../src/clydie/protocol';
 
 const view: View = {handMode: 'idle', motor: {x: 0, y: 0}, nextMotorIndex: 0, recent: [], sensoryMemory: [],
@@ -59,8 +59,14 @@ it('generalizes across nearby destinations while distinguishing displacement and
   expect(model.predict({...view, handMode: 'tracing'}, move(.1)).priorObservations).toBe(0);
 });
 
+it('flags the third low score and resets at exactly 0.05 bits', () => {
+  const isBoring = createBoredomTracker();
+  const scores = [.04, .03, .02, .01, .05, .04, .03, .02];
+  expect(scores.map(isBoring)).toEqual([false, false, true, true, false, false, false, true]);
+});
+
 afterEach(() => vi.unstubAllGlobals());
-async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode, maxCommands = 100) {
+async function simulate(choices: (Choice | 'invalid')[], explorationMode?: ExplorationMode | 'live', maxCommands = 100, recentLimit = 1) {
   let i = 0;
   const requests: {messages: {role: string; content: string}[]}[] = [];
   vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
@@ -71,8 +77,10 @@ async function simulate(choices: (Choice | 'invalid')[], explorationMode?: Explo
       arguments: JSON.stringify('at' in choice ? choice.at : {})}}];
     return Response.json({choices: [{message: {role: 'assistant', tool_calls: calls}}]});
   });
-  const model = lmstudioController('mock', {interaction: 'native-tools', explorationMode, context: 8192});
-  const r = await runEpisode(model, {recentLimit: 1, maxCommands});
+  const live = explorationMode === 'live';
+  const model = live ? clydieController('mock', {seed: 17}) :
+    lmstudioController('mock', {interaction: 'native-tools', explorationMode, context: 8192});
+  const r = await runEpisode(model, {recentLimit, maxCommands, ...(live && {maxDecisions: choices.length})});
   return {r, requests};
 }
 
@@ -190,10 +198,83 @@ it('records diminishing information gain for a repeated failed grip', async () =
   const gains = r.decisions.slice(1, -1).map(d => JSON.parse(d.tool!.result.content).learning);
   for (const [i, gain] of gains.entries()) {
     expect(gain.outcome).toBe('grip-failed');
+    expect(gain).not.toHaveProperty('boring');
     if (i) {
       expect(gain.priorObservations).toBe(gains[i - 1].priorObservations + 1);
       expect(gain.expectedInformationGainBits).toBeLessThan(gains[i - 1].expectedInformationGainBits);
     }
   }
   expect(replayEpisode(r).status).toBe('verified');
+});
+
+it('counts one score per multi-step call across contexts and unscored decisions', async () => {
+  const left: Choice = {action: 'move', at: {x: -1, y: -.5}};
+  const right: Choice = {action: 'move', at: {x: -.5, y: -.5}};
+  const warmup = Array.from({length: 16}, (_, i) => i % 2 === 0 ? right : left);
+  const choices: (Choice | 'invalid')[] = [
+    {action: 'beginTrace', at: left.at}, ...warmup, 'invalid', {action: 'stop'}, right, left,
+  ];
+  const {r} = await simulate(choices, 'live');
+  expect(r.ending).toBe('decision-limit');
+  expect(r.settings.recentLimit).toBe(1);
+  const [first, second, invalid, stop, third, fourth] = r.decisions.slice(15);
+  expect(first.prediction?.context).not.toBe(second.prediction?.context);
+  expect(third.prediction?.context).toBe(first.prediction?.context);
+  expect(fourth.prediction?.context).toBe(second.prediction?.context);
+  expect([first, second, invalid, stop, third, fourth].map(d => d.motorCount)).toEqual([4, 4, 0, 0, 4, 4]);
+  expect(invalid.error).toBeDefined();
+  expect(invalid.tool).toBeUndefined();
+  expect(JSON.parse(stop.tool!.result.content)).toMatchObject({stopStatus: 'pending'});
+  expect(JSON.parse(stop.tool!.result.content)).not.toHaveProperty('learning');
+  const scores = [first, second, third, fourth].map(d => JSON.parse(d.tool!.result.content).learning);
+  expect(scores.map(score => score.priorObservations)).toEqual([7, 7, 8, 8]);
+  expect(scores.every(score => score.realizedInformationGainBits < .05)).toBe(true);
+  for (const score of scores.slice(0, 2)) expect(score).not.toHaveProperty('boring');
+  for (const score of scores.slice(2)) expect(score.boring).toBe(true);
+  expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
+});
+
+it('flags the recorded Tiny action sequence after the tenth stationary move', async () => {
+  const corner = {x: 1, y: 1};
+  const stationary: Choice = {action: 'move', at: corner};
+  const {r, requests} = await simulate([{action: 'beginTrace', at: corner}, ...Array(29).fill(stationary)], 'live', 1024, 6);
+  expect(r.controller.boredomPolicy).toBe('three-low-gains-v1');
+  expect(r.ending).toBe('decision-limit');
+  expect(r.decisions).toHaveLength(30);
+  expect(r.decisions.slice(1).map(d => d.motorCount)).toEqual(Array(29).fill(1));
+  const learning = r.decisions.map(d => JSON.parse(d.tool!.result.content).learning);
+  expect(learning.slice(0, 10).every(result => !Object.hasOwn(result, 'boring'))).toBe(true);
+  expect(learning.slice(10).every(result => result.boring === true)).toBe(true);
+  expect(learning[7].realizedInformationGainBits).toBeGreaterThanOrEqual(.05);
+  for (const result of learning.slice(8, 11)) expect(result.realizedInformationGainBits).toBeLessThan(.05);
+
+  const exchange = r.decisions[10].tool!;
+  const {messages} = requests[11];
+  expect(requests.slice(0, 11).every(request => !JSON.stringify(request).includes('boring'))).toBe(true);
+  expect(messages.slice(-3)).toEqual([
+    {role: 'assistant', content: null, tool_calls: [exchange.call]},
+    exchange.result,
+    {role: 'user', content: '[Host protocol notice — not a human request]\nRequest exactly one motor function.'},
+  ]);
+  expect(messages.filter(m => m.content?.includes('"boring"'))).toEqual([exchange.result]);
+  expect(r.decisions[11].responseMetadata?.messages).toEqual(messages);
+  expect(replayEpisode(JSON.parse(JSON.stringify(r))).status).toBe('verified');
+
+  const removeFlag = (message: {content: string}) => {
+    const report = JSON.parse(message.content);
+    delete report.learning.boring;
+    message.content = JSON.stringify(report);
+  };
+  const withoutFlag = structuredClone(r);
+  removeFlag(withoutFlag.decisions[10].tool!.result);
+  expect(() => replayEpisode(withoutFlag)).toThrow(/recorded tool call or host result/);
+  const changedFlag = structuredClone(r);
+  const result = changedFlag.decisions[10].tool!.result;
+  const report = JSON.parse(result.content);
+  report.learning.boring = false;
+  result.content = JSON.stringify(report);
+  expect(() => replayEpisode(changedFlag)).toThrow(/recorded tool call or host result/);
+  const changedRequest = structuredClone(r);
+  removeFlag((changedRequest.decisions[11].responseMetadata!.messages as typeof messages).at(-2)!);
+  expect(() => replayEpisode(changedRequest)).toThrow(/recorded model input/);
 });

@@ -2,7 +2,7 @@ import {
   TACTILE_VERSION, createExperiment, createTactileSession, importExperiment, replayTactileTrajectory, serializeExperiment,
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
-import {createCuriosity, curiosityConfig, type Prediction} from './curiosity';
+import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
 import {actionCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
@@ -105,7 +105,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const hostOnlyRetries = controller.metadata.retryPolicy === groundedRetryPolicy;
   const confirmStop = controller.metadata.stopPolicy === confirmStopPolicy;
   const episodeMemoryPolicy = hostOnlyRetries ? groundedMemoryPolicy : mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy;
-  const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
+  const predictor = exploration === 'bayesian' ? createCuriosity(controller.metadata.boredomPolicy === boredomPolicy) : undefined;
   const turns: HistoryTurn[] = [];
   const session = createTactileSession(initial, config);
   const started = new Date().toISOString();
@@ -260,7 +260,12 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     if ((record.version === 7) !== (mode === 'hermes-tools')) throw new Error('Hermes text-tool history requires version 7.');
     if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
     if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
-    const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
+    const reportBoredom = record.controller.boredomPolicy === boredomPolicy;
+    if (record.controller.boredomPolicy !== undefined &&
+        (!reportBoredom || record.version !== 6 || mode !== 'native-tools' || exploration !== 'bayesian')) {
+      throw new Error('Unsupported recorded boredom policy.');
+    }
+    const predictor = exploration === 'bayesian' ? createCuriosity(reportBoredom) : undefined;
     if (sortedJSON(record.curiosity) !== sortedJSON(predictor && curiosityConfig)) throw new Error('Unknown predictor configuration.');
     const turns: HistoryTurn[] = [];
     if ((mode === 'structured') !== (record.version === 2)) throw new Error('Interaction and episode version disagree.');

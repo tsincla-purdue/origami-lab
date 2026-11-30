@@ -1,3 +1,4 @@
+import {boredomPolicy} from './curiosity';
 import {actionCuePolicy, confirmStopPolicy, groundedRetryPolicy, hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
 import {explorationMode, format, instructions, motorInstructions, object,
   type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
@@ -173,8 +174,10 @@ export function lmstudioController(model: string, {
 /** The live Clydie model interface used by the CLI and local integration check. */
 export function clydieController(model: string, options: Omit<NonNullable<Parameters<typeof lmstudioController>[1]>,
   'interaction' | 'explorationMode' | 'toolChoice' | 'cueAfterToolResult' | 'hostOnlyRetries' | 'confirmStop'> = {}) {
-  return lmstudioController(model, {
+  const controller = lmstudioController(model, {
     ...options, context: options.context ?? 8192,
     interaction: 'native-tools', explorationMode: 'bayesian', toolChoice: 'required', cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true,
   });
+  controller.metadata.boredomPolicy = boredomPolicy;
+  return controller;
 }
