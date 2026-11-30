@@ -67,17 +67,21 @@ export function decode(raw: string, interaction: Interaction, decisionIndex: num
 
 type Sense = View['recent'][number]['sense'];
 export type ToolExchange = {call: Call; result: {role: 'tool'; tool_call_id: string; content: string}};
+export type StopStatus = 'pending' | 'confirmed';
 const hostProtocolNotice = (instruction: string) => `[Host protocol notice — not a human request]\n${instruction}`;
 export const actionCuePolicy = 'after-tool-result';
 export const groundedRetryPolicy = 'host-correction-only';
+export const confirmStopPolicy = 'confirm-next-valid-stop';
 const actionCue = hostProtocolNotice('Request exactly one motor function.');
-export function groundedRetryCorrection(decisionNumber: number) {
+const confirmStopCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
+export function groundedRetryCorrection(decisionNumber: number, pendingStop: boolean) {
   // Distinguish retry prompts even when the model uses a fixed seed.
-  return `Action rejected (decision ${decisionNumber}). The hand did not move. Call exactly one motor function.`;
+  const correction = `Action rejected (decision ${decisionNumber}). The hand did not move. Call exactly one motor function.`;
+  return pendingStop ? `${correction} ${confirmStopCue}` : correction;
 }
 
 type Rejection = {assistantText: string; notice: string};
-export type HistoryTurn = (ToolExchange | Rejection) & {before: View};
+export type HistoryTurn = (ToolExchange & {stopStatus?: StopStatus} | Rejection) & {before: View};
 
 export function rejectedTurn(raw: string, error: string, before: View): HistoryTurn {
   // A rejected envelope contributes only assistant prose. Never echo its role, call IDs or arguments as calls.
@@ -102,7 +106,7 @@ export function rememberTurn(turns: HistoryTurn[], turn: HistoryTurn, limit: num
 }
 
 export function toolExchange(call: Call, motorStart: number, senses: Sense[], after: Pick<View, 'motor' | 'handMode'>,
-  includePositions = true, learning?: Learning): ToolExchange {
+  includePositions = true, learning?: Learning, stopStatus?: StopStatus): ToolExchange {
   // The range is linear. Keep every successive reading (and repeated event) without repeating stationary fields.
   type Reading = Omit<Sense, 'motor'>;
   const readings: {count: number; sense?: Reading; changes?: Record<string, unknown>}[] = [];
@@ -120,7 +124,8 @@ export function toolExchange(call: Call, motorStart: number, senses: Sense[], af
     previous = sense;
   }
   const positions = includePositions ? senses.map(({motor}) => [motor.x, motor.y]) : undefined;
-  const content = JSON.stringify({motorStart, motorCount: senses.length, motor: after.motor, handMode: after.handMode, readings, positions, learning});
+  const content = JSON.stringify({motorStart, motorCount: senses.length, motor: after.motor, handMode: after.handMode,
+    readings, positions, learning, stopStatus});
   return {call, result: {role: 'tool', tool_call_id: call.id, content}};
 }
 
@@ -166,7 +171,7 @@ export function motorMessages(prompt: string, view: View, history: readonly Hist
     if (correctionPolicy === 'log-only' && view.correction) {
       messages.push({role: 'user', content: hostProtocolNotice(view.correction)});
     } else if (cueAfterToolResult && native && latestTurn && 'call' in latestTurn) {
-      messages.push({role: 'user', content: actionCue});
+      messages.push({role: 'user', content: latestTurn.stopStatus === 'pending' ? hostProtocolNotice(confirmStopCue) : actionCue});
     }
     // Archived native requests used standalone corrections. Reproduce them only for historical replay.
     if (legacyCorrections && view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});

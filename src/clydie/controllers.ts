@@ -1,4 +1,4 @@
-import {actionCuePolicy, groundedRetryPolicy, hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
+import {actionCuePolicy, confirmStopPolicy, groundedRetryPolicy, hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
 import {explorationMode, format, instructions, motorInstructions, object,
   type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
 
@@ -112,6 +112,7 @@ export function lmstudioController(model: string, {
   endpoint = 'http://127.0.0.1:1234', seed = 1, temperature = .7, topP = .9, tokens = 128,
   interaction = 'structured' as Interaction, explorationMode: requestedMode = 'baseline' as ExplorationMode,
   toolChoice = undefined as 'required' | 'auto' | undefined, context = 4096, serverInfo = {} as StudioInfo, cueAfterToolResult = false, hostOnlyRetries = false,
+  confirmStop = false,
 } = {}): Controller {
   const url = modelURL(model, endpoint);
   const base = url.pathname.replace(/\/$/, '');
@@ -133,9 +134,10 @@ export function lmstudioController(model: string, {
     throw new Error('The action cue requires Bayesian exploration and required native tools.');
   }
   if (hostOnlyRetries && !cueAfterToolResult) throw new Error('Host-only retries require the action cue.');
+  if (confirmStop && !hostOnlyRetries) throw new Error('Stop confirmation requires host-only retries.');
   const baseline = interaction === 'structured';
   // Keep the system prompt identical in task and Bayesian runs; only the returned learning data differs.
-  const prompt = baseline ? instructions : hermes ? motorInstructions(true) + '\n' + hermesInstructions : motorInstructions(native);
+  const prompt = baseline ? instructions : hermes ? motorInstructions(true) + '\n' + hermesInstructions : motorInstructions(native, confirmStop);
   const inputBudget = integer('context', context, 512, 16384) - tokens - 128;
   const parameters = native ? {tools, tool_choice: toolChoice ?? 'required', parallel_tool_calls: false} : hermes ? {} :
     {response_format: {type: 'json_schema', json_schema: {name: 'clydie_action', strict: true, schema: baseline ? format : motorFormat}}};
@@ -144,13 +146,14 @@ export function lmstudioController(model: string, {
       ...(exploration !== 'baseline' && {explorationMode: exploration}),
       ...(cueAfterToolResult && {actionCue: actionCuePolicy}),
       ...(hostOnlyRetries && {retryPolicy: groundedRetryPolicy}),
+      ...(confirmStop && {stopPolicy: confirmStopPolicy}),
       context, inputBudget, serverInfo: {version: serverInfo.version ?? null, modelConfiguration: serverInfo.modelConfiguration ?? null,
         toolSupport: serverInfo.toolSupport ?? 'unverified'}},
     async decide(view, signal, history = [], recordInput) {
       const input = baseline ? {messages: baselineMessages(view), inputBytes: undefined} :
         motorMessages(prompt, view, history, interaction, inputBudget, exploration !== 'baseline',
           hostOnlyRetries ? 'log-only' : undefined, cueAfterToolResult);
-      if (hermes && input.inputBytes !== undefined) recordInput?.({messages: input.messages, inputBytes: input.inputBytes});
+      if ((hermes || confirmStop) && input.inputBytes !== undefined) recordInput?.({messages: input.messages, inputBytes: input.inputBytes});
       const {reply, body} = await chat('LM Studio', url, model, input.messages, signal, {...options, ...parameters});
       const choice = reply?.choices?.[0];
       if (!choice?.message || (!native && typeof choice.message.content !== 'string')) {
@@ -169,9 +172,9 @@ export function lmstudioController(model: string, {
 
 /** The live Clydie model interface used by the CLI and local integration check. */
 export function clydieController(model: string, options: Omit<NonNullable<Parameters<typeof lmstudioController>[1]>,
-  'interaction' | 'explorationMode' | 'toolChoice' | 'cueAfterToolResult' | 'hostOnlyRetries'> = {}) {
+  'interaction' | 'explorationMode' | 'toolChoice' | 'cueAfterToolResult' | 'hostOnlyRetries' | 'confirmStop'> = {}) {
   return lmstudioController(model, {
     ...options, context: options.context ?? 8192,
-    interaction: 'native-tools', explorationMode: 'bayesian', toolChoice: 'required', cueAfterToolResult: true, hostOnlyRetries: true,
+    interaction: 'native-tools', explorationMode: 'bayesian', toolChoice: 'required', cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true,
   });
 }

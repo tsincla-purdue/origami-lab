@@ -123,7 +123,7 @@ it('keeps the last genuine feedback through repeated rejected replies', async ()
     role: 'assistant', content: `I moved the hand to x = ${.8 + i / 100}. <function=move></function></tool_call>`,
   }));
   const move = native({action: 'move', at: {x: .5, y: 1}}, 9);
-  const requests = mock([trace, ...rejectedReplies, move, native({action: 'stop'}, 10)]);
+  const requests = mock([trace, ...rejectedReplies, move, native({action: 'stop'}, 10), native({action: 'stop'}, 11)]);
   const episode = await runEpisode(clydieController('mock'), {recentLimit: 2});
   const [first] = episode.decisions;
   const beforeFirstRejection = requests[1].messages;
@@ -137,12 +137,137 @@ it('keeps the last genuine feedback through repeated rejected replies', async ()
       content: `[Host protocol notice — not a human request]\nAction rejected (decision ${i + 2}). The hand did not move. Call exactly one motor function.`};
     expect(requests[i + 2].messages).toEqual([...beforeFirstRejection.slice(0, -1), correction]);
   }
-  expect(requests.at(-1)?.messages.at(-1)?.content).toContain('Request exactly one motor function.');
+  expect(requests[10].messages.at(-1)?.content).toContain('Request exactly one motor function.');
   expect(episode.ending).toBe('agent-stop');
   expect(replayEpisode(episode).status).toBe('verified');
   const changedRetry = structuredClone(episode);
   (changedRetry.decisions[2].responseMetadata!.messages as {content: string}[]).at(-1)!.content = 'The hand moved.';
   expect(() => replayEpisode(changedRetry)).toThrow(/recorded model input/);
+});
+
+const stop: Action = {action: 'stop'};
+const move: Action = {action: 'move', at: {x: .25, y: 0}};
+const malformed = {role: 'assistant', content: 'Let me pause and see what happens.'};
+const confirmCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
+const hostNotice = (instruction: string) => ({role: 'user', content: `[Host protocol notice — not a human request]\n${instruction}`});
+
+it.each([
+  {name: 'stop → stop', replies: [stop, stop], statuses: ['pending', 'confirmed'], motors: [0, 0], ending: 'agent-stop'},
+  {name: 'stop → move → stop → stop', replies: [stop, move, stop, stop], statuses: ['pending', undefined, 'pending', 'confirmed'],
+    motors: [0, 2, 0, 0], ending: 'agent-stop'},
+  {name: 'stop → malformed reply → move', replies: [stop, malformed, move], statuses: ['pending', undefined, undefined],
+    motors: [0, 0, 2], ending: 'decision-limit'},
+  {name: 'stop → malformed reply → stop', replies: [stop, malformed, stop], statuses: ['pending', undefined, 'confirmed'],
+    motors: [0, 0, 0], ending: 'agent-stop'},
+  {name: 'stop at the decision limit', replies: [stop], statuses: ['pending'], motors: [0], ending: 'decision-limit'},
+])('records and replays $name with the live controller', async ({replies, statuses, motors, ending}) => {
+  const requests = mock(replies.map((reply, i) => 'action' in reply ? native(reply, i) : reply));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: replies.length, recentLimit: 1});
+  expect(episode.controller.stopPolicy).toBe('confirm-next-valid-stop');
+  expect(episode.ending).toBe(ending);
+  expect(episode.decisions).toHaveLength(replies.length);
+  expect(requests).toHaveLength(replies.length);
+  expect(episode.decisions.map(d => d.motorCount)).toEqual(motors);
+  for (const [i, decision] of episode.decisions.entries()) {
+    const {messages, tools} = requests[i];
+    const bytes = new TextEncoder().encode(JSON.stringify(messages) + JSON.stringify(tools)).length;
+    expect(decision.responseMetadata).toMatchObject({messages, inputBytes: bytes});
+    expect(bytes).toBeLessThanOrEqual(Number(episode.controller.inputBudget));
+
+    const reply = replies[i];
+    const nextRequest = requests[i + 1];
+    if (reply === malformed) {
+      expect(decision).toMatchObject({raw: JSON.stringify(malformed), error: 'Request exactly one motor function.'});
+      expect(decision.choice).toBeUndefined();
+      expect(decision.tool).toBeUndefined();
+      expect(decision.prediction).toBeUndefined();
+      expect(nextRequest.messages).toEqual([...messages.slice(0, -1),
+        hostNotice(`Action rejected (decision ${i + 1}). The hand did not move. Call exactly one motor function. ${confirmCue}`)]);
+      continue;
+    }
+
+    expect(decision.choice).toEqual(reply);
+    const feedback = JSON.parse(decision.tool!.result.content);
+    expect(feedback.stopStatus).toBe(statuses[i]);
+    if (statuses[i]) {
+      expect(decision.prediction).toBeUndefined();
+      expect(feedback).toEqual({stopStatus: statuses[i], motorStart: decision.motorStart, motorCount: 0,
+        motor: decision.view.motor, handMode: decision.view.handMode, readings: [], positions: []});
+    } else {
+      expect(decision.prediction).toBeDefined();
+      expect(feedback.learning).toBeDefined();
+    }
+    if (nextRequest) {
+      expect(nextRequest.messages.slice(-3)).toEqual([
+        {role: 'assistant', content: null, tool_calls: [decision.tool!.call]},
+        decision.tool!.result,
+        hostNotice(statuses[i] === 'pending' ? confirmCue : 'Request exactly one motor function.'),
+      ]);
+    }
+  }
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+});
+
+it('keeps the grip and paper through a pending stop and continues along the same tactile path', async () => {
+  const initial = recordMove(createExperiment(), {line: [[0, .02], [1, .82]], side: -1});
+  const grip: Action = {action: 'beginDrag', at: {x: 1, y: .82}};
+  const heldMove: Action = {action: 'move', at: {x: 1, y: 1.16}};
+  const release: Action = {action: 'release'};
+  const requests = mock([grip, stop, heldMove, release].map(native));
+  const episode = await runEpisode(clydieController('mock'), {maxDecisions: 4}, initial);
+  const [drag, pending, resume] = episode.decisions;
+  expect(JSON.parse(drag.tool!.result.content).readings[0].sense.events).toContainEqual({kind: 'grip-acquired'});
+  expect(resume.view).toEqual(pending.view);
+  expect(JSON.parse(requests[2].messages.at(-2).content)).toMatchObject({stopStatus: 'pending', handMode: 'dragging', motor: grip.at});
+  mock([grip, heldMove, release].map(native));
+  const uninterrupted = await runEpisode(clydieController('mock'), {maxDecisions: 3}, initial);
+  expect(episode.trajectory).toEqual(uninterrupted.trajectory);
+  expect(episode.experiment).toEqual(uninterrupted.experiment);
+  expect(episode.decisions[2].prediction).toEqual(uninterrupted.decisions[1].prediction);
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
+});
+
+it('rejects altered confirmation cues and missing confirmations in replay', async () => {
+  mock([stop, stop].map(native));
+  const episode = await runEpisode(clydieController('mock'));
+  const changedCue = structuredClone(episode);
+  (changedCue.decisions[1].responseMetadata!.messages as {content: string}[]).at(-1)!.content = 'Continue.';
+  expect(() => replayEpisode(changedCue)).toThrow(/recorded model input/);
+  const missingConfirmation = structuredClone(episode);
+  missingConfirmation.decisions.pop();
+  expect(() => replayEpisode(missingConfirmation)).toThrow(/recorded stop decision/);
+  missingConfirmation.ending = 'decision-limit';
+  expect(() => replayEpisode(missingConfirmation)).toThrow(/recorded host limit/);
+});
+
+it('includes the entire confirmation cue in the input budget', async () => {
+  mock([stop, stop].map(native));
+  const episode = await runEpisode(clydieController('mock'));
+  const {inputBytes} = episode.decisions[1].responseMetadata!;
+  const requests = mock([native(stop, 0)]);
+  const limited = await runEpisode(clydieController('mock', {context: Number(inputBytes) + 128 + 128 - 1}));
+  expect(requests).toHaveLength(1);
+  expect(limited.ending).toBe('provider-error');
+  expect(limited.decisions[1].error).toMatch(/exceeding the .* input budget/);
+  expect(JSON.parse(limited.decisions[0].tool!.result.content).stopStatus).toBe('pending');
+  expect(replayEpisode(limited).status).toBe('verified');
+});
+
+it('preserves a pending stop and records the confirmation request when the host aborts in flight', async () => {
+  const abort = new AbortController();
+  const requests: unknown[] = [];
+  vi.stubGlobal('fetch', async (_url: URL, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)).messages);
+    if (requests.length === 1) return Response.json({choices: [{message: native(stop, 0)}]});
+    abort.abort();
+    throw init.signal!.reason;
+  });
+  const episode = await runEpisode(clydieController('mock'), {}, undefined, abort.signal);
+  expect(episode.ending).toBe('host-stop');
+  expect(episode.decisions).toHaveLength(2);
+  expect(episode.decisions[1].choice).toBeUndefined();
+  expect(episode.decisions[1].responseMetadata?.messages).toEqual(requests[1]);
+  expect(replayEpisode(JSON.parse(JSON.stringify(episode))).status).toBe('verified');
 });
 
 it('budgets the live cue and retains the complete latest tool pair during compaction', async () => {
