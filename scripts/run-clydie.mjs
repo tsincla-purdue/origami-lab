@@ -2,13 +2,13 @@ import {mkdir, mkdtemp, readFile, writeFile} from 'node:fs/promises';
 import {resolve, join} from 'node:path';
 import {parseArgs} from 'node:util';
 import {gunzipSync} from 'node:zlib';
-import {defaults, observe, lmstudioController, importExperiment, ollamaController, randomController, replayEpisode, runEpisode,
+import {defaults, observe, clydieController, importExperiment, randomController, replayEpisode, runEpisode,
   serializeExperiment, summarize} from '../.clydie-build/episode.js';
 
 const options = Object.fromEntries([
-  'controller', 'interaction', 'tool-choice', 'exploration-mode', 'lmstudio-info', 'model', 'endpoint', 'seed', 'temperature', 'top-p', 'tokens', 'context',
+  'controller', 'lmstudio-info', 'model', 'endpoint', 'seed', 'temperature', 'top-p', 'tokens', 'context',
   'max-commands', 'max-decisions', 'duration-ms', 'timeout-ms', 'step', 'pixels-per-unit',
-  'trajectory-limit', 'sensory-limit', 'recent-limit', 'notebook-limit', 'initial', 'output', 'export',
+  'trajectory-limit', 'sensory-limit', 'recent-limit', 'initial', 'output', 'export',
 ].map(key => [key, {type: 'string'}]));
 options.help = {type: 'boolean'};
 const {values, positionals} = parseArgs({options, allowPositionals: true});
@@ -23,6 +23,7 @@ function inspect(record) {
   console.log('Controller', record.controller.type, record.controller.model ?? record.controller.policy, 'seed', record.controller.seed ?? record.controller.options?.seed);
   if (record.controller.type === 'lmstudio') console.log('Interaction', record.controller.interaction ?? 'structured', record.controller.serverInfo ?? '');
   if (record.controller.tool_choice) console.log('Tool choice', record.controller.tool_choice);
+  if (record.controller.actionCue) console.log('Action cue', record.controller.actionCue);
   if (record.controller.explorationMode) console.log('Exploration', record.controller.explorationMode, record.curiosity ?? '');
   console.log('Tactile trajectory', record.trajectory.truncated ? 'incomplete' : 'complete');
   for (const [i, d] of record.decisions.entries()) {
@@ -56,8 +57,7 @@ function inspect(record) {
 
 async function main() {
   if (values.help) {
-    console.log('npm run clydie -- --controller ollama --model TAG [--seed N] [--output DIR]');
-    console.log('npm run clydie -- --controller lmstudio --model ID [--interaction structured|motor-json|native-tools|hermes-tools] [--tool-choice auto|required] [--exploration-mode baseline|task|bayesian] [--endpoint URL]');
+    console.log('npm run clydie -- --model ID [--endpoint URL] [--seed N] [--output DIR]');
     console.log('npm run clydie -- --controller random [--seed N] [--max-commands N]');
     console.log('npm run clydie -- inspect FILE | replay FILE [--export NEW_FILE]');
     console.log('All controls and defaults are documented in docs/CLYDIE.md.');
@@ -76,27 +76,15 @@ async function main() {
   }
   if (mode !== 'run' || path) throw new Error('Use run, inspect FILE, or replay FILE.');
   const seed = number('seed', 1);
-  const type = values.controller ?? 'ollama';
+  const type = values.controller ?? 'lmstudio';
   const options = {endpoint: values.endpoint, seed, temperature: number('temperature', .7),
     topP: number('top-p', .9), tokens: number('tokens', 128)};
-  if (type !== 'lmstudio' && values['tool-choice'] !== undefined) throw new Error('--tool-choice applies to LM Studio native-tools.');
-  if (type !== 'lmstudio' && (values.interaction !== undefined || values['lmstudio-info'] !== undefined)) {
-    throw new Error('--interaction and --lmstudio-info apply to LM Studio.');
-  }
-  if (type !== 'lmstudio' && (values['exploration-mode'] ?? 'baseline') !== 'baseline') {
-    throw new Error('The standing objective requires --controller lmstudio --interaction native-tools or hermes-tools.');
-  }
-  let controller;
-  switch (type) {
-    case 'random': controller = randomController(seed); break;
-    case 'ollama': controller = ollamaController(values.model ?? '', {...options, context: number('context', 4096)}); break;
-    case 'lmstudio':
-      controller = lmstudioController(values.model ?? '', {...options, interaction: values.interaction, toolChoice: values['tool-choice'], explorationMode: values['exploration-mode'],
-        context: number('context', 4096), serverInfo: values['lmstudio-info']
-          ? JSON.parse(await readFile(values['lmstudio-info'], 'utf8')) : undefined});
-      break;
-    default: throw new Error('Choose ollama, lmstudio or random.');
-  }
+  if (type !== 'lmstudio' && type !== 'random') throw new Error('Choose lmstudio or random.');
+  if (type === 'random' && values['lmstudio-info'] !== undefined) throw new Error('--lmstudio-info applies to LM Studio.');
+  const controller = type === 'random' ? randomController(seed) : clydieController(values.model ?? '', {
+    ...options, context: number('context'),
+    serverInfo: values['lmstudio-info'] ? JSON.parse(await readFile(values['lmstudio-info'], 'utf8')) : undefined,
+  });
   const config = Object.fromEntries(Object.entries(defaults).map(([key, value]) =>
     [key, number(key.replace(/[A-Z]/g, letter => '-' + letter.toLowerCase()), value)]));
   const initial = values.initial ? importExperiment(await readFile(values.initial, 'utf8')) : undefined;

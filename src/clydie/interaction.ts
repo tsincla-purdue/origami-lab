@@ -67,6 +67,10 @@ export function decode(raw: string, interaction: Interaction, decisionIndex: num
 
 type Sense = View['recent'][number]['sense'];
 export type ToolExchange = {call: Call; result: {role: 'tool'; tool_call_id: string; content: string}};
+const hostProtocolNotice = (instruction: string) => `[Host protocol notice — not a human request]\n${instruction}`;
+export const actionCuePolicy = 'after-tool-result';
+const actionCue = hostProtocolNotice('Request exactly one motor function.');
+
 type Rejection = {assistantText: string; notice: string};
 export type HistoryTurn = (ToolExchange | Rejection) & {before: View};
 
@@ -79,7 +83,7 @@ export function rejectedTurn(raw: string, error: string, before: View): HistoryT
       assistantText = message.content;
     }
   } catch { /* No parseable assistant message. The raw reply stays in the decision log. */ }
-  return {before, assistantText, notice: `[Host protocol notice — not a human request]\n${error}`};
+  return {before, assistantText, notice: hostProtocolNotice(error)};
 }
 
 export function rememberTurn(turns: HistoryTurn[], turn: HistoryTurn, limit: number) {
@@ -134,7 +138,8 @@ function fitRejectedProse(text: string, available: number): string | undefined {
 // Budget the wire objects in UTF-8 bytes, with a separate reserve for the loaded chat template.
 export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], interaction: Interaction,
   inputBudget: number, hasObjective = false,
-  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations') {
+  correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' = 'truncate-before-observations',
+  cueAfterToolResult = false) {
   const native = interaction === 'native-tools';
   const hermes = interaction === 'hermes-tools';
   const legacyCorrections = correctionPolicy === 'legacy-notices';
@@ -150,6 +155,11 @@ export function motorMessages(prompt: string, view: View, history: readonly Hist
           {role: 'user', content: `<tool_response>\n${turn.result.content}\n</tool_response>`});
       } else if ('call' in turn) messages.push({role: 'assistant', content: null, tool_calls: [turn.call]}, turn.result);
       else messages.push({role: 'assistant', content: turn.assistantText}, {role: 'user', content: turn.notice});
+    }
+    // The cue prompts only the next action. Historical pairs and rejection notices stand on their own.
+    const latestTurn = turns.at(-1);
+    if (cueAfterToolResult && native && latestTurn && 'call' in latestTurn) {
+      messages.push({role: 'user', content: actionCue});
     }
     // Archived native requests used standalone corrections. Reproduce them only for historical replay.
     if (legacyCorrections && view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});

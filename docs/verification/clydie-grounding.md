@@ -1,5 +1,7 @@
 # Grounded sensing and inquiry in Clydie v0.3
 
+> Historical experiment recorded before the live CLI adopted the native Bayesian protocol. Use the original harness revision to reproduce the live commands below. Saved episodes can be inspected and replayed with the [current CLI](../CLYDIE.md).
+
 An experiment can now show exactly what the hand reported before Clydie wrote a remark. Episode version 2 stores each executed motor step with projected feedback, a literal delta and an index. The host builds its sensory memory from those readings. A model-authored question, conjecture or reflection has its own notebook and a host-assigned time stamp. Free text can still make unsupported claims. Review those claims against the preceding readings. [Design rationale in PR #39](https://github.com/tsincla-purdue/origami-lab/pull/39)
 
 ## Matched local comparison

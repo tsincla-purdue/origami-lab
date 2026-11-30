@@ -1,4 +1,4 @@
-import {hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
+import {actionCuePolicy, hermesInstructions, motorFormat, motorMessages, tools} from './interaction';
 import {explorationMode, format, instructions, motorInstructions, object,
   type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
 
@@ -111,7 +111,7 @@ type StudioInfo = {version?: string; modelConfiguration?: object; toolSupport?: 
 export function lmstudioController(model: string, {
   endpoint = 'http://127.0.0.1:1234', seed = 1, temperature = .7, topP = .9, tokens = 128,
   interaction = 'structured' as Interaction, explorationMode: requestedMode = 'baseline' as ExplorationMode,
-  toolChoice = undefined as 'required' | 'auto' | undefined, context = 4096, serverInfo = {} as StudioInfo,
+  toolChoice = undefined as 'required' | 'auto' | undefined, context = 4096, serverInfo = {} as StudioInfo, cueAfterToolResult = false,
 } = {}): Controller {
   const url = modelURL(model, endpoint);
   const base = url.pathname.replace(/\/$/, '');
@@ -129,6 +129,9 @@ export function lmstudioController(model: string, {
     throw new Error('--tool-choice requires native-tools and a value of auto or required.');
   }
   const exploration = explorationMode(requestedMode, interaction);
+  if (cueAfterToolResult && (!native || exploration !== 'bayesian' || toolChoice === 'auto')) {
+    throw new Error('The action cue requires Bayesian exploration and required native tools.');
+  }
   const baseline = interaction === 'structured';
   // Keep the system prompt identical in task and Bayesian runs; only the returned learning data differs.
   const prompt = baseline ? instructions : hermes ? motorInstructions(true) + '\n' + hermesInstructions : motorInstructions(native);
@@ -138,11 +141,12 @@ export function lmstudioController(model: string, {
   return {
     metadata: {type: 'lmstudio', model, url: url.href, options, instructions: prompt, interaction, ...parameters,
       ...(exploration !== 'baseline' && {explorationMode: exploration}),
+      ...(cueAfterToolResult && {actionCue: actionCuePolicy}),
       context, inputBudget, serverInfo: {version: serverInfo.version ?? null, modelConfiguration: serverInfo.modelConfiguration ?? null,
         toolSupport: serverInfo.toolSupport ?? 'unverified'}},
     async decide(view, signal, history = [], recordInput) {
       const input = baseline ? {messages: baselineMessages(view), inputBytes: undefined} :
-        motorMessages(prompt, view, history, interaction, inputBudget, exploration !== 'baseline');
+        motorMessages(prompt, view, history, interaction, inputBudget, exploration !== 'baseline', undefined, cueAfterToolResult);
       if (hermes && input.inputBytes !== undefined) recordInput?.({messages: input.messages, inputBytes: input.inputBytes});
       const {reply, body} = await chat('LM Studio', url, model, input.messages, signal, {...options, ...parameters});
       const choice = reply?.choices?.[0];
@@ -158,4 +162,13 @@ export function lmstudioController(model: string, {
           ...(!baseline && {messages: input.messages})}};
     },
   };
+}
+
+/** The live Clydie model interface used by the CLI and local integration check. */
+export function clydieController(model: string, options: Omit<NonNullable<Parameters<typeof lmstudioController>[1]>,
+  'interaction' | 'explorationMode' | 'toolChoice' | 'cueAfterToolResult'> = {}) {
+  return lmstudioController(model, {
+    ...options, context: options.context ?? 8192,
+    interaction: 'native-tools', explorationMode: 'bayesian', toolChoice: 'required', cueAfterToolResult: true,
+  });
 }

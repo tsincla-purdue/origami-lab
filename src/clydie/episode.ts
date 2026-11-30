@@ -3,12 +3,12 @@ import {
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
 import {createCuriosity, curiosityConfig, type Prediction} from './curiosity';
-import {decode, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
+import {actionCuePolicy, decode, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
 import {integer, ProviderError} from './controllers';
 import {explorationMode, observe, parseChoice, type Action, type Choice, type Controller, type Interaction, type Point, type View} from './protocol';
 
-export {lmstudioController, ollamaController, randomController} from './controllers';
+export {clydieController, lmstudioController, ollamaController, randomController} from './controllers';
 export {importExperiment, observe, serializeExperiment};
 export const defaults = {
   maxCommands: 100, maxDecisions: 100, durationMs: 600000, timeoutMs: 30000, step: .125,
@@ -234,6 +234,11 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
   if (record.version !== 1) {
     const mode = interactionMode(record.controller);
     const exploration = explorationMode(record.controller.explorationMode, mode);
+    const cue = record.controller.actionCue;
+    if (cue !== undefined && (cue !== actionCuePolicy || record.version !== 6 ||
+        mode !== 'native-tools' || exploration !== 'bayesian' || record.controller.tool_choice !== 'required')) {
+      throw new Error('Unsupported recorded action cue policy.');
+    }
     if ((record.version === 7) !== (mode === 'hermes-tools')) throw new Error('Hermes text-tool history requires version 7.');
     if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
     if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
@@ -258,7 +263,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         if (typeof instructions !== 'string' || typeof inputBudget !== 'number' || !Number.isFinite(inputBudget)) {
           throw new Error('Missing recorded input configuration.');
         }
-        const input = motorMessages(instructions, view, turns, mode, inputBudget, exploration !== 'baseline', correctionPolicy);
+        const input = motorMessages(instructions, view, turns, mode, inputBudget, exploration !== 'baseline',
+          correctionPolicy, cue === actionCuePolicy);
         if (input.inputBytes !== d.responseMetadata?.inputBytes || sortedJSON(input.messages) !== sortedJSON(d.responseMetadata?.messages)) {
           throw new Error('Replay disagrees with recorded model input.');
         }
