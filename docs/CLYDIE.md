@@ -33,11 +33,16 @@ After an executed call, the next request keeps the assistant call and its host-g
 Request exactly one motor function.
 ```
 
-The invitation starts the first request. A reply that fails validation executes zero commands and consumes a decision. The next request includes its assistant prose or the placeholder `[Invalid motor response]`, followed by the host validation notice. That notice supplies the next action cue for the rejected reply.
+The invitation starts the first request. A reply that fails validation executes zero commands and consumes a decision. The host saves the reply verbatim in the episode log. On retry it keeps the last confirmed tool result and sends one host notice with the rejected decision number.
 
-The host retains up to `--recent-limit` complete exchanges. Each request starts with the hand state before the oldest retained exchange. To fit the configured context it evicts older pairs first. It then shortens retained rejected prose before removing sensory memory or recent motor observations from the snapshot. The UTF-8 input budget accounts for messages, the cue and tool schemas, and reserves the requested output tokens plus 128 tokens for template overhead. A shortened reply ends with `… [truncated]`. If the newest complete tool exchange and its cue cannot fit, the run ends with a diagnostic and keeps the full result in the record.
+```text
+[Host protocol notice — not a human request]
+Action rejected (decision 11). The hand did not move. Call exactly one motor function.
+```
 
-Native-tool episodes use version 6 and record the current cue policy under `controller.actionCue`. Offline replay rebuilds the submitted messages, the motor path and each paired result. Records from the earlier structured, motor-JSON, native-tool and Hermes experiments retain their original replay rules.
+The host retains up to `--recent-limit` complete exchanges. Each request starts with the hand state before the oldest retained exchange. To fit the configured context it evicts older pairs first, then removes sensory memory or recent motor observations from the snapshot. The UTF-8 input budget accounts for messages, the cue and tool schemas, and reserves the requested output tokens plus 128 tokens for template overhead. If the newest complete tool exchange and its cue cannot fit, the run ends with a diagnostic and keeps the full result in the record.
+
+Native-tool episodes use version 6 and record the current cue and retry policies under `controller.actionCue` and `controller.retryPolicy`. Offline replay rebuilds the submitted messages, the motor path and each paired result. Records from the earlier structured, motor-JSON, native-tool and Hermes experiments retain their original replay rules.
 
 ## Bayesian feedback
 
