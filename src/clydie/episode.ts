@@ -3,7 +3,8 @@ import {
   type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileTrajectory,
 } from '../lab';
 import {createCuriosity, curiosityConfig, type Prediction} from './curiosity';
-import {actionCuePolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn, rememberTurn, toolExchange, type ToolExchange, type HistoryTurn} from './interaction';
+import {actionCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
+  rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
 import {createMemory, memoryPolicy} from './memory';
 import {integer, ProviderError} from './controllers';
 import {explorationMode, observe, parseChoice, type Action, type Choice, type Controller, type Interaction, type Point, type View} from './protocol';
@@ -91,12 +92,18 @@ function interactionMode(controller: Controller['metadata']): Interaction {
   throw new Error('Unsupported recorded interaction mode.');
 }
 
+function nextStopStatus(choice: Choice, previous: StopStatus | undefined, confirmStop: boolean): StopStatus | undefined {
+  if (!confirmStop || choice.action !== 'stop') return;
+  return previous === 'pending' ? 'confirmed' : 'pending';
+}
+
 export async function runEpisode(controller: Controller, options: Partial<Settings> = {},
   initial = createExperiment(), signal?: AbortSignal): Promise<Episode> {
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode);
   const hostOnlyRetries = controller.metadata.retryPolicy === groundedRetryPolicy;
+  const confirmStop = controller.metadata.stopPolicy === confirmStopPolicy;
   const episodeMemoryPolicy = hostOnlyRetries ? groundedMemoryPolicy : mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy;
   const predictor = exploration === 'bayesian' ? createCuriosity() : undefined;
   const turns: HistoryTurn[] = [];
@@ -107,6 +114,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const decisions: Decision[] = [], log: Entry[] = [];
   const memory = createMemory(config);
   let correction: string | undefined;
+  let stopStatus: StopStatus | undefined;
   function hostLimit(): Ending | undefined {
     if (signal?.aborted) return 'host-stop';
     if (performance.now() >= deadline || duration.aborted) return 'duration';
@@ -156,12 +164,13 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       call = parsed.call;
     } catch (err) {
       decision.error = formatError(err);
-      correction = hostOnlyRetries ? groundedRetryCorrection(decisions.length) : decision.error;
+      correction = hostOnlyRetries ? groundedRetryCorrection(decisions.length, stopStatus === 'pending') : decision.error;
       if (mode === 'native-tools' && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(decision.raw, correction, decision.view), config.recentLimit);
       continue;
     }
     correction = undefined;
     const choice = decision.choice;
+    stopStatus = nextStopStatus(choice, stopStatus, confirmStop);
     if (predictor && choice.action !== 'stop') decision.prediction = predictor.predict(decision.view, choice);
     if (choice.note) decision.inquiry = memory.inquire(choice.note);
     const senses: ReturnType<typeof observe>[] = [];
@@ -176,10 +185,10 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     if (call) {
       const learning = predictor && decision.prediction && senses.length ? predictor.update(decision.prediction, senses) : undefined;
-      decision.tool = toolExchange(call, decision.motorStart, senses, memory, true, learning);
-      rememberTurn(turns, {...decision.tool, before: decision.view}, config.recentLimit);
+      decision.tool = toolExchange(call, decision.motorStart, senses, memory, true, learning, stopStatus);
+      rememberTurn(turns, {...decision.tool, before: decision.view, stopStatus}, config.recentLimit);
     }
-    if (choice.action === 'stop') { ending = 'agent-stop'; break; }
+    if (choice.action === 'stop' && stopStatus !== 'pending') { ending = 'agent-stop'; break; }
   }
   const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
   return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
@@ -245,6 +254,9 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     const retry = record.controller.retryPolicy;
     const hostOnlyRetries = retry === groundedRetryPolicy;
     if (retry !== undefined && (!hostOnlyRetries || cue !== actionCuePolicy)) throw new Error('Unsupported recorded retry policy.');
+    const stopPolicy = record.controller.stopPolicy;
+    const confirmStop = stopPolicy === confirmStopPolicy;
+    if (stopPolicy !== undefined && (!confirmStop || !hostOnlyRetries)) throw new Error('Unsupported recorded stop policy.');
     if ((record.version === 7) !== (mode === 'hermes-tools')) throw new Error('Hermes text-tool history requires version 7.');
     if (record.version === 6 && mode !== 'native-tools') throw new Error('Version 6 requires native tool history.');
     if (record.version < 6 && (record.version === 5) !== (exploration !== 'baseline')) throw new Error('Exploration mode and episode version disagree.');
@@ -254,6 +266,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     if ((mode === 'structured') !== (record.version === 2)) throw new Error('Interaction and episode version disagree.');
     const memory = createMemory(config);
     let correction: string | undefined;
+    let stopStatus: StopStatus | undefined;
+    let agentStopped = false;
     const policy = hostOnlyRetries ? groundedMemoryPolicy :
       record.version === 6 && 'rejectedProse' in record.memoryPolicy ? nativeMemoryPolicy : memoryPolicy;
     if (sortedJSON(record.memoryPolicy) !== sortedJSON(policy)) throw new Error('Unknown sensory memory policy.');
@@ -263,9 +277,10 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
     const interrupted = record.ending === 'duration' || record.ending === 'host-stop' ||
       (record.ending === 'motor-limit' && trajectory.entries.length === config.maxCommands);
     for (const [decisionIndex, d] of record.decisions.entries()) {
+      if (record.version >= 3 && agentStopped) throw new Error('Replay disagrees with recorded stop decision.');
       const view = memory.view(correction);
       if (sortedJSON(d.view) !== sortedJSON(view)) throw new Error('Replay disagrees with recorded controller view.');
-      if (record.version >= 3 && (d.raw !== undefined || (record.version === 7 && d.responseMetadata))) {
+      if (record.version >= 3 && (d.raw !== undefined || ((record.version === 7 || confirmStop) && d.responseMetadata))) {
         const {instructions, inputBudget} = record.controller;
         if (typeof instructions !== 'string' || typeof inputBudget !== 'number' || !Number.isFinite(inputBudget)) {
           throw new Error('Missing recorded input configuration.');
@@ -280,6 +295,8 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         const {choice: parsed, call, formatCorrection} = decode(d.raw ?? '', mode, decisionIndex);
         if (record.version === 7 && formatCorrection !== d.formatCorrection) throw new Error('Replay disagrees with recorded tag correction.');
         if (sortedJSON(parsed) !== sortedJSON(d.choice)) throw new Error('Replay disagrees with recorded choice.');
+        stopStatus = nextStopStatus(parsed, stopStatus, confirmStop);
+        agentStopped = parsed.action === 'stop' && stopStatus !== 'pending';
         const inquiry = parsed.note ? memory.inquire(parsed.note) : undefined;
         if (sortedJSON(inquiry) !== sortedJSON(d.inquiry)) throw new Error('Replay disagrees with time-stamped inquiry.');
         const senses: ReturnType<typeof observe>[] = [];
@@ -300,9 +317,9 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           throw new Error('Recorded decision ends before its motor path is complete.');
         }
         const learning = predictor && prediction && senses.length ? predictor.update(prediction, senses) : undefined;
-        const exchange = call && toolExchange(call, d.motorStart, senses, memory, record.version >= 4, learning);
+        const exchange = call && toolExchange(call, d.motorStart, senses, memory, record.version >= 4, learning, stopStatus);
         if (sortedJSON(exchange) !== sortedJSON(d.tool)) throw new Error('Replay disagrees with recorded tool call or host result.');
-        if (exchange) rememberTurn(turns, {...exchange, before: view}, config.recentLimit);
+        if (exchange) rememberTurn(turns, {...exchange, before: view, stopStatus}, config.recentLimit);
         correction = undefined;
       } else {
         if (d.motorCount || d.inquiry || d.tool || d.prediction || (record.version === 7 && d.formatCorrection)) throw new Error('Invalid decision issued motor commands or inquiry.');
@@ -312,14 +329,17 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
           let error: string | undefined;
           try { decode(d.raw, mode, decisionIndex); } catch (err) { error = formatError(err); }
           if (!error || error !== d.error) throw new Error('Replay disagrees with format correction.');
-          correction = hostOnlyRetries ? groundedRetryCorrection(decisionIndex + 1) : error;
+          correction = hostOnlyRetries ? groundedRetryCorrection(decisionIndex + 1, stopStatus === 'pending') : error;
           if (record.version === 6 && !hostOnlyRetries) rememberTurn(turns, rejectedTurn(d.raw, error, view), config.recentLimit);
         }
       }
     }
-    if (record.version >= 3 && ((record.ending === 'agent-stop') !== (record.decisions.at(-1)?.choice?.action === 'stop') ||
-        record.decisions.slice(0, -1).some(d => d.choice?.action === 'stop'))) {
+    if (record.version >= 3 && (record.ending === 'agent-stop') !== agentStopped) {
       throw new Error('Replay disagrees with recorded stop decision.');
+    }
+    if (confirmStop && ((record.ending === 'decision-limit' && record.decisions.length !== config.maxDecisions) ||
+        (record.ending === 'motor-limit' && count !== config.maxCommands))) {
+      throw new Error('Replay disagrees with recorded host limit.');
     }
     if (sortedJSON(record.sensoryMemory) !== sortedJSON(memory.sensoryMemory) ||
         sortedJSON(record.inquiryNotebook) !== sortedJSON(memory.inquiryNotebook)) throw new Error('Replay disagrees with final memory.');

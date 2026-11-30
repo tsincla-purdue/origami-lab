@@ -33,6 +33,15 @@ After an executed call, the next request keeps the assistant call and its host-g
 Request exactly one motor function.
 ```
 
+The first valid `stop` consumes a decision and returns `stopStatus: "pending"` with the current hand state and an empty motor range. The next request keeps the call and result together and asks:
+
+```text
+[Host protocol notice — not a human request]
+Call `stop` again to end this episode, or choose another motor function to continue exploring.
+```
+
+If the next valid call is `stop`, it returns `stopStatus: "confirmed"` and ends the episode with `agent-stop`. Any other valid call clears the pending stop and runs normally. A pending stop preserves the grip and paper. Both stops consume a decision and produce zero motor commands and Bayesian observations. A host limit can end an episode while a stop is pending.
+
 The invitation starts the first request. A reply that fails validation executes zero commands and consumes a decision. The host saves the reply verbatim in the episode log. On retry it keeps the last confirmed tool result and sends one host notice with the rejected decision number.
 
 ```text
@@ -40,9 +49,11 @@ The invitation starts the first request. A reply that fails validation executes 
 Action rejected (decision 11). The hand did not move. Call exactly one motor function.
 ```
 
+A rejection while a stop is pending adds the confirm-or-continue instruction to that same notice.
+
 The host retains up to `--recent-limit` complete exchanges. Each request starts with the hand state before the oldest retained exchange. To fit the configured context it evicts older pairs first, then removes sensory memory or recent motor observations from the snapshot. The UTF-8 input budget accounts for messages, the cue and tool schemas, and reserves the requested output tokens plus 128 tokens for template overhead. If the newest complete tool exchange and its cue cannot fit, the run ends with a diagnostic and keeps the full result in the record.
 
-Native-tool episodes use version 6 and record the current cue and retry policies under `controller.actionCue` and `controller.retryPolicy`. Offline replay rebuilds the submitted messages, the motor path and each paired result. Records from the earlier structured, motor-JSON, native-tool and Hermes experiments retain their original replay rules.
+Native-tool episodes use version 6. Live episodes record the cue, retry and confirmation policies under `controller.actionCue`, `controller.retryPolicy` and `controller.stopPolicy`. Offline replay rebuilds the submitted messages, the motor path, each paired result and the stop confirmation state. Archived episodes without the confirmation policy retain single-call stops.
 
 ## Bayesian feedback
 
@@ -88,14 +99,14 @@ npm run dev
 | `--sensory-limit` | 6 | Consecutive sensory reading ranges retained by the host (1–16). |
 | `--trajectory-limit` | 2048 | Native tactile recorder's command capacity, 0–2048. Its independent 4096-event cap also applies. |
 
-A model can choose `stop`. The host can stop on a command or decision limit, elapsed time, provider failure, or Ctrl-C. The record distinguishes these endings. A malformed action is saved verbatim and followed by a short format correction on the next budgeted decision. A transport failure or timeout ends the episode immediately. A malformed provider envelope is kept up to 64 KiB with an explicit truncation flag for larger replies.
+The host can stop on a command or decision limit, elapsed time, provider failure, or Ctrl-C. The record distinguishes these endings. A malformed action is saved verbatim and followed by a short format correction on the next budgeted decision. A transport failure or timeout ends the episode immediately. A malformed provider envelope is kept up to 64 KiB with an explicit truncation flag for larger replies.
 
 ## What the controller can experience
 
 The fixed system message invites Clydie to play with the paper, let its experience suggest a question, and follow surprises or change direction freely. It also supplies the action vocabulary, coordinates and meanings of sensations. The hand snapshot contains motor position, hand mode, recent steps and host sensory memory. The model receives detached readings. The model service has no handle to the session or host tools. [Protocol and prompt](../src/clydie/protocol.ts)
 
 - `beginDrag` and `beginTrace` place the hand directly. `move` follows a straight line in equal steps from the current motor position. Each takes flat numeric `x` and `y` arguments in [−1, 2]. Validated choices store these coordinates under `at`. The original sheet spans [0, 1] on each axis, with y increasing upwards.
-- `release`, `mark`, `flip` and `unfold` issue the corresponding hand command. They take no coordinates. `stop` ends deliberation without touching the paper. The host validates the whole reply before execution.
+- `release`, `mark`, `flip` and `unfold` issue the corresponding hand command. They take no coordinates. `stop` requests an end to the episode without touching the paper. The host validates the whole reply before execution.
 - Each executed command contributes a position, proximity, contact class, snap state and validation status when present. The view retains up to the last eight events per command and reports how many were omitted. Contact class, snap constraint class and resistance status are the only event details passed through. Event coordinates, hidden target coordinates, identities, shapes and diagnostic reasons stay with the host. Vision is absent.
 - Movement interpolation uses only the starting motor position and requested destination. It follows the path until completion or a host limit. The underlying tactile hand handles surface sampling, snapping, gesture interpretation and validation.
 - Historical structured episodes can contain an optional note with a `kind` of `question`, `conjecture` or `reflection` and up to 240 characters of free text. The host stamps it with `beforeMotorIndex` when the choice passes validation. At index 4, only motors 0–3 have executed. A proposed move may then issue several commands before the next view. A rejected reply executes nothing and adds no note.
