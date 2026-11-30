@@ -72,11 +72,15 @@ const hostProtocolNotice = (instruction: string) => `[Host protocol notice — n
 export const actionCuePolicy = 'after-tool-result';
 export const groundedRetryPolicy = 'host-correction-only';
 export const confirmStopPolicy = 'confirm-next-valid-stop';
-const actionCue = hostProtocolNotice('Request exactly one motor function.');
+export const boredomCuePolicy = 'explain-latest-flag-v1';
+const actionInstruction = 'Request exactly one motor function.';
+const retryInstruction = 'Call exactly one motor function.';
+const boredomExplanation = '`boring: true` means each of your last three scored actions added little information to the predictor. ' +
+  'Consider a different action that could teach you something new.';
 const confirmStopCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
 export function groundedRetryCorrection(decisionNumber: number, pendingStop: boolean) {
   // Distinguish retry prompts even when the model uses a fixed seed.
-  const correction = `Action rejected (decision ${decisionNumber}). The hand did not move. Call exactly one motor function.`;
+  const correction = `Action rejected (decision ${decisionNumber}). The hand did not move. ${retryInstruction}`;
   return pendingStop ? `${correction} ${confirmStopCue}` : correction;
 }
 
@@ -149,11 +153,15 @@ function fitRejectedProse(text: string, available: number): string | undefined {
 export function motorMessages(prompt: string, view: View, history: readonly HistoryTurn[], interaction: Interaction,
   inputBudget: number, hasObjective = false,
   correctionPolicy: 'legacy-notices' | 'truncate-after-observations' | 'truncate-before-observations' | 'log-only' = 'truncate-before-observations',
-  cueAfterToolResult = false) {
+  cueAfterToolResult = false, explainBoredom = false) {
   const native = interaction === 'native-tools';
   const hermes = interaction === 'hermes-tools';
   const legacyCorrections = correctionPolicy === 'legacy-notices';
   const turns = [...history];
+  // Compaction keeps the newest turn, so the explanation follows the same result at every budget.
+  const latestTurn = turns.at(-1);
+  const explanation = explainBoredom && latestTurn && 'call' in latestTurn &&
+    JSON.parse(latestTurn.result.content).learning?.boring === true ? `${boredomExplanation} ` : '';
   for (;;) {
     const {inquiryNotebook, omittedInquiryNotes, correction, ...state} = turns[0]?.before ?? view;
     const snapshot = {...state, recent: [...state.recent], sensoryMemory: [...state.sensoryMemory]};
@@ -167,11 +175,12 @@ export function motorMessages(prompt: string, view: View, history: readonly Hist
       else messages.push({role: 'assistant', content: turn.assistantText}, {role: 'user', content: turn.notice});
     }
     // The cue prompts only the next action. Historical pairs and rejection notices stand on their own.
-    const latestTurn = turns.at(-1);
     if (correctionPolicy === 'log-only' && view.correction) {
-      messages.push({role: 'user', content: hostProtocolNotice(view.correction)});
+      const correction = explanation ? view.correction.replace(retryInstruction, explanation + retryInstruction) : view.correction;
+      messages.push({role: 'user', content: hostProtocolNotice(correction)});
     } else if (cueAfterToolResult && native && latestTurn && 'call' in latestTurn) {
-      messages.push({role: 'user', content: latestTurn.stopStatus === 'pending' ? hostProtocolNotice(confirmStopCue) : actionCue});
+      const instruction = latestTurn.stopStatus === 'pending' ? confirmStopCue : explanation + actionInstruction;
+      messages.push({role: 'user', content: hostProtocolNotice(instruction)});
     }
     // Archived native requests used standalone corrections. Reproduce them only for historical replay.
     if (legacyCorrections && view.correction && turns.length && !hasObjective) messages.push({role: 'user', content: view.correction});
