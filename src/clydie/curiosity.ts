@@ -6,6 +6,7 @@ const outcomes = ['grip-failed', 'grip-acquired', 'resistance', 'rejected', 'unv
 type Outcome = typeof outcomes[number];
 type Sense = View['recent'][number]['sense'];
 export const curiosityConfig = {model: 'categorical-dirichlet-v1', alpha: 1, nearDistance: .25, outcomes} as const;
+export const boredomPolicy = 'three-low-gains-v1';
 
 function context(view: View, choice: Choice) {
   const key: string[] = [view.handMode, view.recent.at(-1)?.sense.contact ?? 'none', choice.action];
@@ -43,10 +44,20 @@ export type Prediction = {
 };
 export type Learning = {
   outcome: Outcome; priorObservations: number; expectedInformationGainBits: number; realizedInformationGainBits: number;
+  boring?: true;
 };
 
-export function createCuriosity() {
+export function createBoredomTracker() {
+  let consecutiveLowScores = 0;
+  return (realizedInformationGainBits: number) => {
+    consecutiveLowScores = realizedInformationGainBits < .05 ? consecutiveLowScores + 1 : 0;
+    return consecutiveLowScores >= 3;
+  };
+}
+
+export function createCuriosity(reportBoredom = false) {
   const contexts = new Map<string, number[]>();
+  const isBoring = reportBoredom ? createBoredomTracker() : undefined;
   const priorTotal = outcomes.length * curiosityConfig.alpha;
   const harmonic = [0];
   function H(n: number) {
@@ -80,7 +91,8 @@ export function createCuriosity() {
     const realizedInformationGainBits = recordedBits(gain(alpha[i], total));
     alpha[i]++;
     return {outcome, priorObservations: prediction.priorObservations,
-      expectedInformationGainBits: prediction.expectedInformationGainBits, realizedInformationGainBits};
+      expectedInformationGainBits: prediction.expectedInformationGainBits, realizedInformationGainBits,
+      ...(isBoring?.(realizedInformationGainBits) && {boring: true})};
   }
   return {predict, update};
 }

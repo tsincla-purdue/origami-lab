@@ -65,6 +65,8 @@ Each executed choice supplies one outcome, even if a move crosses several featur
 
 Model episodes record `controller.explorationMode: "bayesian"` and include `curiosity` with the model revision, prior, distance threshold and outcome order. A decision’s `prediction` records its context, pre-action probability vector in that order, prior observation count and expected gain. The separate host `learning` field in the tool result records the observed category, prior observation count, expected gain and realized gain. It describes epistemic progress in this coarse predictor. The tactile readings still describe what the hand felt, and the model retains authority over every action. Replay rebuilds the predictor from the verified trajectory and checks the forecasts and returned scores. Use `inspect` and `replay` below with the model server stopped.
 
+Live episodes record `controller.boredomPolicy: "three-low-gains-v1"`. When the three most recent scored actions each have a recorded realized gain below 0.05 bits, the current tool result includes `learning.boring: true`. Each scored call contributes once across predictor contexts. Unscored decisions leave the sequence intact, and a score of 0.05 bits or higher resets it. The regular action cue follows the result, and Clydie chooses its response. Replay derives the flag from the scored actions even after older tool results have left the conversation. Archived episodes without this policy keep their original learning results.
+
 ## Inspect, replay and continue
 
 These commands use a saved demonstration record and work with the model server stopped. Use a new filename for each export.
