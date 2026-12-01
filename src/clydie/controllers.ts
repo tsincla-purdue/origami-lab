@@ -3,6 +3,8 @@ import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, groundedRetryPolic
 import {explorationMode, format, instructions, motorInstructions, object,
   type Action, type Controller, type ExplorationMode, type Interaction, type View} from './protocol';
 
+export const noOpPolicy = 'tactile-preflight-v1';
+
 export function integer(name: string, n: number, min: number, max: number) {
   if (!Number.isSafeInteger(n) || n < min || n > max) throw new RangeError(`${name} must be an integer in [${min}, ${max}].`);
   return n;
@@ -176,9 +178,11 @@ export function lmstudioController(model: string, {
 /** The live Clydie model interface used by the CLI and local integration check. */
 export function clydieController(model: string, options: Omit<NonNullable<Parameters<typeof lmstudioController>[1]>,
   'interaction' | 'explorationMode' | 'toolChoice' | 'cueAfterToolResult' | 'hostOnlyRetries' | 'confirmStop' | 'explainBoredom'> = {}) {
-  return lmstudioController(model, {
+  const controller = lmstudioController(model, {
     ...options, context: options.context ?? 8192,
     interaction: 'native-tools', explorationMode: 'bayesian', toolChoice: 'required', cueAfterToolResult: true, hostOnlyRetries: true, confirmStop: true,
     explainBoredom: true,
   });
+  controller.metadata.noOpPolicy = noOpPolicy;
+  return controller;
 }

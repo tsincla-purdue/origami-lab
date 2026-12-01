@@ -20,5 +20,5 @@ export { solveLineOntoLine, solvePerpendicularThroughPoint, resolveLineFold } fr
 export type { LineFoldIntent, LineReference } from './line-constraints';
 export { createTactileSession, replayTactileTrajectory, TACTILE_VERSION } from './tactile';
 export type {
-  TactileCommand, TactileContact, TactileEvent, TactileFeedback, TactileHand, TactileOptions, TactileSnap, TactileTrajectory,
+  TactileCommand, TactileContact, TactileEvent, TactileFeedback, TactileHand, TactileNoOpReason, TactileOptions, TactileSnap, TactileTrajectory,
 } from './tactile';

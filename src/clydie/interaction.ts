@@ -78,9 +78,9 @@ const retryInstruction = 'Call exactly one motor function.';
 const boredomExplanation = '`boring: true` means each of your last three scored actions added little information to the predictor. ' +
   'Consider a different action that could teach you something new.';
 const confirmStopCue = 'Call `stop` again to end this episode, or choose another motor function to continue exploring.';
-export function groundedRetryCorrection(decisionNumber: number, pendingStop: boolean) {
+export function groundedRetryCorrection(decisionNumber: number, pendingStop: boolean, guidance?: string) {
   // Distinguish retry prompts even when the model uses a fixed seed.
-  const correction = `Action rejected (decision ${decisionNumber}). The hand did not move. ${retryInstruction}`;
+  const correction = `Action rejected (decision ${decisionNumber}). The hand did not move. ${guidance ? guidance + ' ' : ''}${retryInstruction}`;
   return pendingStop ? `${correction} ${confirmStopCue}` : correction;
 }
 

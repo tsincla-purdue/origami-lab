@@ -58,9 +58,13 @@ Action rejected (decision 11). The hand did not move. Call exactly one motor fun
 
 If the latest tool result has the flag, the retry notice inserts the same explanation before its request for one motor function. A rejection while a stop is pending adds the confirm-or-continue instruction to the notice.
 
+The live host also rejects requests that cannot probe or change the confirmed hand state. Examples include a `move` to the current position, a stationary `beginTrace` while tracing, and an idle `release` with nothing to clear. The host compares exact coordinates and uses the gesture projection to check whether a same-position drag would change the draft or snap. A nonzero move, a grip attempt, a resisted drag, and a release that clears the trace or grip still go through the tactile engine. The episode keeps the raw rejected call and `decisions[].noOpReason`. The numbered retry explains the rejection and retains the previous tool result. The rejected call consumes one decision and contributes zero motor commands, sensory samples, or Bayesian updates.
+
 The host retains up to `--recent-limit` complete exchanges. Each request starts with the hand state before the oldest retained exchange. To fit the configured context it evicts older pairs first, then removes sensory memory or recent motor observations from the snapshot. The UTF-8 input budget accounts for messages, the cue and tool schemas, and reserves the requested output tokens plus 128 tokens for template overhead. If the newest complete tool exchange and its cue cannot fit, the run ends with a diagnostic and keeps the full result in the record.
 
 Native-tool episodes use version 6. Live episodes record the cue, retry and confirmation policies under `controller.actionCue`, `controller.retryPolicy` and `controller.stopPolicy`. The explanation uses `controller.boredomCuePolicy: "explain-latest-flag-v1"`. Offline replay rebuilds the submitted messages, the motor path, each paired result and the stop confirmation state. Archived episodes without the explanation policy retain their original notices. Archived episodes without the confirmation policy retain single-call stops.
+
+Live episodes record `controller.noOpPolicy: "tactile-preflight-v1"`. Replay repeats the checks against the reconstructed tactile state before each decision and rebuilds the retry notices. Archived episodes without the policy replay their stationary commands as recorded.
 
 ## Bayesian feedback
 
@@ -124,10 +128,10 @@ The fixed system message invites Clydie to play with the paper, let its experien
 
 Each working window evicts its oldest entry at its configured limit. The serialized controller view has a second UTF-8 byte budget, recorded in `memoryPolicy`. It drops whole entries, choosing the oldest source index among windows with multiple entries (the last index of a sensory range). Ties drop sensory ranges first, then recent steps, then notes. If singleton entries still exceed the budget, the range and then the note can drop. The latest executed step is always retained. `nextMotorIndex` and the first retained indices identify omitted motor history. `omittedInquiryNotes` counts notes outside the view. Final memories in the saved episode use the count limits.
 
-While tracing, `move` samples the path to the next position. Repeating
-`beginTrace` at the same position consumes a motor command and reports the
-current sensation with zero new events. A trace start elsewhere lifts and
-repositions the finger. [Stationary-trace verification](verification/tracing-continuity.md)
+While tracing, a nonzero `move` samples the path to the next position. A trace
+start elsewhere lifts and repositions the finger. The underlying tactile API can
+still report a stationary `beginTrace` with zero new events.
+[Stationary-trace verification](verification/tracing-continuity.md)
 
 A sensing finger can trace without gripping. A drag start yields `grip-acquired`
 and dragging mode, or `grip-failed` and idle mode. After a failed grip, moving
