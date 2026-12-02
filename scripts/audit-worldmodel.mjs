@@ -12,6 +12,7 @@ if (JSON.stringify(canonical) !== JSON.stringify(importExperiment(JSON.stringify
     replayEpisode(episode).status !== 'verified') throw new Error('Motor or material replay failed.');
 if (mode) {
   const log = JSON.parse(await readFile(join(directory, 'worldmodel.json'), 'utf8'));
+  if (log.logMode === 'compact') throw new Error('Research export requires a full model log.');
   const states = new Map(log.decisions.map(row => [row.decision, row.stateAfter]));
   const rows = auditEpisode(episode).filter(row => states.get(row.decision))
     .map(row => ({...row, state: states.get(row.decision)}));

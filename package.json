@@ -16,6 +16,7 @@
     "worldmodel:play": "npm run worldmodel:build && node scripts/play-worldmodel.mjs",
     "worldmodel:replay": "npm run worldmodel:build && node scripts/audit-worldmodel.mjs",
     "worldmodel:compare": "npm run worldmodel:build && node scripts/compare-worldmodel.mjs",
+    "worldmodel:compare-curiosity": "npm run worldmodel:build && node scripts/compare-curiosity.mjs",
     "worldmodel:smoke": "npm run worldmodel:build && node scripts/smoke-worldmodel.mjs"
   },
   "engines": { "node": ">=24" },

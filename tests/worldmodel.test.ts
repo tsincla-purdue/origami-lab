@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {observe, replayEpisode, runEpisode, type DecisionReadings} from '../src/clydie/episode';
 import type {Controller} from '../src/clydie/protocol';
 import {executed, experience, initialObservation, type Transition} from '../src/worldmodel/projection';
-import {auditEpisode} from '../src/worldmodel/research';
+import {auditEpisode, explorationMetrics} from '../src/worldmodel/research';
 
 function scripted(choices: object[]): Controller {
   return {metadata: {type: 'scripted'}, async decide() {return {raw: JSON.stringify(choices.shift())};}};
@@ -62,5 +62,23 @@ describe('Clydie-WM experience', () => {
     expect(episode.decisions[0].motorCount).toBe(0);
     expect(readings.map(result => result.decisionIndex)).toEqual([1]);
     expect(() => experience(episode, 'test', 17, [executed(readings[0])!])).toThrow('noncontiguous');
+  });
+
+  it('counts contact by decision and reports ordinary actions following a grip', async () => {
+    const episode = await runEpisode(scripted([
+      {action: 'beginTrace', at: {x: -.2, y: .5}}, {action: 'move', at: {x: 1.2, y: .5}},
+      {action: 'release'}, {action: 'beginDrag', at: {x: 1, y: 0}},
+      {action: 'move', at: {x: 0, y: 0}}, {action: 'release'}, {action: 'unfold'},
+    ]), {maxDecisions: 7});
+    expect(replayEpisode(episode).status).toBe('verified');
+    const metrics = explorationMetrics(episode);
+    expect(metrics.decisionDetails[0]).toMatchObject({contact: false, before: {sense: null}});
+    expect(metrics.decisionDetails[1]).toMatchObject({contact: true});
+    expect(metrics.decisionDetails[3]).toMatchObject({acquired: true});
+    expect(metrics.contactDecisions).toBe(metrics.decisionDetails.filter(row => row.contact).length);
+    expect(Object.values(metrics.contactCategories).reduce((sum, count) => sum + count, 0))
+      .toBeGreaterThan(metrics.contactDecisions);
+    expect(metrics.afterGripActions).toEqual({move: 1});
+    expect(metrics.acceptedMaterialTransformations).toEqual({fold: 1, unfold: 1});
   });
 });
