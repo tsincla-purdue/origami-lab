@@ -59,87 +59,121 @@ function connect(python, args) {
   return {request, close};
 }
 
-export async function writeEpisode(directory, episode) {
+export async function writeEpisode(directory, episode, logMode = 'full') {
   const status = replayEpisode(episode).status;
-  const record = status === 'verified' ? {...episode, worldmodelBehavior: explorationMetrics(episode)} : episode;
-  await writeFile(join(directory, 'episode.json'), JSON.stringify(record, null, 2));
+  let record = episode;
+  if (status === 'verified') {
+    const {decisionDetails, ...metrics} = explorationMetrics(episode);
+    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails};
+  }
+  await writeFile(join(directory, 'episode.json'), JSON.stringify(record, null, logMode === 'compact' ? 0 : 2));
   await writeFile(join(directory, 'experiment.json'), serializeExperiment(episode.experiment));
   return status;
 }
 
-export async function play(options, initial, signal) {
+export async function createPlayer(options) {
   const {
     seed = 17, maxDecisions = 250, maxCommands = 2048, control = 'curiosity', model = 'runs/worldmodel/model.pt',
     python = process.env.WORLDMODEL_PYTHON ?? 'python', output = 'runs/worldmodel/play',
-    continual = false, freshStart = false, resume = 'runs/worldmodel/continual.pt',
+    continual = false, freshStart = false, durable = false, bayes = 'runs/worldmodel/bayes.pt',
+    curiosityScore = 'disagreement', motorBin = .25, intensityBin = .1, habituationAlpha = 1,
     candidates = 64, epsilon = .15, capacity = 50_000, interval = 32, updates = 8, threads = 2,
   } = options;
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0x7fffffff) throw new Error('Invalid play seed.');
-  if (freshStart && !continual) throw new Error('--fresh-start applies to continual play.');
+  if (!['curiosity', 'random', 'untrained'].includes(control) ||
+      !['disagreement', 'information-gain', 'learning-progress', 'habituated-information-gain'].includes(curiosityScore)) {
+    throw new Error('Unknown world-model control or curiosity score.');
+  }
+  const bayesian = curiosityScore !== 'disagreement';
+  const persistent = continual || bayesian || durable;
+  const resume = options.resume ?? (bayesian
+    ? join('runs/worldmodel', `${curiosityScore}-${seed}-${control}.pt`)
+    : join('runs/worldmodel', 'continual.pt'));
+  if (freshStart && !persistent) throw new Error('--fresh-start applies to persistent play.');
   const root = resolve(output);
   await mkdir(root, {recursive: true});
-  const directory = await mkdtemp(join(root, `${control}-${seed}-`));
   const args = ['--model', model, '--seed', seed, '--control', control, '--candidates', candidates,
     '--epsilon', epsilon, '--threads', threads, '--resume', resume, '--replay-capacity', capacity,
-    '--update-interval', interval, '--updates', updates].map(String);
+    '--update-interval', interval, '--updates', updates, '--curiosity-score', curiosityScore, '--bayes', bayes,
+    '--motor-bin', motorBin, '--intensity-bin', intensityBin, '--habituation-alpha', habituationAlpha].map(String);
   if (continual) args.push('--continual');
   if (freshStart) args.push('--fresh-start');
+  if (durable) args.push('--durable');
   const lockPath = resolve(resume + '.lock');
-  let lock;
-  if (continual) {
-    await mkdir(dirname(lockPath), {recursive: true});
-    lock = await open(lockPath, 'wx');
-  }
-  const bridge = connect(python, args);
-  const logs = [];
-  let episode, final, error, awaiting;
-  async function pushFeedback(signal) {
-    if (!awaiting) return;
-    const {decisionIndex, action, readings, complete} = awaiting;
-    awaiting = undefined;
-    const last = readings.at(-1);
-    const {log} = await bridge.request('observe', {
-      action, complete, observation: {motor: last.sense.motor, handMode: last.handMode, readings},
-    }, signal);
-    Object.assign(logs[decisionIndex], log);
-  }
-  try {
-    await bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation()},
-      signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
-    episode = await runEpisode({
-      metadata: {type: 'worldmodel', policy: control, seed, continual},
-      async decide(_view, request) {
-        await pushFeedback(request);
-        const {action, log} = await bridge.request('choose', {}, request);
-        const raw = JSON.stringify(action);
-        const choice = parseChoice(raw);
-        if (choice.action === 'stop' || choice.note !== undefined || !object(log)) {
-          throw new Error('Expected one motor choice and its score log.');
-        }
-        logs.push({decision: logs.length, ...log});
-        return {raw};
-      },
-    }, {maxDecisions, maxCommands}, initial, signal, result => { awaiting = result; });
-    await pushFeedback();
-    final = await bridge.request('finish', {});
-  } catch (failure) {
-    error = failure;
-  } finally {
-    await bridge.close();
-    if (lock) {
-      await lock.close();
-      await rm(lockPath);
+  let lock, bridge;
+  async function close() {
+    try { await bridge?.close(); }
+    finally {
+      if (lock) {
+        await lock.close();
+        await rm(lockPath);
+      }
     }
   }
-  const motorReplay = episode ? await writeEpisode(directory, episode) : null;
-  await writeFile(join(directory, 'worldmodel.json'), JSON.stringify({
-    version, sensoryVersion: TACTILE_VERSION, engineRevision: episode?.experiment.engine.revision,
-    seed, control, continual, freshStart, model, resume: continual ? resume : null,
-    motorReplay, ending: episode?.ending ?? 'bridge-error',
-    decisions: logs, final, error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
-  }, null, 2));
-  if (error || motorReplay !== 'verified' || episode.decisions.some(d => d.error)) {
-    throw new Error(`Play failed. Inspect ${directory}.`, {cause: error});
+  try {
+    if (persistent) {
+      await mkdir(dirname(lockPath), {recursive: true});
+      lock = await open(lockPath, 'wx');
+    }
+    bridge = connect(python, args);
+  } catch (failure) {
+    await close();
+    throw failure;
   }
-  return directory;
+
+  async function playEpisode(initial, signal, logMode = 'full') {
+    const directory = await mkdtemp(join(root, `${control}-${seed}-`));
+    const logs = [];
+    let episode, final, error, awaiting;
+    async function pushFeedback(signal) {
+      if (!awaiting) return;
+      const {decisionIndex, action, readings, complete} = awaiting;
+      awaiting = undefined;
+      const last = readings.at(-1);
+      const {log} = await bridge.request('observe', {
+        action, complete, observation: {motor: last.sense.motor, handMode: last.handMode, readings},
+      }, signal);
+      Object.assign(logs[decisionIndex], log);
+    }
+    try {
+      await bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode},
+        signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
+      episode = await runEpisode({
+        metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore},
+        async decide(_view, request) {
+          await pushFeedback(request);
+          const {action, log} = await bridge.request('choose', {}, request);
+          const raw = JSON.stringify(action);
+          const choice = parseChoice(raw);
+          if (choice.action === 'stop' || choice.note !== undefined || !object(log)) {
+            throw new Error('Expected one motor choice and its score log.');
+          }
+          logs.push({decision: logs.length, ...log});
+          return {raw};
+        },
+      }, {maxDecisions, maxCommands}, initial, signal, result => { awaiting = result; });
+      await pushFeedback();
+      final = await bridge.request('finish', {});
+    } catch (failure) {
+      error = failure;
+    }
+    const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
+    await writeFile(join(directory, 'worldmodel.json'), JSON.stringify({
+      version, sensoryVersion: TACTILE_VERSION, engineRevision: episode?.experiment.engine.revision,
+      seed, control, continual, freshStart, model, resume: persistent && !durable ? resume : null,
+      curiosityScore, logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
+      decisions: logs, final, error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
+    }, null, logMode === 'compact' ? 0 : 2));
+    if (error || motorReplay !== 'verified' || episode.decisions.some(d => d.error)) {
+      throw new Error(`Play failed. Inspect ${directory}.`, {cause: error});
+    }
+    return {directory, episode, final};
+  }
+  return {playEpisode, close};
+}
+
+export async function play(options, initial, signal) {
+  const player = await createPlayer(options);
+  try { return (await player.playEpisode(initial, signal, options.logMode)).directory; }
+  finally { await player.close(); }
 }

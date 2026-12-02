@@ -136,7 +136,7 @@ def repeated_interactions(rows):
     for row in rows:
         if not row.get("complete"):
             continue
-        action = row["candidates"][row["selectedIndex"]]["action"]
+        action = row["selectedAction"] if "selectedAction" in row else row["candidates"][row["selectedIndex"]]["action"]
         key = (action["action"], row["handModeBefore"], row["contactBefore"],
                location(row["motorBefore"]), location(action.get("at")))
         groups[key].append(row)
