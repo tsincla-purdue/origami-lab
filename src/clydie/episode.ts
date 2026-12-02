@@ -112,6 +112,11 @@ export interface Episode {
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
 }
 
+export type MotorReading = {sense: ReturnType<typeof observe>; handMode: View['handMode']};
+export type DecisionReadings = {
+  decisionIndex: number; action: Action; readings: MotorReading[]; complete: boolean;
+};
+
 function interactionMode(controller: Controller['metadata']): Interaction {
   const mode = controller.interaction ?? 'structured';
   if (mode === 'structured' || (controller.type === 'lmstudio' && (mode === 'native-tools' || mode === 'hermes-tools' || mode === 'motor-json'))) return mode;
@@ -124,7 +129,8 @@ function nextStopStatus(choice: Choice, previous: StopStatus | undefined, confir
 }
 
 export async function runEpisode(controller: Controller, options: Partial<Settings> = {},
-  initial = createExperiment(), signal?: AbortSignal): Promise<Episode> {
+  initial = createExperiment(), signal?: AbortSignal,
+  onReadings?: (result: DecisionReadings) => void): Promise<Episode> {
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode);
@@ -200,14 +206,21 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     if (predictor && choice.action !== 'stop') decision.prediction = predictor.predict(decision.view, choice);
     if (choice.note) decision.inquiry = memory.inquire(choice.note);
     const senses: ReturnType<typeof observe>[] = [];
+    const readings: MotorReading[] = [];
+    let complete = true;
     for (const command of path(choice, memory.motor, config)) {
-      if (hostLimit()) break;
+      if (hostLimit()) { complete = false; break; }
       const feedback = execute(session.hand, command);
       log.push({command, feedback});
       decision.motorCount++;
       const sense = observe(feedback, command);
       memory.record(asAction(command), sense);
       if (call) senses.push(sense);
+      if (onReadings) readings.push({sense, handMode: memory.handMode});
+    }
+    if (onReadings && readings.length) {
+      const action: Action = 'at' in choice ? {action: choice.action, at: choice.at} : {action: choice.action};
+      onReadings(structuredClone({decisionIndex: decisions.length - 1, action, readings, complete}));
     }
     if (call) {
       const learning = predictor && decision.prediction && senses.length ? predictor.update(decision.prediction, senses) : undefined;
@@ -235,7 +248,8 @@ type HistoricalEpisode = Pick<Episode, 'initial' | 'experiment' | 'trajectory' |
   version: 1; settings: Omit<Settings, 'sensoryLimit'>; decisions: Pick<Decision, 'motorStart' | 'motorCount'>[];
 };
 
-export function replayEpisode(record: Episode | HistoricalEpisode) {
+export function replayEpisode(record: Episode | HistoricalEpisode,
+  onDecision?: (index: number, experiment: Experiment, motor: Point) => void) {
   if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5 && record.version !== 6 && record.version !== 7) throw new Error('Unsupported Clydie episode version.');
   const initial = importExperiment(JSON.stringify(record.initial));
   const {trajectory} = record;
@@ -367,6 +381,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode) {
         if (sortedJSON(exchange) !== sortedJSON(d.tool)) throw new Error('Replay disagrees with recorded tool call or host result.');
         if (exchange) rememberTurn(turns, {...exchange, before: view, stopStatus}, config.recentLimit);
         correction = undefined;
+        if (d.motorCount) onDecision?.(decisionIndex, session.experiment(), memory.motor);
       } else {
         if (d.motorCount || d.inquiry || d.tool || d.prediction || (record.version === 7 && d.formatCorrection)) throw new Error('Invalid decision issued motor commands or inquiry.');
         // Rejected requests can lead to another decision. Transport and deadline errors end the run.

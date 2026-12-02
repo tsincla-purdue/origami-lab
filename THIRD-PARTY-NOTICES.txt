@@ -47,3 +47,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+LeWorldModel
+------------
+
+The Python Clydie-WM implementation adapts SIGReg from LeWorldModel,
+copyright (c) 2026 Lucas Maes, under the MIT License. The complete notice is in
+worldmodel/LeWorldModel-LICENSE.txt.
