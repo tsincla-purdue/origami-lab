@@ -10,7 +10,13 @@
     "test": "vitest run",
     "test:browser": "npm run build && playwright test",
     "preclydie": "vite build --ssr src/clydie/episode.ts --outDir .clydie-build",
-    "clydie": "node scripts/run-clydie.mjs"
+    "clydie": "node scripts/run-clydie.mjs",
+    "worldmodel:build": "vite build --ssr src/worldmodel/index.ts --outDir .worldmodel-build",
+    "worldmodel:collect": "npm run worldmodel:build && node scripts/collect-worldmodel.mjs",
+    "worldmodel:play": "npm run worldmodel:build && node scripts/play-worldmodel.mjs",
+    "worldmodel:replay": "npm run worldmodel:build && node scripts/audit-worldmodel.mjs",
+    "worldmodel:compare": "npm run worldmodel:build && node scripts/compare-worldmodel.mjs",
+    "worldmodel:smoke": "npm run worldmodel:build && node scripts/smoke-worldmodel.mjs"
   },
   "engines": { "node": ">=24" },
   "devDependencies": {

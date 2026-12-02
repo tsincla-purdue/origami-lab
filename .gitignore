@@ -13,3 +13,8 @@ test-results/
 
 .clydie-build/
 runs/clydie/
+
+.worldmodel-build/
+runs/worldmodel/
+.venv/
+__pycache__/
