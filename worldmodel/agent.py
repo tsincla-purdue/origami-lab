@@ -17,6 +17,7 @@ from .bayes import HABITUATED, INFORMATION_GAIN, LEARNING_PROGRESS, MECHANISMS, 
 from .bayes_init import BAYES, KIND, fingerprint
 from .curiosity import disagreement, ensemble_predictions, head_update
 from .model import Config, Predictor, WorldModel
+from . import motor as motor_policy
 from .observation import ACTION_DIM, SENSORY_VERSION, VERSION, action_tensor, encode, fields
 from .train import MODEL
 
@@ -75,7 +76,7 @@ class Agent:
     def __init__(self, trained, seed, control="curiosity", candidates=64, epsilon=.15,
                  continual=False, capacity=50_000, interval=32, updates=8, resume=None, *,
                  initialized=None, mechanism="disagreement", motor_bin=.25, intensity_bin=.1, alpha=1.,
-                 durable=False):
+                 durable=False, repertoire=None, repertoire_fingerprint=None, max_bout=4):
         self.control, self.candidates, self.epsilon = control, candidates, epsilon
         self.interval, self.updates = interval, updates
         self.resume, self.replay = resume, None
@@ -84,10 +85,15 @@ class Agent:
         self.bayes = Posterior(initialized["posterior"]) if initialized else None
         self.features = Features(initialized["features"]) if initialized else None
         self.initial_fingerprint = None
+        self.repertoire, self.max_bout = repertoire, max_bout
+        self.motor_rng = torch.Generator().manual_seed(seed + 29) if repertoire else None
         self.settings = {"capacity": capacity, "interval": interval, "updates": updates,
                          "control": control, "candidates": candidates, "epsilon": epsilon}
         if self.bayes:
             self.settings.update(mechanism=mechanism, motorBin=motor_bin, intensityBin=intensity_bin, alpha=alpha)
+        if self.repertoire:
+            self.settings.update(motorFingerprint=repertoire_fingerprint, maxBout=max_bout,
+                                 learnedCandidates=candidates // 2)
         self.rng = random.Random(seed)
         self.generator = torch.Generator().manual_seed(seed)
         torch.manual_seed(seed)
@@ -110,11 +116,15 @@ class Agent:
         self.familiarity, self.last_context = Counter(), {}
         self.log_mode = log_mode
         self.pending = None
+        self.bout_left = 0
         self.motor = observation["motor"]
         self.mode = observation["handMode"]
         self.sense = None
         with torch.no_grad():
             self.state, _ = self.model.advance(encoded, torch.zeros(ACTION_DIM))
+            if self.repertoire:
+                self.motor_state = self.repertoire.advance(encoded, torch.zeros(ACTION_DIM))
+                self.motor_input = encoded.motor
 
     def destination(self):
         draw = self.rng.random()
@@ -145,9 +155,19 @@ class Agent:
     def decide(self):
         if self.pending is not None:
             raise ValueError("A motor choice is already awaiting execution.")
-        actions = [self.candidate() for _ in range(self.candidates)]
+        continuing = self.bout_left > 0
+        solo = self.control == "motor-only"
+        if continuing or solo:
+            actions = self.repertoire.sample(self.motor_state, self.motor_input, 1, self.motor_rng)
+            primitive_count, learned_count = 0, 0
+        else:
+            learned_count = self.candidates // 2 if self.repertoire else 0
+            primitive_count = self.candidates - learned_count
+            actions = [self.candidate() for _ in range(primitive_count)]
+            if learned_count:
+                actions += self.repertoire.sample(self.motor_state, self.motor_input, learned_count, self.motor_rng)
         motors = torch.stack([action_tensor(action) for action in actions])
-        states = self.state[0].expand(self.candidates, -1)
+        states = self.state[0].expand(len(actions), -1)
         if self.bayes:
             features = self.features(states, motors)
             q, ig, progress = self.bayes.scores(features)
@@ -159,13 +179,28 @@ class Agent:
         else:
             predictions = ensemble_predictions(self.heads, states, motors)
             scores = disagreement(predictions)
-        exploratory = self.control == "random" or self.rng.random() < self.epsilon
+        exploratory = not (continuing or solo) and (self.control == "random" or self.rng.random() < self.epsilon)
         index = self.rng.randrange(len(actions)) if exploratory else int(scores.argmax())
         selected = scores[index].item()
         log = {"selectedAction": actions[index], "selectedIndex": index, "selectedScore": selected,
                "selectionMechanism": self.mechanism if self.control != "random" else "random",
                "randomExploration": exploratory, "motorBefore": self.motor, "handModeBefore": self.mode,
                "contactBefore": self.sense["contact"] if self.sense else None}
+        if self.repertoire:
+            learned = index >= primitive_count
+            if solo:
+                source = "isolated-motor"
+            elif continuing:
+                source = "learned-continuation"
+            else:
+                source = ("random" if exploratory else "intrinsic") + ("-learned" if learned else "-primitive")
+            if learned and not (continuing or solo):
+                self.bout_left = self.max_bout
+            log.update(proposalSource=source, learnedProposalsOffered=learned_count,
+                       learnedBoutInitiator=learned and not (continuing or solo), learnedContinuation=continuing,
+                       freeDecision=not (continuing or solo))
+            if continuing or solo:
+                log["selectionMechanism"] = "motor-policy"
         if self.bayes:
             self.pending = Proposal(actions[index], motors[index], self.bayes.predict(features[index]), selected,
                                     features[index], contexts[index])
@@ -185,6 +220,9 @@ class Agent:
             log["candidateDestinationCells"] = dict(Counter(
                 f"{math.floor(action['at']['x'] * 4)},{math.floor(action['at']['y'] * 4)}"
                 for action in actions if "at" in action))
+        if self.repertoire and "candidates" in log:
+            for k, candidate in enumerate(log["candidates"]):
+                candidate["proposalGenerator"] = "primitive" if k < primitive_count else "motor-model"
         return actions[index], log
 
     def observe(self, action, observation, complete=True):
@@ -198,6 +236,15 @@ class Agent:
         previous = self.state[0, 0]
         with torch.no_grad():
             self.state, target = self.model.advance(encoded, proposal.motor, self.state)
+            if self.repertoire:
+                self.motor_state = self.repertoire.advance(encoded, proposal.motor, self.motor_state)
+                self.motor_input = encoded.motor
+                if self.bout_left:
+                    replaced = self.bout_left < self.max_bout and (
+                        action["action"] == "beginDrag" or
+                        (action["action"] == "beginTrace" and action.get("at") != self.motor))
+                    active = observation["handMode"] != "idle" and not replaced
+                    self.bout_left = self.bout_left - 1 if complete and active else 0
         self.motor, self.mode = observation["motor"], observation["handMode"]
         self.sense = observation["readings"][-1]["sense"]
         for reading in observation["readings"]:
@@ -249,6 +296,7 @@ class Agent:
         return result
 
     def save(self):
+        motor_rng = {"motorRng": self.motor_rng.get_state()} if self.repertoire else {}
         if self.replay and self.resume:
             checkpoint.save({
                 "kind": "clydie-wm-continual", "version": 1, "base": self.base_fingerprint,
@@ -256,6 +304,7 @@ class Agent:
                 "optimizers": [optimizer.state_dict() for optimizer in self.optimizers],
                 "replay": self.replay.state_dict(), "rng": self.rng.getstate(), "torchRng": torch.get_rng_state(),
                 "replayRng": self.generator.get_state(), "executed": self.executed, "updateSteps": self.steps,
+                **motor_rng,
             }, self.resume)
         elif self.resume and (self.bayes or self.durable):
             checkpoint.save({
@@ -264,6 +313,7 @@ class Agent:
                 "posterior": self.bayes.state_dict() if self.bayes else None,
                 "rng": self.rng.getstate(), "torchRng": torch.get_rng_state(), "replayRng": self.generator.get_state(),
                 "executed": self.executed, "updateSteps": self.steps,
+                **motor_rng,
             }, self.resume)
 
     def checkpoint_kind(self):
@@ -291,6 +341,8 @@ class Agent:
         self.rng.setstate(value["rng"])
         torch.set_rng_state(value["torchRng"])
         self.generator.set_state(value["replayRng"])
+        if self.repertoire:
+            self.motor_rng.set_state(value["motorRng"])
         self.executed, self.steps = value["executed"], value["updateSteps"]
 
     def summary(self):
@@ -352,7 +404,9 @@ def main():
     parser.add_argument("--model", type=Path, default=MODEL)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--threads", type=int, default=2)
-    parser.add_argument("--control", choices=("curiosity", "random", "untrained"), default="curiosity")
+    parser.add_argument("--control", choices=("curiosity", "random", "untrained", "motor-only"), default="curiosity")
+    parser.add_argument("--motor-model", type=Path)
+    parser.add_argument("--max-bout", type=int, default=4)
     parser.add_argument("--curiosity-score", choices=MECHANISMS, default="disagreement")
     parser.add_argument("--bayes", type=Path, default=BAYES)
     parser.add_argument("--motor-bin", type=float, default=.25)
@@ -372,6 +426,9 @@ def main():
             or args.replay_capacity < 2 or (args.continual and args.control == "untrained")):
         parser.error("Invalid play configuration.")
     use_bayes = args.curiosity_score != "disagreement"
+    if (args.control == "motor-only" and (not args.motor_model or use_bayes or args.continual)
+            or args.motor_model and args.candidates < 2 or not 1 <= args.max_bout <= 4):
+        parser.error("Use a repertoire with at least two candidate slots, and a bout limit of one to four.")
     if use_bayes and (args.continual or args.control == "untrained"):
         parser.error("Bayesian play uses the trained representation and updates the posterior on every action.")
     if (any(not math.isfinite(x) or x < 1e-6 for x in (args.motor_bin, args.intensity_bin))
@@ -381,7 +438,8 @@ def main():
         BAYES.parent / f"{args.curiosity_score}-{args.seed}-{args.control}.pt" if use_bayes
         else Path("runs/worldmodel/continual.pt")
     )
-    if (args.continual or use_bayes or args.durable) and resume.resolve() in (args.model.resolve(), args.bayes.resolve()):
+    immutable = {path.resolve() for path in (args.model, args.bayes, args.motor_model) if path}
+    if (args.continual or use_bayes or args.durable) and resume.resolve() in immutable:
         parser.error("Use a lifetime checkpoint path separate from the immutable inputs.")
     torch.set_num_threads(args.threads)
     trained = checkpoint.load(args.model, "clydie-wm-trained")
@@ -389,10 +447,12 @@ def main():
     initialized = checkpoint.load(args.bayes, KIND) if use_bayes else None
     if initialized and initialized["provenance"]["base"] != base:
         raise ValueError("The Bayesian head was initialized with a different JEPA checkpoint.")
+    repertoire = motor_policy.restore(checkpoint.load(args.motor_model, motor_policy.KIND)) if args.motor_model else None
     agent = Agent(trained, args.seed, args.control, args.candidates, args.epsilon, args.continual,
                   args.replay_capacity, args.update_interval, args.updates, resume, initialized=initialized,
                   mechanism=args.curiosity_score, motor_bin=args.motor_bin, intensity_bin=args.intensity_bin,
-                  alpha=args.habituation_alpha, durable=args.durable)
+                  alpha=args.habituation_alpha, durable=args.durable, repertoire=repertoire,
+                  repertoire_fingerprint=fingerprint(args.motor_model) if repertoire else None, max_bout=args.max_bout)
     agent.base_fingerprint = base
     agent.initial_fingerprint = fingerprint(args.bayes) if use_bayes else None
     if (args.continual or use_bayes or args.durable) and resume.exists() and not args.fresh_start:

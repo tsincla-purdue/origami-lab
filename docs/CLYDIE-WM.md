@@ -1,5 +1,7 @@
 # Clydie-WM v0.1
 
+See the [v0.3 developmental study](CLYDIE-WM-DEVELOPMENT.md) for the perceptual and motor interventions.
+
 See the [v0.2 inquiry experiments](CLYDIE-WM-INQUIRY.md) for Bayesian information gain, learning progress and habituation.
 
 Clydie-WM is a small recurrent world model that starts with random weights and learns to predict the tactile consequences of its own actions. It uses the same paper, hand, validator and recorder as the playground and [language-model Clydie](CLYDIE.md). Its exploration criterion is disagreement between trained predictors. The experiment asks whether interaction alone yields predictions useful for exploring paper. [Origami Lab principles](PRINCIPLES.md)

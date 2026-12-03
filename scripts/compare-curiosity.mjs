@@ -1,10 +1,10 @@
-import {createHash} from 'node:crypto';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {copyFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, open, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {join, relative, resolve, sep} from 'node:path';
 import {parseArgs} from 'node:util';
 import {babblingController, executed, randomController, runEpisode, seededDraw} from '../.worldmodel-build/index.js';
-import {createPlayer, writeEpisode} from './worldmodel-bridge.mjs';
+import {writeEpisode} from './worldmodel-bridge.mjs';
+import {fingerprint, stagedPlayer} from './worldmodel-lifetime.mjs';
 
 const policies = ['random', 'babbling', 'frozen-disagreement', 'continual-disagreement',
   'bayesian-random', 'information-gain', 'learning-progress', 'habituated-information-gain'];
@@ -18,7 +18,6 @@ const episodeLimit = Number(cli['episodes-this-run'] ?? 1000);
 if (!integer(episodeLimit, 1, 1000)) throw new Error('Invalid --episodes-this-run.');
 const jobs = Number(cli.jobs ?? 1);
 if (!integer(jobs, 1, 16)) throw new Error('Choose between one and 16 parallel lifetimes.');
-const fingerprint = async file => createHash('sha256').update(await readFile(file)).digest('hex');
 const root = 'runs/worldmodel';
 await mkdir(root, {recursive: true});
 let directory;
@@ -54,20 +53,12 @@ async function runLifetime(lifetime) {
   const baseline = policy === 'random' || policy === 'babbling';
   const draw = seededDraw(seed);
   const episodeSeeds = Array.from({length: config.episodes}, (_, i) => i ? Math.floor(draw() * 0x80000000) : seed);
-  const stage = baseline ? null : await mkdtemp(join(top, '.stage-'));
-  const resume = stage && join(stage, 'state.pt');
   let player;
   try {
     if (!baseline) {
-      const last = episodes.at(-1);
-      if (last) {
-        const saved = join(directory, last.checkpoint);
-        if (await fingerprint(saved) !== last.checkpointFingerprint) throw new Error(`Checkpoint hash mismatch for ${lifetime.id}.`);
-        await copyFile(saved, resume);
-      }
       const disagreement = policy.endsWith('-disagreement');
-      player = await createPlayer({
-        python, seed, output: top, resume, durable: true,
+      player = await stagedPlayer(directory, top, episodes.at(-1), {
+        python, seed,
         model: config.model, bayes: config.bayes, maxDecisions: config.decisions, maxCommands: config.maxCommands,
         candidates: config.candidates, epsilon: config.epsilon, threads: config.threads,
         motorBin: config.motorBin, intensityBin: config.intensityBin, habituationAlpha: config.habituationAlpha,
@@ -105,11 +96,10 @@ async function runLifetime(lifetime) {
         throw new Error(`Unexpected episode completion in ${path}.`);
       }
       let saved = null, savedFingerprint = null;
-      if (resume) {
-        const archive = join(path, 'checkpoint.pt');
-        await copyFile(resume, archive);
-        savedFingerprint = await fingerprint(archive);
-        saved = pathInRun(archive);
+      if (player) {
+        const archive = await player.archive(path);
+        savedFingerprint = archive.fingerprint;
+        saved = pathInRun(archive.path);
       }
       // The manifest is the commit point. Resume always reads its immutable snapshot.
       episodes.push({
@@ -123,8 +113,7 @@ async function runLifetime(lifetime) {
       if (number === end) console.log(`${lifetime.id}: ${previous + complete} completed decisions`);
     }
   } finally {
-    try { await player?.close(); }
-    finally { if (stage) await rm(stage, {recursive: true, force: true}); }
+    await player?.close();
   }
 }
 

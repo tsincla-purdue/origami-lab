@@ -8,7 +8,7 @@ diagnostics, and both SVG views. The lab supplies validation, candidate
 generation, experiment records, and FOLD export.
 
 To explore with a local model or seeded random controller, see the [Clydie v0 guide](docs/CLYDIE.md) and [first three recorded episodes](docs/verification/clydie-v0/README.md).
-The [Clydie-WM guide](docs/CLYDIE-WM.md) covers training a small tactile world model from scratch on CPU. The [v0.2 inquiry guide](docs/CLYDIE-WM-INQUIRY.md) covers Bayesian action selection and the comparative experiment.
+The [Clydie-WM guide](docs/CLYDIE-WM.md) covers training a small tactile world model from scratch on CPU. The [v0.2 inquiry guide](docs/CLYDIE-WM-INQUIRY.md) covers Bayesian action selection and the comparative experiment. The [v0.3 development guide](docs/CLYDIE-WM-DEVELOPMENT.md) runs the perceptual and motor factorial study.
 
 ## Run the playground
 

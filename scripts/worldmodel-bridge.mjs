@@ -76,18 +76,19 @@ export async function createPlayer(options) {
     seed = 17, maxDecisions = 250, maxCommands = 2048, control = 'curiosity', model = 'runs/worldmodel/model.pt',
     python = process.env.WORLDMODEL_PYTHON ?? 'python', output = 'runs/worldmodel/play',
     continual = false, freshStart = false, durable = false, bayes = 'runs/worldmodel/bayes.pt',
+    motorModel, maxBout = 4, recordProjection = false,
     curiosityScore = 'disagreement', motorBin = .25, intensityBin = .1, habituationAlpha = 1,
     candidates = 64, epsilon = .15, capacity = 50_000, interval = 32, updates = 8, threads = 2,
   } = options;
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0x7fffffff) throw new Error('Invalid play seed.');
-  if (!['curiosity', 'random', 'untrained'].includes(control) ||
+  if (!['curiosity', 'random', 'untrained', 'motor-only'].includes(control) ||
       !['disagreement', 'information-gain', 'learning-progress', 'habituated-information-gain'].includes(curiosityScore)) {
     throw new Error('Unknown world-model control or curiosity score.');
   }
   const bayesian = curiosityScore !== 'disagreement';
   const persistent = continual || bayesian || durable;
   const resume = options.resume ?? (bayesian
-    ? join('runs/worldmodel', `${curiosityScore}-${seed}-${control}.pt`)
+    ? join('runs/worldmodel', `${curiosityScore}-${seed}-${control}${motorModel ? '-motor' : ''}.pt`)
     : join('runs/worldmodel', 'continual.pt'));
   if (freshStart && !persistent) throw new Error('--fresh-start applies to persistent play.');
   const root = resolve(output);
@@ -99,6 +100,7 @@ export async function createPlayer(options) {
   if (continual) args.push('--continual');
   if (freshStart) args.push('--fresh-start');
   if (durable) args.push('--durable');
+  if (motorModel) args.push('--motor-model', motorModel, '--max-bout', String(maxBout));
   const lockPath = resolve(resume + '.lock');
   let lock, bridge;
   async function close() {
@@ -123,23 +125,24 @@ export async function createPlayer(options) {
 
   async function playEpisode(initial, signal, logMode = 'full') {
     const directory = await mkdtemp(join(root, `${control}-${seed}-`));
-    const logs = [];
+    const logs = [], projected = [];
     let episode, final, error, awaiting;
     async function pushFeedback(signal) {
       if (!awaiting) return;
       const {decisionIndex, action, readings, complete} = awaiting;
       awaiting = undefined;
       const last = readings.at(-1);
-      const {log} = await bridge.request('observe', {
-        action, complete, observation: {motor: last.sense.motor, handMode: last.handMode, readings},
-      }, signal);
+      const observation = {motor: last.sense.motor, handMode: last.handMode, readings};
+      if (recordProjection || motorModel) projected.push({decision: decisionIndex, action, complete, next: observation});
+      const {log} = await bridge.request('observe', {action, complete, observation}, signal);
       Object.assign(logs[decisionIndex], log);
     }
     try {
       await bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode},
         signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
       episode = await runEpisode({
-        metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore},
+        metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore,
+          ...(motorModel && {motorRepertoire: 'learned', maxBout})},
         async decide(_view, request) {
           await pushFeedback(request);
           const {action, log} = await bridge.request('choose', {}, request);
@@ -158,10 +161,11 @@ export async function createPlayer(options) {
       error = failure;
     }
     const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
+    if (recordProjection || motorModel) await writeFile(join(directory, 'projected.json'), JSON.stringify(projected));
     await writeFile(join(directory, 'worldmodel.json'), JSON.stringify({
       version, sensoryVersion: TACTILE_VERSION, engineRevision: episode?.experiment.engine.revision,
       seed, control, continual, freshStart, model, resume: persistent && !durable ? resume : null,
-      curiosityScore, logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
+      curiosityScore, ...(motorModel && {motorModel, maxBout}), logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
       decisions: logs, final, error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
     }, null, logMode === 'compact' ? 0 : 2));
     if (error || motorReplay !== 'verified' || episode.decisions.some(d => d.error)) {

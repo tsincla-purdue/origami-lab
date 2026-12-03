@@ -4,3 +4,5 @@ export {TACTILE_VERSION, createExperiment, importExperiment} from '../lab';
 export {babblingController, seededDraw} from './controller';
 export {executed, experience, initialObservation, version} from './projection';
 export {auditEpisode, explorationMetrics} from './research';
+export {developmentalController} from './developmental';
+export {diagnosticController} from './diagnostic';
