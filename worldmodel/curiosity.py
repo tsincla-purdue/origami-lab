@@ -33,8 +33,9 @@ def head_update(head, optimizer, rows):
     return loss.item()
 
 
-def fit_heads(model, rows, seed, count, epochs, lr, batch_size=256):
-    heads = nn.ModuleList(Predictor(model.config) for _ in range(count))
+def fit_heads(model, rows, seed, count, epochs, lr, batch_size=256, factory=None):
+    make_head = factory or Predictor
+    heads = nn.ModuleList(make_head(model.config) for _ in range(count))
     generator = torch.Generator().manual_seed(seed)
     results = []
     for head in heads:

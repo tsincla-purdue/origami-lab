@@ -31,10 +31,15 @@ def initialize(model_path, dataset_path, dimension=128, regularization=1., seed=
     if provenance["sha256"] != trained["provenance"]["sha256"]:
         raise ValueError("Use the original dataset and its recorded splits to initialize the Bayesian head.")
     model = checkpoint.restore_model(trained)
-    states, actions, targets = concatenate(representations(model, splits["train"]))
+    return initialize_rows(model_path, provenance, representations(model, splits["train"]),
+                           representations(model, splits["validation"]), dimension, regularization, seed)
+
+
+def initialize_rows(model_path, provenance, training, validation, dimension=128, regularization=1., seed=17):
+    states, actions, targets = concatenate(training)
     features = Features.fit(states, actions, dimension, seed)
     posterior = Posterior.fit(features(states, actions), targets, regularization)
-    states, actions, targets = concatenate(representations(model, splits["validation"]))
+    states, actions, targets = concatenate(validation)
     variance = (posterior.predict(features(states, actions)) - targets).square().mean().item()
     if not math.isfinite(variance):
         raise FloatingPointError("Nonfinite validation residual variance.")

@@ -15,10 +15,14 @@ const {values} = parseArgs({options: {
   policy: {type: 'string', default: 'babbling'},
   output: {type: 'string', default: 'runs/worldmodel/dataset'},
   'max-commands': {type: 'string', default: '2048'},
+  step: {type: 'string'},
 }});
 
 const episodes = Number(values.episodes), maxDecisions = Number(values.decisions);
 const maxCommands = Number(values['max-commands']), seed = Number(values.seed);
+const step = values.step === undefined ? undefined : Number(values.step);
+const trajectoryLimit = Math.max(2048, maxCommands);
+const started = performance.now();
 if (!Number.isSafeInteger(episodes) || episodes < 3) throw new Error('Collect at least three episodes for whole-episode splits.');
 if (!['random', 'babbling', 'developmental-babbling', 'diagnostic'].includes(values.policy)) throw new Error('Unknown collection policy.');
 const draw = seededDraw(seed);
@@ -38,6 +42,7 @@ catch { /* A distributed source archive need not have Git metadata. */ }
 const agentEpisodes = [];
 const guidedRanges = {};
 let transitionCount = 0;
+let motorCommands = 0, maxEpisodeCommands = 0, pathLength = 0;
 let policy;
 const initial = createExperiment();
 for (let index = 0; index < episodes; index++) {
@@ -50,7 +55,8 @@ for (let index = 0; index < episodes; index++) {
     diagnostic: () => ({controller: diagnosticController(episodeSeed, maxDecisions)}),
   }[values.policy]();
   const transitions = [];
-  const episode = await runEpisode(controller, {maxDecisions, maxCommands}, undefined, undefined, result => {
+  const episode = await runEpisode(controller, {maxDecisions, maxCommands, trajectoryLimit,
+    ...(step !== undefined && {step})}, undefined, undefined, result => {
     const step = executed(result);
     if (!step) return;
     transitions.push(step);
@@ -63,6 +69,14 @@ for (let index = 0; index < episodes; index++) {
   }
   if (!transitions.length || (guidedFrom !== undefined && transitions.length !== maxDecisions)) {
     throw new Error(`${id} did not complete its planned transitions.`);
+  }
+  const motors = episode.trajectory.entries;
+  motorCommands += motors.length;
+  maxEpisodeCommands = Math.max(maxEpisodeCommands, motors.length);
+  let previous = {x: 0, y: 0};
+  for (const {command, feedback: {motor}} of motors) {
+    if (command.kind === 'move') pathLength += Math.hypot(motor.x - previous.x, motor.y - previous.y);
+    previous = motor;
   }
   if (guidedFrom !== undefined) guidedRanges[id] = [guidedFrom, transitions.length];
   agentEpisodes.push(experience(episode, id, episodeSeed, transitions));
@@ -79,7 +93,7 @@ const heldOut = Math.max(1, Math.round(ids.length * .1));
 const splits = {train: ids.slice(2 * heldOut), validation: ids.slice(0, heldOut), test: ids.slice(heldOut, 2 * heldOut)};
 const dataset = JSON.stringify({
   schemaVersion: version, sensoryVersion: TACTILE_VERSION, engineRevision: initial.engine.revision,
-  sourceRevision, seed, policy, settings: {maxDecisions, maxCommands},
+  sourceRevision, seed, policy, settings: {maxDecisions, maxCommands, ...(step !== undefined && {step, trajectoryLimit})},
   splits, episodes: agentEpisodes,
 });
 await writeFile(target, dataset, {flag: 'wx'});
@@ -94,6 +108,8 @@ if (values.policy === 'developmental-babbling' || values.policy === 'diagnostic'
   await writeFile(join(output, 'collection.json'), JSON.stringify({
     version, seed, policy, sourceRevision, sourceDirty, datasetSha256: digest(dataset),
     policySourceSha256: digest(policySource), episodes, maxDecisions, maxCommands,
+    step: step ?? .125, trajectoryLimit, motorCommands, maxEpisodeCommands, pathLength,
+    elapsedSeconds: (performance.now() - started) / 1000, projectedBytes: Buffer.byteLength(dataset),
   }, null, 2), {flag: 'wx'});
 }
 console.log(`${transitionCount} transitions from ${episodes} verified episodes in ${target}`);

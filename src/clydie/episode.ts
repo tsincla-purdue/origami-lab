@@ -16,14 +16,15 @@ export const defaults = {
   pixelsPerUnit: 400, trajectoryLimit: 2048, recentLimit: 6, notebookLimit: 6, sensoryLimit: 6,
 };
 type Settings = typeof defaults;
+const MAX_EPISODE_COMMANDS = 32768;
 
 function settings(options: Partial<Settings>): Settings {
   const c = {...defaults, ...options};
-  integer('maxCommands', c.maxCommands, 1, 2048);
+  integer('maxCommands', c.maxCommands, 1, MAX_EPISODE_COMMANDS);
   integer('maxDecisions', c.maxDecisions, 1, 2048);
   integer('durationMs', c.durationMs, 1, 86400000);
   integer('timeoutMs', c.timeoutMs, 1, 600000);
-  integer('trajectoryLimit', c.trajectoryLimit, 0, 2048);
+  integer('trajectoryLimit', c.trajectoryLimit, 0, MAX_EPISODE_COMMANDS);
   integer('sensoryLimit', c.sensoryLimit, 1, 16);
   integer('recentLimit', c.recentLimit, 1, 16);
   integer('notebookLimit', c.notebookLimit, 0, 16);
@@ -139,7 +140,10 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const episodeMemoryPolicy = hostOnlyRetries ? groundedMemoryPolicy : mode === 'native-tools' ? nativeMemoryPolicy : memoryPolicy;
   const predictor = exploration === 'bayesian' ? createCuriosity(controller.metadata.boredomPolicy === boredomPolicy) : undefined;
   const turns: HistoryTurn[] = [];
-  const session = createTactileSession(initial, config);
+  // At large explicit recording limits the host already owns the complete motor log.
+  // Keep the ordinary tactile session's independent diagnostic buffer bounded.
+  const hostTrajectory = config.trajectoryLimit > defaults.trajectoryLimit;
+  const session = createTactileSession(initial, hostTrajectory ? {...config, trajectoryLimit: 0} : config);
   const preflight = controller.metadata.noOpPolicy === noOpPolicy ? session : undefined;
   const started = new Date().toISOString();
   const start = performance.now(), deadline = start + config.durationMs;
@@ -229,7 +233,12 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     if (choice.action === 'stop' && stopStatus !== 'pending') { ending = 'agent-stop'; break; }
   }
-  const trajectory = session.trajectory() ?? {version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0};
+  const trajectory: TactileTrajectory = hostTrajectory ? {
+    version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit,
+    entries: log.slice(0, config.trajectoryLimit), truncated: log.length > config.trajectoryLimit,
+  } : session.trajectory() ?? {
+    version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0,
+  };
   return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
     ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(episodeMemoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
