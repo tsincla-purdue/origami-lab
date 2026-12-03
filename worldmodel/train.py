@@ -105,6 +105,8 @@ def main():
     torch.set_num_threads(args.threads)
     torch.manual_seed(args.seed)
     provenance, splits = load(args.dataset)
+    if provenance["policy"] == "instrumented-sensory-encounters-v1":
+        parser.error("The evaluator diagnostic corpus cannot train JEPA.")
     model = WorldModel(config)
     parameter_count = sum(p.numel() for p in model.parameters())
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr)

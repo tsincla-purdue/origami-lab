@@ -3,6 +3,9 @@ import {observe, replayEpisode, runEpisode, type DecisionReadings} from '../src/
 import type {Controller} from '../src/clydie/protocol';
 import {executed, experience, initialObservation, type Transition} from '../src/worldmodel/projection';
 import {auditEpisode, explorationMetrics} from '../src/worldmodel/research';
+import {babblingController} from '../src/worldmodel/controller';
+import {developmentalController} from '../src/worldmodel/developmental';
+import {diagnosticController} from '../src/worldmodel/diagnostic';
 
 function scripted(choices: object[]): Controller {
   return {metadata: {type: 'scripted'}, async decide() {return {raw: JSON.stringify(choices.shift())};}};
@@ -80,5 +83,53 @@ describe('Clydie-WM experience', () => {
       .toBeGreaterThan(metrics.contactDecisions);
     expect(metrics.afterGripActions).toEqual({move: 1});
     expect(metrics.acceptedMaterialTransformations).toEqual({fold: 1, unfold: 1});
+  });
+
+  it('keeps original babbling in the first half and records only public observations', async () => {
+    async function collect(bundle: ReturnType<typeof babblingController>) {
+      const rows: Transition[] = [];
+      const episode = await runEpisode(bundle.controller, {maxDecisions: 40, maxCommands: 2048},
+        undefined, undefined, result => {
+          const step = executed(result);
+          if (step) { rows.push(step); bundle.observe(step.next); }
+        });
+      expect(replayEpisode(episode).status).toBe('verified');
+      return experience(episode, 'same', 7043, rows);
+    }
+    const guided = await collect(developmentalController(7043, 40));
+    const original = await collect(babblingController(7043));
+    expect(guided.transitions).toHaveLength(40);
+    expect(guided.transitions.slice(0, 20)).toEqual(original.transitions.slice(0, 20));
+    expect(await collect(developmentalController(7043, 40))).toEqual(guided);
+    expect(JSON.stringify(guided)).not.toMatch(/guidedFrom|facetId|creaseEquation|validation.*reason/);
+  });
+
+  it('instruments rare diagnostic events through the ordinary replayable host', async () => {
+    const episode = await runEpisode(diagnosticController(9157, 46), {maxDecisions: 46, maxCommands: 2048});
+    expect(replayEpisode(episode).status).toBe('verified');
+    const metrics = explorationMetrics(episode);
+    expect(metrics.gripAttempts).toBe(2);
+    expect(metrics.successfulGrips).toBe(1);
+    expect(metrics.snapAcquisitions).toBeGreaterThan(1);
+    expect(metrics.acceptedMaterialTransformations).toMatchObject({fold: 1, unfold: 1});
+  });
+
+  it('retains endpoint proximity and marks internal contact events without adding scalar samples', async () => {
+    async function probe(xs: number[]) {
+      const readings: DecisionReadings[] = [];
+      const episode = await runEpisode(scripted([
+        {action: 'beginTrace', at: {x: -.08, y: .5}},
+        ...xs.map(x => ({action: 'move', at: {x, y: .5}})),
+      ]), {maxDecisions: xs.length + 1}, undefined, undefined, row => readings.push(row));
+      return {episode, readings};
+    }
+    const coarse = await probe([.04]);
+    expect(coarse.readings[1].readings).toHaveLength(1);
+    expect(coarse.readings[1].readings[0].sense.proximity).toBe(0);
+    const raw = coarse.episode.trajectory.entries[1].feedback;
+    expect(raw.events.some(e => e.kind === 'contact' && e.contact === 'edge' && e.motor.x < .03)).toBe(true);
+    const fine = await probe([-.04, -.012, .004, .014, .024, .04]);
+    expect(fine.readings.map(r => r.readings[0].sense.proximity).filter(x => x > 0)).toHaveLength(3);
+    expect(replayEpisode(coarse.episode).status).toBe('verified');
   });
 });

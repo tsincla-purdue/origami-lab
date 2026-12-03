@@ -26,6 +26,8 @@ def fingerprint(path):
 def initialize(model_path, dataset_path, dimension=128, regularization=1., seed=17):
     trained = checkpoint.load(model_path, "clydie-wm-trained")
     provenance, splits = load(dataset_path)
+    if provenance.get("policy") == "instrumented-sensory-encounters-v1":
+        raise ValueError("The evaluator diagnostic corpus cannot initialize a Bayesian head.")
     if provenance["sha256"] != trained["provenance"]["sha256"]:
         raise ValueError("Use the original dataset and its recorded splits to initialize the Bayesian head.")
     model = checkpoint.restore_model(trained)

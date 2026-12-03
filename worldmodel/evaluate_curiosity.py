@@ -117,6 +117,7 @@ def behavior(directory, config):
     for row in episode["worldmodelDecisionMetrics"]:
         log = logs.get(row["decision"], {})
         channel = ("randomExploration" if log["randomExploration"] else "intrinsic") if log else "baseline"
+        channel = log.get("proposalSource", channel)
         counts = groups[channel]
         counts["decisions"] += 1
         counts["contactDecisions"] += row["contact"]

@@ -3,8 +3,8 @@ import {parseArgs} from 'node:util';
 import {importExperiment} from '../.worldmodel-build/index.js';
 import {play} from './worldmodel-bridge.mjs';
 
-const numeric = ['seed', 'max-decisions', 'max-commands', 'candidates', 'epsilon', 'replay-capacity', 'update-interval', 'updates', 'threads', 'motor-bin', 'intensity-bin', 'habituation-alpha'];
-const strings = ['control', 'model', 'python', 'output', 'resume', 'initial', 'curiosity-score', 'bayes', 'log-mode'];
+const numeric = ['seed', 'max-decisions', 'max-commands', 'candidates', 'epsilon', 'replay-capacity', 'update-interval', 'updates', 'threads', 'motor-bin', 'intensity-bin', 'habituation-alpha', 'max-bout'];
+const strings = ['control', 'model', 'python', 'output', 'resume', 'initial', 'curiosity-score', 'bayes', 'log-mode', 'motor-model'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries([...numeric, ...strings].map(key => [key, {type: 'string'}])),
   continual: {type: 'boolean'}, 'fresh-start': {type: 'boolean'},

@@ -1,5 +1,7 @@
 # Clydie-WM v0.2 — From uncertainty to inquiry
 
+See the [v0.3 developmental study](CLYDIE-WM-DEVELOPMENT.md) for the perceptual and motor interventions.
+
 Clydie-WM v0.2 compares three Bayesian curiosity scores with the original ensemble disagreement. The Bayesian head uses the frozen sensory encoder and recurrent state from the v0.1 JEPA checkpoint. Every controller uses the existing tactile hand, sensor projection and validator. The curiosity controls use the same candidate generator and a 15% random-exploration probability. [Clydie-WM setup and v0.1 workflow](CLYDIE-WM.md)
 
 ## Initialize and try a short run
