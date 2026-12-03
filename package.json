@@ -19,6 +19,8 @@
     "worldmodel:compare": "npm run worldmodel:build && node scripts/compare-worldmodel.mjs",
     "worldmodel:compare-curiosity": "npm run worldmodel:build && node scripts/compare-curiosity.mjs",
     "worldmodel:compare-development": "npm run worldmodel:build && node scripts/compare-development.mjs",
+    "worldmodel:spatial-diagnostic": "npm run worldmodel:build && node scripts/spatial-diagnostic.mjs",
+    "worldmodel:spatial-smoke": "npm run worldmodel:build && node scripts/spatial-smoke.mjs",
     "worldmodel:smoke": "npm run worldmodel:build && node scripts/smoke-worldmodel.mjs"
   },
   "engines": { "node": ">=24" },

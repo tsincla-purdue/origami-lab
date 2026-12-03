@@ -121,3 +121,35 @@ def encode(observation):
         torch.tensor([(p - .5) / 1.5 for p in xy] + mode_encoding, dtype=torch.float32),
         torch.tensor(targets, dtype=torch.float32).mean(0) if targets else torch.zeros(len(PROBE_LABELS)),
     )
+
+
+# Context tokens carry these fields only on actual sensory samples. Event tokens
+# remain segment events and intentionally have no point coordinates.
+GROUND_DIM = 2 + 2 + len(MODES) + 1
+
+
+@dataclass
+class Grounded:
+    tactile: Encoded
+    spatial: torch.Tensor
+
+
+def encode_grounded(observation, previous_motor, action=None, tactile=None):
+    """Bind every sample to its experienced pose while preserving the tactile-only target."""
+    if tactile is None:
+        tactile = encode(observation)
+    rows = torch.zeros((len(tactile.tokens), GROUND_DIM))
+    positions = []
+    prior = point(previous_motor)
+    continuous = action is not None and action["action"] == "move"
+    for reading in observation["readings"]:
+        xy = point(reading["sense"]["motor"])
+        positions.append(
+            [(coord - .5) / 1.5 for coord in xy]
+            + [coord - before for coord, before in zip(xy, prior)]
+            + one_hot(reading["handMode"], MODES) + [float(continuous)]
+        )
+        prior = xy
+    if positions:
+        rows[tactile.tokens[:, 0] == 1] = torch.tensor(positions, dtype=rows.dtype)
+    return Grounded(tactile, rows)

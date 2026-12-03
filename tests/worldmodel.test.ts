@@ -133,3 +133,58 @@ describe('Clydie-WM experience', () => {
     expect(replayEpisode(coarse.episode).status).toBe('verified');
   });
 });
+
+describe('fine spatial episodes', () => {
+  it('samples the proximity band at actual motor positions and preserves the exact destination', async () => {
+    const readings: DecisionReadings[] = [];
+    const end = {x: .041, y: .5};
+    const episode = await runEpisode(scripted([
+      {action: 'beginTrace', at: {x: -.015, y: .5}}, {action: 'move', at: end},
+    ]), {maxDecisions: 2, step: .01}, undefined, undefined, row => readings.push(row));
+    expect(replayEpisode(episode).status).toBe('verified');
+    const steps = readings[1].readings.map(row => row.sense);
+    expect(steps.at(-1)?.motor).toEqual(end);
+    expect(steps.filter(row => row.proximity > 0)).toHaveLength(3);
+    for (let i = 1; i < steps.length; i++) {
+      expect(steps[i].motor.x - steps[i - 1].motor.x).toBeLessThanOrEqual(.010000000001);
+    }
+    expect(steps.at(-1)?.proximity).toBe(0);
+  });
+
+  it('replays the complete host trajectory beyond the legacy diagnostic buffer', async () => {
+    const path = [
+      {action: 'beginTrace', at: {x: -1, y: .5}},
+      ...Array.from({length: 8}, (_, i) => ({action: 'move', at: {x: i % 2 === 0 ? 2 : -1, y: .5}})),
+    ];
+    const episode = await runEpisode(scripted(path), {maxDecisions: path.length, maxCommands: 3200, trajectoryLimit: 3200, step: .01});
+    expect(episode.trajectory.entries).toHaveLength(2401);
+    expect(episode.trajectory.truncated).toBe(false);
+    expect(replayEpisode(episode).status).toBe('verified');
+  });
+
+  it('leaves incomplete motor paths out of completed fine-resolution experience', async () => {
+    const readings: DecisionReadings[] = [];
+    const episode = await runEpisode(scripted([
+      {action: 'beginTrace', at: {x: 0, y: 0}}, {action: 'move', at: {x: .3, y: 0}},
+    ]), {maxDecisions: 2, maxCommands: 20, step: .01}, undefined, undefined, row => readings.push(row));
+    expect(episode.ending).toBe('motor-limit');
+    expect(readings[1].readings).toHaveLength(19);
+    expect(readings[1].complete).toBe(false);
+    expect(executed(readings[1])).toBeUndefined();
+    expect(replayEpisode(episode).status).toBe('verified');
+  });
+
+  it('records acquisition, loss, resistance and accepted release without changing the hand semantics', async () => {
+    const episode = await runEpisode(scripted([
+      {action: 'beginDrag', at: {x: .5, y: .5}},
+      {action: 'beginDrag', at: {x: 1, y: 0}},
+      {action: 'move', at: {x: .02, y: .006}},
+      {action: 'move', at: {x: .11, y: .042}},
+      {action: 'move', at: {x: .02, y: .006}}, {action: 'release'},
+    ]), {maxDecisions: 6, maxCommands: 250, step: .01});
+    const events = episode.trajectory.entries.flatMap(row => row.feedback.events.map(event => event.kind));
+    expect(events).toEqual(expect.arrayContaining(['snap-acquired', 'snap-lost', 'resistance']));
+    expect(episode.trajectory.entries.at(-1)?.feedback.validation?.status).toBe('accepted');
+    expect(replayEpisode(episode).status).toBe('verified');
+  });
+});

@@ -1,5 +1,7 @@
 # Clydie-WM v0.3 — Sensorimotor development
 
+See the [Stage 1 spatial JEPA](CLYDIE-SPATIAL-STAGE1.md) for the spatial-memory experiment.
+
 The experiment crosses two perceptual curricula with two ways of proposing actions. P0 learns from the original corpus and P1 learns from developmental babbling. M0 uses the original primitive generator and M1 uses that generator alongside a frozen, separately trained motor repertoire. Each matched seed uses one motor checkpoint across both M1 cells. The original tactile engine, recurrent JEPA architecture and curiosity formulas are reused. [Setup and v0.1 workflow](CLYDIE-WM.md) · [Bayesian inquiry in v0.2](CLYDIE-WM-INQUIRY.md)
 
 ## Audit, collect and train

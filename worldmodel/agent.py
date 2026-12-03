@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import random
 import sys
+from time import perf_counter
 
 import torch
 from torch import nn
@@ -18,7 +19,8 @@ from .bayes_init import BAYES, KIND, fingerprint
 from .curiosity import disagreement, ensemble_predictions, head_update
 from .model import Config, Predictor, WorldModel
 from . import motor as motor_policy
-from .observation import ACTION_DIM, SENSORY_VERSION, VERSION, action_tensor, encode, fields
+from .observation import ACTION_DIM, SENSORY_VERSION, VERSION, action_tensor, encode, encode_grounded, fields
+from .spatial_memory import SpatialMemory
 from .train import MODEL
 
 
@@ -76,7 +78,7 @@ class Agent:
     def __init__(self, trained, seed, control="curiosity", candidates=64, epsilon=.15,
                  continual=False, capacity=50_000, interval=32, updates=8, resume=None, *,
                  initialized=None, mechanism="disagreement", motor_bin=.25, intensity_bin=.1, alpha=1.,
-                 durable=False, repertoire=None, repertoire_fingerprint=None, max_bout=4):
+                 durable=False, repertoire=None, repertoire_fingerprint=None, max_bout=4, spatial_model=None):
         self.control, self.candidates, self.epsilon = control, candidates, epsilon
         self.interval, self.updates = interval, updates
         self.resume, self.replay = resume, None
@@ -86,6 +88,7 @@ class Agent:
         self.features = Features(initialized["features"]) if initialized else None
         self.initial_fingerprint = None
         self.repertoire, self.max_bout = repertoire, max_bout
+        self.spatial_model = spatial_model
         self.motor_rng = torch.Generator().manual_seed(seed + 29) if repertoire else None
         self.settings = {"capacity": capacity, "interval": interval, "updates": updates,
                          "control": control, "candidates": candidates, "epsilon": epsilon}
@@ -94,11 +97,16 @@ class Agent:
         if self.repertoire:
             self.settings.update(motorFingerprint=repertoire_fingerprint, maxBout=max_bout,
                                  learnedCandidates=candidates // 2)
+        if self.spatial_model is not None:
+            self.settings["spatialConfig"] = self.spatial_model.config.describe()
         self.rng = random.Random(seed)
         self.generator = torch.Generator().manual_seed(seed)
         torch.manual_seed(seed)
-        self.model = (WorldModel(Config(**trained["modelConfig"])).eval().requires_grad_(False)
-                      if control == "untrained" else checkpoint.restore_model(trained))
+        if self.spatial_model is not None:
+            self.model = self.spatial_model
+        else:
+            self.model = (WorldModel(Config(**trained["modelConfig"])).eval().requires_grad_(False)
+                          if control == "untrained" else checkpoint.restore_model(trained))
         head_count = 0 if self.bayes else trained["run"]["heads"]
         self.heads = nn.ModuleList(Predictor(self.model.config) for _ in range(head_count))
         if not self.bayes and control != "untrained":
@@ -121,7 +129,13 @@ class Agent:
         self.mode = observation["handMode"]
         self.sense = None
         with torch.no_grad():
-            self.state, _ = self.model.advance(encoded, torch.zeros(ACTION_DIM))
+            motor = torch.zeros(ACTION_DIM)
+            if self.spatial_model is not None:
+                self.spatial = SpatialMemory(self.spatial_model.config)
+                initial = encode_grounded(observation, observation["motor"], tactile=encoded)
+                self.state, _ = self.model.advance(initial, motor, torch.from_numpy(self.spatial.local()))
+            else:
+                self.state, _ = self.model.advance(encoded, motor)
             if self.repertoire:
                 self.motor_state = self.repertoire.advance(encoded, torch.zeros(ACTION_DIM))
                 self.motor_input = encoded.motor
@@ -168,8 +182,16 @@ class Agent:
                 actions += self.repertoire.sample(self.motor_state, self.motor_input, learned_count, self.motor_rng)
         motors = torch.stack([action_tensor(action) for action in actions])
         states = self.state[0].expand(len(actions), -1)
+        predictor_inputs = motors
+        spatial_log = {}
+        if self.spatial_model is not None:
+            started = perf_counter()
+            queries = self.spatial.query(actions)
+            predictor_inputs = torch.cat((motors, torch.from_numpy(queries)), dim=-1)
+            spatial_log = {"queryMilliseconds": (perf_counter() - started) * 1000, "epoch": self.spatial.epoch,
+                           "traceCells": self.spatial.trace.size, "manipulationCells": self.spatial.manipulation.size}
         if self.bayes:
-            features = self.features(states, motors)
+            features = self.features(states, predictor_inputs)
             q, ig, progress = self.bayes.scores(features)
             contexts = [context_signature(self.motor, self.mode, self.sense, action, self.motor_bin,
                                           self.intensity_bin) for action in actions]
@@ -177,7 +199,7 @@ class Agent:
             habituated = ig / (1 + torch.tensor(counts, dtype=ig.dtype)).pow(self.alpha)
             scores = {INFORMATION_GAIN: ig, LEARNING_PROGRESS: progress, HABITUATED: habituated}[self.mechanism]
         else:
-            predictions = ensemble_predictions(self.heads, states, motors)
+            predictions = ensemble_predictions(self.heads, states, predictor_inputs)
             scores = disagreement(predictions)
         exploratory = not (continuing or solo) and (self.control == "random" or self.rng.random() < self.epsilon)
         index = self.rng.randrange(len(actions)) if exploratory else int(scores.argmax())
@@ -186,6 +208,11 @@ class Agent:
                "selectionMechanism": self.mechanism if self.control != "random" else "random",
                "randomExploration": exploratory, "motorBefore": self.motor, "handModeBefore": self.mode,
                "contactBefore": self.sense["contact"] if self.sense else None}
+        if spatial_log:
+            spatial_log["selectedPath"] = self.spatial.path(actions[index])
+            if self.log_mode == "full":
+                spatial_log["paths"] = [self.spatial.path(action) for action in actions]
+            log["spatial"] = spatial_log
         if self.repertoire:
             learned = index >= primitive_count
             if solo:
@@ -235,7 +262,13 @@ class Agent:
         self.pending = None
         previous = self.state[0, 0]
         with torch.no_grad():
-            self.state, target = self.model.advance(encoded, proposal.motor, self.state)
+            if self.spatial_model is not None:
+                grounded = encode_grounded(observation, self.motor, action, tactile=encoded)
+                self.spatial.observe(action, observation)
+                context = torch.from_numpy(self.spatial.local())
+                self.state, target = self.model.advance(grounded, proposal.motor, context, self.state)
+            else:
+                self.state, target = self.model.advance(encoded, proposal.motor, self.state)
             if self.repertoire:
                 self.motor_state = self.repertoire.advance(encoded, proposal.motor, self.motor_state)
                 self.motor_input = encoded.motor
@@ -256,6 +289,9 @@ class Agent:
                     del self.locations[next(iter(self.locations))]
                 self.locations[key] = xy.copy()
         result = {"complete": complete}
+        if self.spatial_model is not None:
+            result.update(sensoryReadings=len(observation["readings"]), sensoryTokens=len(encoded.tokens),
+                          spatialEpochAfter=self.spatial.epoch)
         if self.log_mode == "full":
             result["stateAfter"] = self.state.flatten().tolist()
         if not complete:
@@ -401,14 +437,16 @@ def serve(agent):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", type=Path, default=MODEL)
+    parser.add_argument("--model", type=Path)
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--control", choices=("curiosity", "random", "untrained", "motor-only"), default="curiosity")
     parser.add_argument("--motor-model", type=Path)
     parser.add_argument("--max-bout", type=int, default=4)
-    parser.add_argument("--curiosity-score", choices=MECHANISMS, default="disagreement")
-    parser.add_argument("--bayes", type=Path, default=BAYES)
+    parser.add_argument("--curiosity-score", choices=MECHANISMS)
+    parser.add_argument("--bayes", type=Path)
+    parser.add_argument("--spatial", action="store_true")
+    parser.add_argument("--movement-step", type=float)
     parser.add_argument("--motor-bin", type=float, default=.25)
     parser.add_argument("--intensity-bin", type=float, default=.1)
     parser.add_argument("--habituation-alpha", type=float, default=1.)
@@ -425,7 +463,18 @@ def main():
     if (not 0 <= args.epsilon <= 1 or min(args.candidates, args.threads, args.update_interval, args.updates) < 1
             or args.replay_capacity < 2 or (args.continual and args.control == "untrained")):
         parser.error("Invalid play configuration.")
+    args.curiosity_score = args.curiosity_score or (HABITUATED if args.spatial else "disagreement")
     use_bayes = args.curiosity_score != "disagreement"
+    if args.spatial and (args.curiosity_score != HABITUATED or args.control not in ("curiosity", "random")
+                         or args.motor_model or args.continual):
+        parser.error("Stage 1 uses primitive actions with habituated information gain or matched random selection.")
+    if args.spatial:
+        from .train_spatial import STAGE
+        from .spatial_model import KIND as SPATIAL_KIND, restore as restore_spatial
+        args.model = args.model or STAGE / "spatial-model.pt"
+        args.bayes = args.bayes or STAGE / "spatial-bayes.pt"
+    else:
+        args.model, args.bayes = args.model or MODEL, args.bayes or BAYES
     if (args.control == "motor-only" and (not args.motor_model or use_bayes or args.continual)
             or args.motor_model and args.candidates < 2 or not 1 <= args.max_bout <= 4):
         parser.error("Use a repertoire with at least two candidate slots, and a bout limit of one to four.")
@@ -435,14 +484,18 @@ def main():
             or not math.isfinite(args.habituation_alpha) or args.habituation_alpha < 0):
         parser.error("Use positive finite bin widths and a nonnegative habituation exponent.")
     resume = args.resume or (
-        BAYES.parent / f"{args.curiosity_score}-{args.seed}-{args.control}.pt" if use_bayes
+        args.bayes.parent / f"{'spatial-' if args.spatial else ''}{args.curiosity_score}-{args.seed}-{args.control}.pt"
+        if use_bayes
         else Path("runs/worldmodel/continual.pt")
     )
     immutable = {path.resolve() for path in (args.model, args.bayes, args.motor_model) if path}
     if (args.continual or use_bayes or args.durable) and resume.resolve() in immutable:
         parser.error("Use a lifetime checkpoint path separate from the immutable inputs.")
     torch.set_num_threads(args.threads)
-    trained = checkpoint.load(args.model, "clydie-wm-trained")
+    trained = checkpoint.load(args.model, SPATIAL_KIND if args.spatial else "clydie-wm-trained")
+    spatial_model = restore_spatial(trained) if args.spatial else None
+    if spatial_model is not None and (args.movement_step or .01) != spatial_model.config.step:
+        parser.error("Use the movement interval recorded in the spatial checkpoint.")
     base = fingerprint(args.model)
     initialized = checkpoint.load(args.bayes, KIND) if use_bayes else None
     if initialized and initialized["provenance"]["base"] != base:
@@ -452,7 +505,8 @@ def main():
                   args.replay_capacity, args.update_interval, args.updates, resume, initialized=initialized,
                   mechanism=args.curiosity_score, motor_bin=args.motor_bin, intensity_bin=args.intensity_bin,
                   alpha=args.habituation_alpha, durable=args.durable, repertoire=repertoire,
-                  repertoire_fingerprint=fingerprint(args.motor_model) if repertoire else None, max_bout=args.max_bout)
+                  repertoire_fingerprint=fingerprint(args.motor_model) if repertoire else None, max_bout=args.max_bout,
+                  spatial_model=spatial_model)
     agent.base_fingerprint = base
     agent.initial_fingerprint = fingerprint(args.bayes) if use_bayes else None
     if (args.continual or use_bayes or args.durable) and resume.exists() and not args.fresh_start:

@@ -16,6 +16,7 @@ from .train import DATASET
 
 def audit(path, host):
     dataset = json.loads(path.read_text(encoding="utf-8"))
+    step = dataset["settings"].get("step", .125)
     results = []
     pipeline = Counter()
     phenomenon_episodes = Counter()
@@ -33,7 +34,7 @@ def audit(path, host):
             stats.update(acceptedFolds=accepted["fold"], openings=accepted["unfold"], marks=accepted["mark"])
             if canonical["trajectory"]["truncated"] or canonical["overflow"]:
                 raise ValueError("The host record is incomplete.")
-            if canonical["trajectory"]["pixelsPerUnit"] != 400 or canonical["settings"]["step"] != .125:
+            if canonical["trajectory"]["pixelsPerUnit"] != 400 or canonical["settings"]["step"] != step:
                 raise ValueError("The corpus uses a different sampling scale from this census.")
         before = episode["initial"]
         for index, row in enumerate(rows):
@@ -86,7 +87,7 @@ def audit(path, host):
         "datasetSha256": fingerprint(path), "episodes": len(results), "hasCanonicalRecords": bool(host),
         "totals": totals_with_rates(results), "distributions": dict(totals), "episodesWith": dict(phenomenon_episodes),
         "pipeline": dict(pipeline),
-        "sampling": {"pixelsPerUnit": 400, "traceBandUnits": .03, "hostMoveStepMaximumUnits": .125,
+        "sampling": {"pixelsPerUnit": 400, "traceBandUnits": .03, "hostMoveStepMaximumUnits": step,
                      "engineInternalStepMaximumUnits": .005, "projectedEventsPerReadingMaximum": 8},
         "perEpisode": results,
     }

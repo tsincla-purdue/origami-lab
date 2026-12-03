@@ -25,7 +25,7 @@ def load(path):
                   "settings", "splits", "episodes"))
     if data["schemaVersion"] != VERSION or data["sensoryVersion"] != SENSORY_VERSION:
         raise ValueError("Unsupported experience schema or tactile version.")
-    fields(data["settings"], ("maxDecisions", "maxCommands"))
+    fields(data["settings"], ("maxDecisions", "maxCommands"), ("step", "trajectoryLimit"))
     fields(data["splits"], ("train", "validation", "test"))
     episodes = {}
     for row in data.pop("episodes"):
