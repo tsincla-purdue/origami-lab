@@ -1,0 +1,605 @@
+{
+  "version": 1,
+  "stage": "1.5",
+  "sourceStatus": "regenerated",
+  "fingerprints": {
+    "dataset": "288dde03fae18be3871ccd06be42edcc6d3d53597777562112047aad31b356bd",
+    "retinal": "c534547d32f7da8e148f926c68306fb4971cebd4c6f6c12e8644867d16b3c7fe",
+    "model": "341adab3d2d77557f143c7a89bb8a6486bfa9bb50863e7e85f47f9cdcfc3881d",
+    "bayes": "a368208acf51d7f2e860ddd4866685d1f00e5e134a41ae92e9783837ec0edc19",
+    "reference": "38523b74c746e583d0499d3ce876c7117dd4468b8a21d91d153387c2074227b9",
+    "referenceBayes": "7c5b3d01ed4f873394b9f9b4111d89b9a7b08f5f1034629b5280b40e7d1b4505"
+  },
+  "corpus": {
+    "episodes": 200,
+    "splits": {
+      "train": 160,
+      "validation": 20,
+      "test": 20
+    },
+    "decisions": 20000,
+    "retinalObservations": 20200,
+    "retinalBytes": 331623400,
+    "availableObservations": 15629,
+    "activeDragObservations": 5857,
+    "activeDragUnavailable": 4571,
+    "repeatRetinalHashMatched": true
+  },
+  "benchmark": {
+    "replayObservationsPerSecond": 582.8702108897136,
+    "pilotBytes": 9948702,
+    "trainingDecisionsPerSecond": 584.6595301877286,
+    "pilotBatchingSeconds": 0.010572114000012789,
+    "medianFullTrainingDecisionsPerSecond": 981.6477033334439
+  },
+  "acuity": {
+    "optical": {
+      "ordinary": {
+        "trials": 80,
+        "localizationMAEPixels": 0.014750000000000004,
+        "reconstructionMSE": 0.00010682041413139602,
+        "edge": {
+          "trials": 40,
+          "localizationMAEPixels": 0.01025,
+          "reconstructionMSE": 1.6443958744458252e-05
+        },
+        "strip": {
+          "trials": 40,
+          "localizationMAEPixels": 0.01925,
+          "reconstructionMSE": 0.00019719686951833381
+        }
+      },
+      "identical": {
+        "trials": 80,
+        "localizationMAEPixels": 0.014750000000000004,
+        "reconstructionMSE": 0.00010682041413139602,
+        "edge": {
+          "trials": 40,
+          "localizationMAEPixels": 0.01025,
+          "reconstructionMSE": 1.6443958744458252e-05
+        },
+        "strip": {
+          "trials": 40,
+          "localizationMAEPixels": 0.01925,
+          "reconstructionMSE": 0.00019719686951833381
+        }
+      },
+      "displaced": {
+        "trials": 80,
+        "localizationMAEPixels": 0.0045,
+        "reconstructionMSE": 6.812538930151537e-06,
+        "edge": {
+          "trials": 40,
+          "localizationMAEPixels": 0.0042499999999999994,
+          "reconstructionMSE": 3.949445103370682e-06
+        },
+        "strip": {
+          "trials": 40,
+          "localizationMAEPixels": 0.00475,
+          "reconstructionMSE": 9.675632756932394e-06
+        }
+      }
+    },
+    "trained": {
+      "probes": {
+        "embedding": {
+          "edge": {
+            "displaced": {
+              "count": 256,
+              "localizationMAEPixels": 0.260491693087858
+            },
+            "repeated": {
+              "count": 256,
+              "localizationMAEPixels": 0.2673390913239497
+            }
+          },
+          "strip": {
+            "displaced": {
+              "count": 256,
+              "localizationMAEPixels": 0.2504642836648096
+            },
+            "repeated": {
+              "count": 256,
+              "localizationMAEPixels": 0.2504070623565344
+            }
+          }
+        },
+        "featureField": {
+          "edge": {
+            "displaced": {
+              "count": 256,
+              "localizationMAEPixels": 0.00865464002135275
+            },
+            "repeated": {
+              "count": 256,
+              "localizationMAEPixels": 0.014110314578034196
+            }
+          },
+          "strip": {
+            "displaced": {
+              "count": 256,
+              "localizationMAEPixels": 0.02509245007372678
+            },
+            "repeated": {
+              "count": 256,
+              "localizationMAEPixels": 0.038582123817007964
+            }
+          }
+        }
+      },
+      "phaseConsistency": {
+        "examples": 512,
+        "sameSceneIndependentJitterMSE": 1.4558198927261401e-05,
+        "differentSceneMSE": 2.7940151691436768
+      }
+    }
+  },
+  "training": {
+    "seed": 17,
+    "epochs": 20,
+    "testDecisions": 2000,
+    "testVisualDecisions": 1484,
+    "heldOutLosses": {
+      "predictionLoss": 0.028490310035645963,
+      "sigregLoss": 2.7097556586265563,
+      "actualGroundingLoss": 0.09647304745018483,
+      "predictionGroundingLoss": 0.08653339304029942,
+      "visualPredictionLoss": 0.017878574670626306,
+      "visualSIGRegLoss": 4.132883043289184
+    },
+    "visualPredictionByScene": {
+      "unchanged": {
+        "count": 1438,
+        "jepaMSE": 0.004795137963805643,
+        "persistenceMSE": 2.918170485904593e-05
+      },
+      "opticallyChanged": {
+        "count": 46,
+        "jepaMSE": 0.4268782397975092,
+        "persistenceMSE": 0.5740528806396152
+      },
+      "materialTransformation": {
+        "count": 23,
+        "jepaMSE": 0.5990405497343644,
+        "persistenceMSE": 0.7722334602604741
+      }
+    },
+    "bayesianInitialization": {
+      "trainingObservations": 16000,
+      "calibrationObservations": 2000,
+      "noiseVariance": 0.15790830193762018
+    }
+  },
+  "stationaryUntouched": {
+    "early": {
+      "examples": 40,
+      "referenceJEPA": {
+        "calibratedMSE": 0.04809189,
+        "sharedMSE": 0.05719336
+      },
+      "referenceBayes": {
+        "calibratedMSE": 0.04965753,
+        "sharedMSE": 0.05945547
+      },
+      "genuineJEPA": {
+        "calibratedMSE": 0.01198598,
+        "sharedMSE": 0.03360294
+      },
+      "genuineBayes": {
+        "calibratedMSE": 0.03296703,
+        "sharedMSE": 0.05074307
+      },
+      "visionWithheldJEPA": {
+        "calibratedMSE": 0.66173173,
+        "sharedMSE": 0.05634817
+      },
+      "visionWithheldBayes": {
+        "calibratedMSE": 0.10712789,
+        "sharedMSE": 0.06079616
+      },
+      "touchMemoryWithheldJEPA": {
+        "calibratedMSE": 0.02651048,
+        "sharedMSE": 0.03078314
+      },
+      "touchMemoryWithheldBayes": {
+        "calibratedMSE": 0.05167224,
+        "sharedMSE": 0.04463721
+      },
+      "visionMisregisteredJEPA": {
+        "calibratedMSE": 0.33430372,
+        "sharedMSE": 0.08158954
+      },
+      "visionMisregisteredBayes": {
+        "calibratedMSE": 0.08368828,
+        "sharedMSE": 0.06540493
+      },
+      "repeatedExposureJEPA": {
+        "calibratedMSE": 0.01187756,
+        "sharedMSE": 0.0336267
+      },
+      "repeatedExposureBayes": {
+        "calibratedMSE": 0.03297286,
+        "sharedMSE": 0.05078035
+      },
+      "kernel": {
+        "calibratedMSE": 0.0485674
+      }
+    },
+    "mapped": {
+      "examples": 12,
+      "referenceJEPA": {
+        "calibratedMSE": 0.04048934,
+        "sharedMSE": 0.07226225
+      },
+      "referenceBayes": {
+        "calibratedMSE": 0.04264246,
+        "sharedMSE": 0.11150552
+      },
+      "genuineJEPA": {
+        "calibratedMSE": 0.00805175,
+        "sharedMSE": 0.01513313
+      },
+      "genuineBayes": {
+        "calibratedMSE": 0.01587082,
+        "sharedMSE": 0.07356198
+      },
+      "visionWithheldJEPA": {
+        "calibratedMSE": 0.65115319,
+        "sharedMSE": 0.08386963
+      },
+      "visionWithheldBayes": {
+        "calibratedMSE": 0.07590935,
+        "sharedMSE": 0.08512371
+      },
+      "touchMemoryWithheldJEPA": {
+        "calibratedMSE": 0.04966664,
+        "sharedMSE": 0.01001147
+      },
+      "touchMemoryWithheldBayes": {
+        "calibratedMSE": 0.03167867,
+        "sharedMSE": 0.05999668
+      },
+      "visionMisregisteredJEPA": {
+        "calibratedMSE": 0.48227861,
+        "sharedMSE": 0.07388702
+      },
+      "visionMisregisteredBayes": {
+        "calibratedMSE": 0.08568597,
+        "sharedMSE": 0.08962251
+      },
+      "repeatedExposureJEPA": {
+        "calibratedMSE": 0.00846354,
+        "sharedMSE": 0.01513649
+      },
+      "repeatedExposureBayes": {
+        "calibratedMSE": 0.01589336,
+        "sharedMSE": 0.07369606
+      },
+      "kernel": {
+        "calibratedMSE": 0.05693812
+      }
+    }
+  },
+  "naturalUntouched": {
+    "examples": 114,
+    "genuineJEPA": {
+      "calibratedMSE": 0.00700921,
+      "sharedMSE": 0.00855956
+    },
+    "genuineBayes": {
+      "calibratedMSE": 0.01103356,
+      "sharedMSE": 0.02115004
+    },
+    "referenceJEPA": {
+      "calibratedMSE": 0.0262243,
+      "sharedMSE": 0.02833314
+    },
+    "referenceBayes": {
+      "calibratedMSE": 0.02759565,
+      "sharedMSE": 0.03336756
+    },
+    "visionWithheldJEPA": {
+      "calibratedMSE": 0.04087387,
+      "sharedMSE": 0.08069985
+    },
+    "visionWithheldBayes": {
+      "calibratedMSE": 0.02735256,
+      "sharedMSE": 0.04389449
+    },
+    "touchMemoryWithheldJEPA": {
+      "calibratedMSE": 0.00692845,
+      "sharedMSE": 0.00799835
+    },
+    "touchMemoryWithheldBayes": {
+      "calibratedMSE": 0.01101563,
+      "sharedMSE": 0.01550886
+    },
+    "visionMisregisteredJEPA": {
+      "calibratedMSE": 0.03897762,
+      "sharedMSE": 0.04382572
+    },
+    "visionMisregisteredBayes": {
+      "calibratedMSE": 0.02367532,
+      "sharedMSE": 0.03653211
+    },
+    "kernel": {
+      "calibratedMSE": 0.02473185
+    }
+  },
+  "paired": {
+    "edge": {
+      "pairs": 12,
+      "correctAssignments": {
+        "referenceJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 0.0
+        },
+        "referenceBayes": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 12.0
+        },
+        "genuineJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 9.0
+        },
+        "genuineBayes": {
+          "calibrated": 12.0,
+          "shared": 8.0,
+          "latent": 6.0
+        }
+      }
+    },
+    "contact": {
+      "pairs": 12,
+      "correctAssignments": {
+        "referenceJEPA": {
+          "calibrated": 12.0,
+          "shared": 11.0,
+          "latent": 12.0
+        },
+        "referenceBayes": {
+          "calibrated": 12.0,
+          "shared": 6.0,
+          "latent": 12.0
+        },
+        "genuineJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 12.0
+        },
+        "genuineBayes": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 12.0
+        }
+      }
+    },
+    "landmark": {
+      "pairs": 12,
+      "correctAssignments": {
+        "referenceJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 12.0
+        },
+        "referenceBayes": {
+          "calibrated": 12.0,
+          "shared": 0.0,
+          "latent": 1.0
+        },
+        "genuineJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 12.0
+        },
+        "genuineBayes": {
+          "calibrated": 12.0,
+          "shared": 0.0,
+          "latent": 12.0
+        }
+      }
+    },
+    "snap": {
+      "pairs": 12,
+      "correctAssignments": {
+        "referenceJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 0.0
+        },
+        "referenceBayes": {
+          "calibrated": 12.0,
+          "shared": 0.0,
+          "latent": 0.0
+        },
+        "genuineJEPA": {
+          "calibrated": 12.0,
+          "shared": 12.0,
+          "latent": 6.0
+        },
+        "genuineBayes": {
+          "calibrated": 12.0,
+          "shared": 2.0,
+          "latent": 12.0
+        }
+      }
+    }
+  },
+  "materialTransformation": {
+    "flip": {
+      "count": 6,
+      "mapsCleared": 6,
+      "meanObservedContactChange": 1.0,
+      "meanAbsoluteErrorOfContactChange": {
+        "referenceJEPA": {
+          "calibrated": 1.22004024,
+          "shared": 0.8344146
+        },
+        "referenceBayes": {
+          "calibrated": 0.94102604,
+          "shared": 1.18730498
+        },
+        "genuineJEPA": {
+          "calibrated": 1.50695158,
+          "shared": 0.23873512
+        },
+        "genuineBayes": {
+          "calibrated": 0.64858412,
+          "shared": 0.82245465
+        }
+      }
+    },
+    "fold": {
+      "count": 6,
+      "mapsCleared": 6,
+      "meanObservedContactChange": -1.0,
+      "meanAbsoluteErrorOfContactChange": {
+        "referenceJEPA": {
+          "calibrated": 0.81254419,
+          "shared": 0.54435684
+        },
+        "referenceBayes": {
+          "calibrated": 0.97512988,
+          "shared": 0.77200136
+        },
+        "genuineJEPA": {
+          "calibrated": 0.6035726,
+          "shared": 0.1221972
+        },
+        "genuineBayes": {
+          "calibrated": 0.40932881,
+          "shared": 0.46981305
+        }
+      }
+    },
+    "stage1Fold": {
+      "count": 8,
+      "mapsCleared": 8,
+      "meanObservedContactChange": -1.0,
+      "meanAbsoluteErrorOfContactChange": {
+        "referenceJEPA": {
+          "calibrated": 0.77296281,
+          "shared": 0.53342798
+        },
+        "referenceBayes": {
+          "calibrated": 0.83870798,
+          "shared": 0.60889062
+        },
+        "genuineJEPA": {
+          "calibrated": 0.60229175,
+          "shared": 0.14931552
+        },
+        "genuineBayes": {
+          "calibrated": 0.64810567,
+          "shared": 0.36691046
+        }
+      }
+    },
+    "unfold": {
+      "count": 6,
+      "mapsCleared": 6,
+      "meanObservedContactChange": 1.0,
+      "meanAbsoluteErrorOfContactChange": {
+        "referenceJEPA": {
+          "calibrated": 1.30941587,
+          "shared": 1.2925108
+        },
+        "referenceBayes": {
+          "calibrated": 0.80710729,
+          "shared": 1.58205077
+        },
+        "genuineJEPA": {
+          "calibrated": 1.37700071,
+          "shared": 0.4624146
+        },
+        "genuineBayes": {
+          "calibrated": 2.09215467,
+          "shared": 1.64533167
+        }
+      }
+    }
+  },
+  "independentTransferUntouched": {
+    "examples": 9,
+    "referenceJEPA": {
+      "calibratedMSE": 0.72046627,
+      "sharedMSE": 0.05093716
+    },
+    "referenceBayes": {
+      "calibratedMSE": 0.24235568,
+      "sharedMSE": 0.05203733
+    },
+    "genuineJEPA": {
+      "calibratedMSE": 0.25092788,
+      "sharedMSE": 0.03856801
+    },
+    "genuineBayes": {
+      "calibratedMSE": 0.16621031,
+      "sharedMSE": 0.05282121
+    },
+    "visionWithheldJEPA": {
+      "calibratedMSE": 0.69879208,
+      "sharedMSE": 0.07149533
+    },
+    "visionWithheldBayes": {
+      "calibratedMSE": 0.10955274,
+      "sharedMSE": 0.05291227
+    },
+    "touchMemoryWithheldJEPA": {
+      "calibratedMSE": 0.24978976,
+      "sharedMSE": 0.03729474
+    },
+    "touchMemoryWithheldBayes": {
+      "calibratedMSE": 0.21246808,
+      "sharedMSE": 0.05428779
+    },
+    "visionMisregisteredJEPA": {
+      "calibratedMSE": 0.68600881,
+      "sharedMSE": 0.09851212
+    },
+    "visionMisregisteredBayes": {
+      "calibratedMSE": 0.1778029,
+      "sharedMSE": 0.08155133
+    },
+    "repeatedExposureJEPA": {
+      "calibratedMSE": 0.25113466,
+      "sharedMSE": 0.03907004
+    },
+    "repeatedExposureBayes": {
+      "calibratedMSE": 0.1664707,
+      "sharedMSE": 0.05301447
+    },
+    "kernel": {
+      "calibratedMSE": 0.06919842
+    }
+  },
+  "artifacts": {
+    "retinalManifest": {
+      "path": "retina/manifest.json",
+      "sha256": "535499996ea4f2eb54d5269827a038e4f871cd5e88055d2a12e98eecbfedc479"
+    },
+    "optical": {
+      "path": "optical-audit.json",
+      "sha256": "1748c7b56823d3cae3112b53d7e148f7bd84cc745a05982bea02af7bb79c5f25"
+    },
+    "benchmark": {
+      "path": "pilot-training/benchmark.json",
+      "sha256": "58d2b06360a0c3bf7cc5a46418dc7980643f4dfade9405d1aba222ef7a62baeb"
+    },
+    "training": {
+      "path": "model/training.json",
+      "sha256": "81ea20b68f27a2aab93f8ea84a82db9b140a9166ca356bb9f96273cc1f7fadac"
+    },
+    "diagnostics": {
+      "path": "diagnostics/evaluation.json",
+      "sha256": "510fae96b473970c4cd04f1a3f22d90abeaa14f631d2878887793a52a5a5ffd1"
+    },
+    "representation": {
+      "path": "representation.json",
+      "sha256": "93ed69cd7f882c641576cb0bbd072dd2a28edcbfe8248daf98d4df726aa8513d"
+    }
+  }
+}

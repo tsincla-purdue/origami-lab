@@ -117,6 +117,7 @@ export type MotorReading = {sense: ReturnType<typeof observe>; handMode: View['h
 export type DecisionReadings = {
   decisionIndex: number; action: Action; readings: MotorReading[]; complete: boolean;
 };
+export type AppearanceObserver = (appearance: ReturnType<TactileSession['appearance']>, result?: DecisionReadings) => void;
 
 function interactionMode(controller: Controller['metadata']): Interaction {
   const mode = controller.interaction ?? 'structured';
@@ -131,7 +132,7 @@ function nextStopStatus(choice: Choice, previous: StopStatus | undefined, confir
 
 export async function runEpisode(controller: Controller, options: Partial<Settings> = {},
   initial = createExperiment(), signal?: AbortSignal,
-  onReadings?: (result: DecisionReadings) => void): Promise<Episode> {
+  onReadings?: (result: DecisionReadings) => void, onAppearance?: AppearanceObserver): Promise<Episode> {
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode);
@@ -150,6 +151,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const duration = AbortSignal.timeout(config.durationMs);
   const decisions: Decision[] = [], log: Entry[] = [];
   const memory = createMemory(config);
+  onAppearance?.(session.appearance());
   let correction: string | undefined;
   let stopStatus: StopStatus | undefined;
   function hostLimit(): Ending | undefined {
@@ -220,11 +222,13 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       const sense = observe(feedback, command);
       memory.record(asAction(command), sense);
       if (call) senses.push(sense);
-      if (onReadings) readings.push({sense, handMode: memory.handMode});
+      if (onReadings || onAppearance) readings.push({sense, handMode: memory.handMode});
     }
-    if (onReadings && readings.length) {
+    if ((onReadings || onAppearance) && readings.length) {
       const action: Action = 'at' in choice ? {action: choice.action, at: choice.at} : {action: choice.action};
-      onReadings(structuredClone({decisionIndex: decisions.length - 1, action, readings, complete}));
+      const result = {decisionIndex: decisions.length - 1, action, readings, complete};
+      if (complete) onAppearance?.(session.appearance(), structuredClone(result));
+      onReadings?.(structuredClone(result));
     }
     if (call) {
       const learning = predictor && decision.prediction && senses.length ? predictor.update(decision.prediction, senses) : undefined;
@@ -258,7 +262,7 @@ type HistoricalEpisode = Pick<Episode, 'initial' | 'experiment' | 'trajectory' |
 };
 
 export function replayEpisode(record: Episode | HistoricalEpisode,
-  onDecision?: (index: number, experiment: Experiment, motor: Point) => void) {
+  onDecision?: (index: number, experiment: Experiment, motor: Point) => void, onAppearance?: AppearanceObserver) {
   if (record.version !== 1 && record.version !== 2 && record.version !== 3 && record.version !== 4 && record.version !== 5 && record.version !== 6 && record.version !== 7) throw new Error('Unsupported Clydie episode version.');
   const initial = importExperiment(JSON.stringify(record.initial));
   const {trajectory} = record;
@@ -267,7 +271,9 @@ export function replayEpisode(record: Episode | HistoricalEpisode,
   if (trajectory.pixelsPerUnit !== config.pixelsPerUnit || trajectory.entries.length > config.maxCommands ||
       record.decisions.length > config.maxDecisions) throw new Error('Trajectory exceeds recorded settings.');
   if (![1, 2, 3].includes(trajectory.version)) throw new Error('Unsupported tactile trajectory.');
+  if (record.version === 1 && onAppearance) throw new Error('Visual replay needs decision-level motor actions.');
   const session = createTactileSession(initial, {pixelsPerUnit: config.pixelsPerUnit, sensoryVersion: trajectory.version});
+  onAppearance?.(session.appearance());
   function replayMotor({command, feedback}: Entry) {
     const actual = execute(session.hand, command);
     if (sortedJSON(actual) !== sortedJSON(feedback)) throw new Error('Replay disagrees with recorded tactile feedback.');
@@ -369,6 +375,7 @@ export function replayEpisode(record: Episode | HistoricalEpisode,
         const inquiry = parsed.note ? memory.inquire(parsed.note) : undefined;
         if (sortedJSON(inquiry) !== sortedJSON(d.inquiry)) throw new Error('Replay disagrees with time-stamped inquiry.');
         const senses: ReturnType<typeof observe>[] = [];
+        const readings: MotorReading[] = [];
         const prediction = parsed.action === 'stop' ? undefined : predictor?.predict(view, parsed);
         if (sortedJSON(prediction) !== sortedJSON(d.prediction)) throw new Error('Replay disagrees with recorded Bayesian prediction.');
         const expected = path(parsed, memory.motor, config);
@@ -381,8 +388,10 @@ export function replayEpisode(record: Episode | HistoricalEpisode,
           const sense = observe(replayMotor(trajectory.entries[i]), command);
           memory.record(asAction(command), sense);
           if (call) senses.push(sense);
+          if (onAppearance) readings.push({sense, handMode: memory.handMode});
         }
-        if (!expected.next().done && !(interrupted && d === record.decisions.at(-1))) {
+        const complete = Boolean(expected.next().done);
+        if (!complete && !(interrupted && d === record.decisions.at(-1))) {
           throw new Error('Recorded decision ends before its motor path is complete.');
         }
         const learning = predictor && prediction && senses.length ? predictor.update(prediction, senses) : undefined;
@@ -391,6 +400,10 @@ export function replayEpisode(record: Episode | HistoricalEpisode,
         if (exchange) rememberTurn(turns, {...exchange, before: view, stopStatus}, config.recentLimit);
         correction = undefined;
         if (d.motorCount) onDecision?.(decisionIndex, session.experiment(), memory.motor);
+        if (complete && readings.length && onAppearance) {
+          const action: Action = 'at' in parsed ? {action: parsed.action, at: parsed.at} : {action: parsed.action};
+          onAppearance(session.appearance(), {decisionIndex, action, readings, complete});
+        }
       } else {
         if (d.motorCount || d.inquiry || d.tool || d.prediction || (record.version === 7 && d.formatCorrection)) throw new Error('Invalid decision issued motor commands or inquiry.');
         // Rejected requests can lead to another decision. Transport and deadline errors end the run.

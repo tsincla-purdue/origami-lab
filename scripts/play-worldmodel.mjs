@@ -7,12 +7,12 @@ const numeric = ['seed', 'max-decisions', 'max-commands', 'candidates', 'epsilon
 const strings = ['control', 'model', 'python', 'output', 'resume', 'initial', 'curiosity-score', 'bayes', 'log-mode', 'motor-model'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries([...numeric, ...strings].map(key => [key, {type: 'string'}])),
-  continual: {type: 'boolean'}, 'fresh-start': {type: 'boolean'}, spatial: {type: 'boolean'},
+  continual: {type: 'boolean'}, 'fresh-start': {type: 'boolean'}, spatial: {type: 'boolean'}, visuotactile: {type: 'boolean'},
 }});
 const abort = new AbortController();
 process.once('SIGINT', () => abort.abort());
 const initial = values.initial ? importExperiment(await readFile(values.initial, 'utf8')) : undefined;
-const options = Object.fromEntries([...numeric, ...strings, 'continual', 'fresh-start', 'spatial']
+const options = Object.fromEntries([...numeric, ...strings, 'continual', 'fresh-start', 'spatial', 'visuotactile']
   .filter(key => values[key] !== undefined && key !== 'initial')
   .map(key => [
     ({'replay-capacity': 'capacity', 'update-interval': 'interval'})[key] ??

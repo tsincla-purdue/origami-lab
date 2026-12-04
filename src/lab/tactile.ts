@@ -104,6 +104,8 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   let lock: string | undefined;
   let draft: Draft | undefined;
   let issue: ConstraintIssue | undefined;
+  let interpretedDraft: Draft | undefined;
+  let interpretations: ReturnType<typeof interpretGesture> = [];
   let verdict: Validation | undefined;
   let events: TactileEvent[] = [];
   const entries: TactileTrajectory['entries'][number][] = [];
@@ -116,6 +118,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     snapping: () => true,
     openingMotions: () => openingMotions(experiment),
     show(next, _, problem) {
+      if (next !== draft) interpretedDraft = undefined;
       draft = next;
       issue = problem;
     },
@@ -143,7 +146,16 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   }
 
   function syncPaper() {
+    interpretedDraft = undefined;
     gestures.setContext(paperInView(experiment.final), 'corner');
+  }
+
+  function currentInterpretations(next: Draft) {
+    if (next !== interpretedDraft) {
+      interpretations = interpretGesture(experiment, next);
+      interpretedDraft = next;
+    }
+    return interpretations;
   }
 
   function input(at: Vec) {
@@ -177,12 +189,12 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       }
       lock = next;
       if (next && !last && draft) {
-        const result = interpretGesture(experiment, draft)[0]?.result.validation;
+        const result = currentInterpretations(draft)[0]?.result.validation;
         if (result && result.status !== 'accepted') resistance(result, at);
       }
     }
     if (last && draft) {
-      const options = interpretGesture(experiment, draft);
+      const options = currentInterpretations(draft);
       if (!uniqueAccepted(draft, options)) verdict = draftVerdict(options[0]?.result.validation);
     } else if (last && issue?.status) verdict = draftVerdict(undefined);
   }
@@ -332,6 +344,12 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     hand,
     noOpReason,
     experiment: () => experiment,
+    // Host-only. The gesture model represents an accepted preview as a flat endpoint.
+    appearance() {
+      const grip = gestures.tracking();
+      if (mode !== 'drag' || (!draft && (!grip?.moved || grip.tapOnly))) return experiment.final;
+      return draft && uniqueAccepted(draft, currentInterpretations(draft))?.result.state;
+    },
     trajectory: (): TactileTrajectory | undefined => logLimit
       ? structuredClone({version, pixelsPerUnit, entries, truncated})
       : undefined,
