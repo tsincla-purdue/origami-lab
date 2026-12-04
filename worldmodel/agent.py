@@ -20,8 +20,10 @@ from .curiosity import disagreement, ensemble_predictions, head_update
 from .model import Config, Predictor, WorldModel
 from . import motor as motor_policy
 from .observation import ACTION_DIM, SENSORY_VERSION, VERSION, action_tensor, encode, encode_grounded, fields
+from .retinal_data import decode_frame
 from .spatial_memory import SpatialMemory
 from .train import MODEL
+from .visuotactile import Visuotactile
 
 
 class Replay:
@@ -89,6 +91,7 @@ class Agent:
         self.initial_fingerprint = None
         self.repertoire, self.max_bout = repertoire, max_bout
         self.spatial_model = spatial_model
+        self.visuotactile = isinstance(spatial_model, Visuotactile)
         self.motor_rng = torch.Generator().manual_seed(seed + 29) if repertoire else None
         self.settings = {"capacity": capacity, "interval": interval, "updates": updates,
                          "control": control, "candidates": candidates, "epsilon": epsilon}
@@ -118,7 +121,10 @@ class Agent:
             self.optimizers = [torch.optim.AdamW(head.parameters(), lr=trained["run"]["lr"]) for head in self.heads]
         self.base_fingerprint = None
 
-    def reset(self, observation, log_mode="full"):
+    def reset(self, observation, log_mode="full", visual=None):
+        if (visual is not None) != self.visuotactile:
+            raise ValueError("Reset retinal observation must match the checkpoint modality.")
+        retina = decode_frame(visual) if self.visuotactile else None
         encoded = encode(observation)
         self.locations = {}
         self.familiarity, self.last_context = Counter(), {}
@@ -133,12 +139,23 @@ class Agent:
             if self.spatial_model is not None:
                 self.spatial = SpatialMemory(self.spatial_model.config)
                 initial = encode_grounded(observation, observation["motor"], tactile=encoded)
-                self.state, _ = self.model.advance(initial, motor, torch.from_numpy(self.spatial.local()))
+                self.advance_spatial(initial, motor, retina=retina)
             else:
                 self.state, _ = self.model.advance(encoded, motor)
             if self.repertoire:
                 self.motor_state = self.repertoire.advance(encoded, torch.zeros(ACTION_DIM))
                 self.motor_input = encoded.motor
+
+    def advance_spatial(self, grounded, action, state=None, *, retina=None):
+        local = torch.from_numpy(self.spatial.local())
+        if self.visuotactile:
+            self.retina = retina
+            self.motor_tensor = grounded.tactile.motor
+            self.state, target, self.visual_field = self.model.advance(
+                grounded, action, local, state, retina=self.retina)
+        else:
+            self.state, target = self.model.advance(grounded, action, local, state)
+        return target
 
     def destination(self):
         draw = self.rng.random()
@@ -186,8 +203,9 @@ class Agent:
         spatial_log = {}
         if self.spatial_model is not None:
             started = perf_counter()
-            queries = self.spatial.query(actions)
-            predictor_inputs = torch.cat((motors, torch.from_numpy(queries)), dim=-1)
+            queries = torch.from_numpy(self.spatial.query(actions))
+            predictor_inputs = (self.model.candidate_inputs(motors, queries, self.retina, self.visual_field, self.motor_tensor)
+                                if self.visuotactile else torch.cat((motors, queries), dim=-1))
             spatial_log = {"queryMilliseconds": (perf_counter() - started) * 1000, "epoch": self.spatial.epoch,
                            "traceCells": self.spatial.trace.size, "manipulationCells": self.spatial.manipulation.size}
         if self.bayes:
@@ -252,9 +270,16 @@ class Agent:
                 candidate["proposalGenerator"] = "primitive" if k < primitive_count else "motor-model"
         return actions[index], log
 
-    def observe(self, action, observation, complete=True):
+    def observe(self, action, observation, complete=True, visual=None):
         if self.pending is None or self.pending.action != action:
             raise ValueError("Feedback does not match the outstanding motor choice.")
+        if (visual is not None) != (self.visuotactile and complete):
+            raise ValueError("Outcome retinal observation must match the checkpoint and completion.")
+        if self.visuotactile and not complete:
+            # A partial decision ends the host episode. Its unobserved outcome cannot update the posterior.
+            self.pending = None
+            return {"complete": False}
+        retina = decode_frame(visual) if self.visuotactile else None
         encoded = encode(observation)
         if not encoded.tokens.numel():
             raise ValueError("Executed motor feedback requires readings.")
@@ -265,8 +290,7 @@ class Agent:
             if self.spatial_model is not None:
                 grounded = encode_grounded(observation, self.motor, action, tactile=encoded)
                 self.spatial.observe(action, observation)
-                context = torch.from_numpy(self.spatial.local())
-                self.state, target = self.model.advance(grounded, proposal.motor, context, self.state)
+                target = self.advance_spatial(grounded, proposal.motor, self.state, retina=retina)
             else:
                 self.state, target = self.model.advance(encoded, proposal.motor, self.state)
             if self.repertoire:
@@ -404,7 +428,7 @@ def serve(agent):
         last_id = message["id"]
         response = {"version": VERSION, "id": message["id"], "kind": kind}
         if kind == "reset":
-            fields(message, (*common, "sensoryVersion", "observation"), ("logMode",))
+            fields(message, (*common, "sensoryVersion", "observation"), ("logMode", "visual"))
             if message["sensoryVersion"] != SENSORY_VERSION:
                 raise ValueError("Unsupported tactile sensory version.")
             if active:
@@ -412,7 +436,7 @@ def serve(agent):
             log_mode = message.get("logMode", "full")
             if log_mode not in ("compact", "full"):
                 raise ValueError("Unsupported log mode.")
-            agent.reset(message["observation"], log_mode)
+            agent.reset(message["observation"], log_mode, message.get("visual"))
             active = True
         elif not active:
             raise ValueError("Send reset before playing.")
@@ -420,11 +444,11 @@ def serve(agent):
             fields(message, common)
             response["action"], response["log"] = agent.decide()
         elif kind == "observe":
-            fields(message, (*common, "action", "observation", "complete"))
+            fields(message, (*common, "action", "observation", "complete"), ("visual",))
             action_tensor(message["action"])
             if type(message["complete"]) is not bool:
                 raise ValueError("Expected a completion flag.")
-            response["log"] = agent.observe(message["action"], message["observation"], message["complete"])
+            response["log"] = agent.observe(message["action"], message["observation"], message["complete"], message.get("visual"))
         elif kind == "finish":
             fields(message, common)
             response.update(agent.summary())
@@ -446,6 +470,7 @@ def main():
     parser.add_argument("--curiosity-score", choices=MECHANISMS)
     parser.add_argument("--bayes", type=Path)
     parser.add_argument("--spatial", action="store_true")
+    parser.add_argument("--visuotactile", action="store_true")
     parser.add_argument("--movement-step", type=float)
     parser.add_argument("--motor-bin", type=float, default=.25)
     parser.add_argument("--intensity-bin", type=float, default=.1)
@@ -460,6 +485,10 @@ def main():
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--durable", action="store_true")
     args = parser.parse_args()
+    if args.visuotactile:
+        args.spatial = True
+        if args.model is None or args.bayes is None:
+            parser.error("Provide the visuotactile JEPA and Bayesian checkpoints.")
     if (not 0 <= args.epsilon <= 1 or min(args.candidates, args.threads, args.update_interval, args.updates) < 1
             or args.replay_capacity < 2 or (args.continual and args.control == "untrained")):
         parser.error("Invalid play configuration.")
@@ -473,6 +502,8 @@ def main():
         from .spatial_model import KIND as SPATIAL_KIND, restore as restore_spatial
         args.model = args.model or STAGE / "spatial-model.pt"
         args.bayes = args.bayes or STAGE / "spatial-bayes.pt"
+        if args.visuotactile:
+            from .visuotactile import KIND as SPATIAL_KIND, restore as restore_spatial
     else:
         args.model, args.bayes = args.model or MODEL, args.bayes or BAYES
     if (args.control == "motor-only" and (not args.motor_model or use_bayes or args.continual)

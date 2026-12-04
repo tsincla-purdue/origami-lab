@@ -6,3 +6,4 @@ export {executed, experience, initialObservation, version} from './projection';
 export {auditEpisode, explorationMetrics} from './research';
 export {developmentalController} from './developmental';
 export {diagnosticController} from './diagnostic';
+export {camera, centeredRetina, rasterize, retinalFrame, retinalSchedule} from './retina';

@@ -2,9 +2,11 @@ import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {mkdir, mkdtemp, open, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
-import {TACTILE_VERSION, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, runEpisode,
+import {TACTILE_VERSION, camera, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
+  retinalSchedule, runEpisode,
   serializeExperiment, version}
   from '../.worldmodel-build/index.js';
+import {digest, packFrame, recordBytes, retinalSeed, visualEpisode} from './retinal-replay.mjs';
 
 function connect(python, args) {
   const child = spawn(python, ['-u', '-m', 'worldmodel.agent', ...args], {stdio: ['pipe', 'pipe', 'inherit']});
@@ -72,14 +74,15 @@ export async function writeEpisode(directory, episode, logMode = 'full') {
 }
 
 export async function createPlayer(options) {
-  const spatial = options.spatial ?? false;
-  const stage = 'runs/worldmodel/spatial-stage1';
+  const visuotactile = options.visuotactile ?? false;
+  const spatial = visuotactile || (options.spatial ?? false);
+  const stage = visuotactile ? 'runs/worldmodel/visuotactile-stage15' : 'runs/worldmodel/spatial-stage1';
   const {
     seed = 17, maxDecisions = 250, maxCommands = spatial ? 32768 : 2048, control = 'curiosity',
-    model = spatial ? join(stage, 'spatial-model.pt') : 'runs/worldmodel/model.pt',
+    model = spatial ? join(stage, visuotactile ? 'visuotactile-model.pt' : 'spatial-model.pt') : 'runs/worldmodel/model.pt',
     python = process.env.WORLDMODEL_PYTHON ?? 'python', output = spatial ? join(stage, 'play') : 'runs/worldmodel/play',
     continual = false, freshStart = false, durable = false,
-    bayes = spatial ? join(stage, 'spatial-bayes.pt') : 'runs/worldmodel/bayes.pt', step = spatial ? .01 : undefined,
+    bayes = spatial ? join(stage, visuotactile ? 'visuotactile-bayes.pt' : 'spatial-bayes.pt') : 'runs/worldmodel/bayes.pt', step = spatial ? .01 : undefined,
     motorModel, maxBout = 4, recordProjection = false,
     curiosityScore = spatial ? 'habituated-information-gain' : 'disagreement', motorBin = .25, intensityBin = .1, habituationAlpha = 1,
     candidates = 64, epsilon = .15, capacity = 50_000, interval = 32, updates = 8, threads = 2,
@@ -105,6 +108,7 @@ export async function createPlayer(options) {
   if (freshStart) args.push('--fresh-start');
   if (durable) args.push('--durable');
   if (spatial) args.push('--spatial', '--movement-step', String(step));
+  if (visuotactile) args.push('--visuotactile');
   if (motorModel) args.push('--motor-model', motorModel, '--max-bout', String(maxBout));
   const lockPath = resolve(resume + '.lock');
   let lock, bridge;
@@ -128,9 +132,12 @@ export async function createPlayer(options) {
     throw failure;
   }
 
+  let episodeNumber = 0;
   async function playEpisode(initial, signal, logMode = 'full') {
     const directory = await mkdtemp(join(root, `${control}-${seed}-`));
-    const logs = [], projected = [];
+    const logs = [], projected = [], retinal = [];
+    const appearanceSeed = (seed ^ retinalSeed ^ 0x2b745c ^ episodeNumber++) >>> 0;
+    const visual = i => ({visual: retinal[i].toString('base64')});
     let episode, final, error, awaiting;
     async function pushFeedback(signal) {
       if (!awaiting) return;
@@ -139,16 +146,20 @@ export async function createPlayer(options) {
       const last = readings.at(-1);
       const observation = {motor: last.sense.motor, handMode: last.handMode, readings};
       if (spatial || recordProjection || motorModel) projected.push({decision: decisionIndex, action, complete, next: observation});
-      const {log} = await bridge.request('observe', {action, complete, observation}, signal);
+      const {log} = await bridge.request('observe', {action, complete, observation,
+        ...(visuotactile && complete && visual(decisionIndex + 1))}, signal);
       Object.assign(logs[decisionIndex], log);
     }
     try {
-      await bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode},
-        signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
+      const reset = () => bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode,
+        ...(visuotactile && visual(0))}, signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
+      if (!visuotactile) await reset();
       episode = await runEpisode({
         metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore,
-          ...(motorModel && {motorRepertoire: 'learned', maxBout}), ...(spatial && {spatial: true})},
+          ...(motorModel && {motorRepertoire: 'learned', maxBout}), ...(spatial && {spatial: true}),
+          ...(visuotactile && {visuotactile, appearanceSeed})},
         async decide(_view, request) {
+          if (visuotactile && !logs.length) await reset();
           await pushFeedback(request);
           const {action, log} = await bridge.request('choose', {}, request);
           const raw = JSON.stringify(action);
@@ -160,19 +171,34 @@ export async function createPlayer(options) {
           return {raw};
         },
       }, {maxDecisions, maxCommands, trajectoryLimit: Math.max(2048, maxCommands), ...(step !== undefined && {step})},
-      initial, signal, result => { awaiting = result; });
+      initial, signal, result => { awaiting = result; }, visuotactile ? (paper, result) => {
+        const i = result ? result.decisionIndex + 1 : 0;
+        if (i !== retinal.length) throw new Error('Noncontiguous live retinal observations.');
+        retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i))));
+      } : undefined);
       await pushFeedback();
       final = await bridge.request('finish', {});
     } catch (failure) {
       error = failure;
     }
     const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
+    if (visuotactile && motorReplay === 'verified') {
+      const replay = visualEpisode(episode, appearanceSeed, (frame, i) => {
+        if (!packFrame(frame).equals(retinal[i])) throw new Error('Retinal replay disagrees with live play.');
+      });
+      const data = Buffer.concat(retinal);
+      if (replay.count !== retinal.length) throw new Error('Visual replay length disagrees with live play.');
+      await writeFile(join(directory, 'retina.bin'), data);
+      await writeFile(join(directory, 'retina.json'), JSON.stringify({
+        camera, seed: appearanceSeed, recordBytes, count: replay.count, sha256: digest(data), ...replay.available,
+      }));
+    }
     if (spatial || recordProjection || motorModel) await writeFile(join(directory, 'projected.json'), JSON.stringify(projected));
     await writeFile(join(directory, 'worldmodel.json'), JSON.stringify({
       version, sensoryVersion: TACTILE_VERSION, engineRevision: episode?.experiment.engine.revision,
       seed, control, continual, freshStart, model, resume: persistent && !durable ? resume : null,
       curiosityScore, ...(motorModel && {motorModel, maxBout}), ...(step !== undefined && {step, maxCommands}),
-      ...(spatial && {spatial}), logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
+      ...(spatial && {spatial}), ...(visuotactile && {visuotactile}), logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
       decisions: logs, final, error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
     }, null, logMode === 'compact' ? 0 : 2));
     if (error || motorReplay !== 'verified' || episode.decisions.some(d => d.error)) {
