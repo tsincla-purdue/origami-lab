@@ -6,6 +6,7 @@ from torch.nn.utils.rnn import pack_sequence
 
 from .observation import ACTION_DIM, GROUND_DIM, MOTOR_DIM, TOKEN_DIM
 from .spatial_memory import SpatialConfig
+from .spatial_sensory import SCHEMA, SensoryDecoder
 
 KIND = "clydie-wm-spatial"
 
@@ -27,7 +28,7 @@ class SpatialPredictor(nn.Module):
 
 
 class SpatialWorldModel(nn.Module):
-    def __init__(self, config=None):
+    def __init__(self, config=None, *, grounding=False):
         super().__init__()
         self.config = config or SpatialConfig()
         self.samples = nn.Sequential(nn.Linear(TOKEN_DIM, 40), nn.SiLU(), nn.Linear(40, 40), nn.SiLU())
@@ -38,6 +39,7 @@ class SpatialWorldModel(nn.Module):
         self.memory = nn.Sequential(nn.Linear(self.config.context_dim, 32), nn.SiLU())
         self.history = nn.GRU(48 + ACTION_DIM + MOTOR_DIM + 32, 128, batch_first=True)
         self.predict = SpatialPredictor(self.config)
+        self.sensory_decoder = SensoryDecoder() if grounding else None
 
     def encode(self, tactile, spatial):
         # Both packs use the same token counts, sort order and event positions.
@@ -74,6 +76,9 @@ class SpatialWorldModel(nn.Module):
 
 
 def restore(saved):
-    model = SpatialWorldModel(SpatialConfig(**saved["spatialConfig"]))
+    schema = saved.get("sensorySchema")
+    if schema is not None and schema != SCHEMA:
+        raise ValueError("Unsupported spatial sensory decoder schema.")
+    model = SpatialWorldModel(SpatialConfig(**saved["spatialConfig"]), grounding=schema is not None)
     model.load_state_dict(saved["model"])
     return model.eval().requires_grad_(False)

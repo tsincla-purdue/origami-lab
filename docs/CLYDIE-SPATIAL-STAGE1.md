@@ -59,3 +59,65 @@ On the 48 mapped stationary queries, sensory MSE was **0.1800** with real spatia
 The latent predictor correctly assigned the two outcomes for all 12 edge, contact, and landmark pairs in each family. It reversed the assignment for the 12 snap pairs. Sensory-space assignments and error magnitudes are reported separately, since the probe can project away other latent error. The results show sensitivity to some spatial evidence and substantial room for improvement in predicting tactile consequences.
 
 All 1,500 play decisions completed. Curiosity revisited feature locations more often than matched random selection, while producing fewer contact decisions and fewer successful grips. Neither control sustained a grip. These short CPU runs are descriptive.
+
+## Sensory grounding revision
+
+A small, shared linear decoder reads the 64-dimensional tactile embedding. It receives either the encoded experience or the predicted embedding. The training loss is JEPA mean squared error plus 0.1 times SIGReg and 0.25 times each of the two grounding losses. The observed-embedding loss teaches the encoder to preserve individual sensory distinctions. The predicted-embedding loss teaches the predictor to put those distinctions in the same coordinates. Both backpropagate through the latent representation. Only tactile tokens enter the target encoder, and only the resulting latent enters the decoder.
+
+The decoder learns endpoint contact and contact type, proximity, landmark intensity, contact anywhere along the observed sequence, and peak proximity and landmark intensity. It also reads final snap state and any recorded snap, grip, or resistance event. An active, continuous move with at least two readings contributes last-minus-first proximity, plus separate indicators for any observed increase and decrease between adjacent samples. An observed turn can set both indicators. A relocation or a one-sample move provides endpoint evidence. Grip negatives are applicable on acquisition attempts. An event omission masks any affected negative target unless a retained positive establishes the event.
+
+The grouped loss averages the applicable channels within each sensory group, then averages the applicable groups. Binary channels use cross-entropy with logits. Continuous channels use squared error. Training-split prevalence sets positive weights to the square root of the negative-to-positive ratio, bounded to [1, 8]. A channel with zero observed positives uses weight one. The per-channel denominator is the total applicable weight. Evaluation uses unweighted MSE and a threshold of 0.5 for binary precision and recall. Undefined precision and recall are recorded as null.
+
+The revision first audits the original checkpoint using separate linear probes fit on actual embeddings and genuine JEPA predictions from the same diagnostic calibration encounters. It also fits a matched probe on the frozen Bayesian predictions. Each probe stays fixed across the held-out cases and all memory interventions. The revised diagnostic additionally applies the trained decoder to the experienced, JEPA-predicted, and Bayesian-predicted embeddings. The latent contrast ratio is computed for each pair with a nonzero actual contrast. It is averaged within each family. The secondary developmental test evaluates rarer manipulation targets on the existing test episodes using probes fit only on the existing developmental validation episodes.
+
+### Reproduce the revision on CPU
+
+Run from the repository root with the Python executable from the CPU setup. Start with the existing Stage 1 corpus, prefix cache, checkpoints, and diagnostic recordings. Use a fresh revision output directory for each reproduction.
+
+```powershell
+$Stage = "runs/worldmodel/spatial-stage1"
+$Revision = "runs/worldmodel/spatial-stage1-revision-repeat"
+$Corpus = "$Stage/collection/dataset.json"
+$Cache = "$Stage/spatial-prefix-cache.pt"
+$Prefixes = "$Stage/diagnostic/forecast-input.json"
+$Cases = "$Stage/diagnostic/cases.json"
+
+& $Python -m worldmodel.evaluate_spatial --model "$Stage/spatial-model.pt" --bayes "$Stage/spatial-bayes.pt" --forecast-input $Prefixes --forecast-output "$Revision/baseline-forecasts.json"
+& $Python -m worldmodel.evaluate_spatial --model "$Stage/spatial-model.pt" --bayes "$Stage/spatial-bayes.pt" --forecast-input $Prefixes --sealed "$Revision/baseline-forecasts.json" --cases $Cases --output "$Revision/baseline-audit.json"
+& $Python -m worldmodel.evaluate_spatial_corpus --model "$Stage/spatial-model.pt" --bayes "$Stage/spatial-bayes.pt" --dataset $Corpus --prefix-cache $Cache --output "$Revision/baseline-corpus.json"
+& $Python -m worldmodel.train_spatial --grounding --dataset $Corpus --prefix-cache $Cache --output $Revision --epochs 20 --seed 17 --step 0.01
+& $Python -m worldmodel.evaluate_spatial --model "$Revision/spatial-model.pt" --bayes "$Revision/spatial-bayes.pt" --forecast-input $Prefixes --forecast-output "$Revision/revised-forecasts.json"
+& $Python -m worldmodel.evaluate_spatial --model "$Revision/spatial-model.pt" --bayes "$Revision/spatial-bayes.pt" --forecast-input $Prefixes --sealed "$Revision/revised-forecasts.json" --cases $Cases --output "$Revision/revised-evaluation.json"
+& $Python -m worldmodel.evaluate_spatial_corpus --model "$Revision/spatial-model.pt" --bayes "$Revision/spatial-bayes.pt" --dataset $Corpus --prefix-cache $Cache --output "$Revision/revised-corpus.json"
+& $Python -m worldmodel.spatial_revision_report --stage $Stage --revision $Revision
+& $Python -m unittest worldmodel.test_spatial worldmodel.test_spatial_sensory
+```
+
+`training.json` records each loss, validation sensory metrics, the covariance spectrum, and the first-batch gradient norms of each weighted term at epochs 1, 5, 10, 15, and 20. `spatial-model.pt` includes the shared decoder and five newly initialized ensemble heads. `spatial-bayes.pt` contains the frozen initialization used for the comparison, with the same Bayesian feature construction and posterior rules. The forecast process reads the recorded prefixes and candidate actions. The evaluation process opens the held-out outcomes, verifies the forecasts against the same replayed requests, and scores both predictors. This workflow ends with the diagnostic and developmental evaluations.
+
+### Revision results
+
+The run reused the 20,000-decision corpus and its causal prefix cache. The original episode partitions supplied 16,000 training, 2,000 validation, and 2,000 test decisions. One seed-17 checkpoint trained for 20 epochs at a median of about 1,410 training decisions per second. The observed and predicted grounding losses fell from 0.409 and 0.392 to 0.130 and 0.153 on validation. At epoch 20, the first-batch weighted grounding gradient norms were 0.047 in the target encoder and 0.036 in the predictor, alongside JEPA contributions of 0.064 and 0.106. Validation effective rank rose from 1.60 to 2.26.
+
+**Representation and prediction.** The original actual-embedding probe gave a misleading estimate of predictive competence. On the 48 mapped stationary encounters, the original JEPA scored 0.1800 MSE with the actual-embedding probe and 0.0334 when the probe was fit on predictions. The frozen original Bayesian predictor scored 4.0621 and 0.0174 with the respective probes. The revision reduced MSE for the actual-embedding probe from 0.0081 to 0.0042, largely through the boundary landmarks. On the developmental test, the corresponding probe recovered signed proximity change more accurately, with MSE falling from 0.0190 to 0.0115. The shared decoder's performance on stationary encounters lagged the separately calibrated probes, even when fed actual embeddings.
+
+| Mapped locations | Original JEPA matched probe | Revised JEPA matched probe | Original Bayesian matched probe | Revised Bayesian matched probe | Revised JEPA shared decoder | Revised Bayesian shared decoder | Kernel |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| All, 48 | 0.0334 | 0.0255 | 0.01741 | 0.01735 | 0.0930 | 0.1316 | 0.0686 |
+| Previously visited, 12 | 0.0112 | 0.0057 | 0.0052 | 0.0055 | 0.0385 | 0.0687 | 0.0000 |
+| Nearby unvisited, 12 | 0.0117 | 0.0134 | 0.0036 | 0.0042 | 0.0281 | 0.0575 | 0.0156 |
+| Distant unvisited, 12 | 0.0417 | 0.0405 | 0.0443 | 0.0426 | 0.0723 | 0.1115 | 0.0569 |
+| Boundary landmarks, 12 | 0.0688 | 0.0422 | 0.0166 | 0.0171 | 0.2331 | 0.2888 | 0.2019 |
+
+**Spatial knowledge.** The kernel was exact at the previously visited sites. With nearby evidence or at distant sites where the kernel fell back to the calibration mean, both revised matched probes beat it. The revised matched JEPA probe scored 0.0255 with genuine memory, 0.2208 with empty queries, and 0.2378 with misregistered queries at fixed recurrent state. The trained decoder benefited on endpoint contact at visited and nearby sites, where contact MSE fell from 0.0786 and 0.0811 with empty queries to 0.0005 and 0.0004 with genuine queries. Its aggregate mapped MSE increased from 0.0834 to 0.0930 with genuine queries. All eight fold cases cleared old evidence. The true contact change was −1.00 on average, the original matched JEPA probe predicted +0.13, and the revised matched probe predicted −0.23. The trained decoder predicted changes of −0.47 from JEPA and −0.39 from the frozen Bayesian predictor.
+
+| Counterfactual family | Original JEPA magnitude ratio | Revised JEPA magnitude ratio | Original JEPA latent assignment | Revised JEPA latent assignment |
+|---|---:|---:|---:|---:|
+| Edge | 0.220 | 1.123 | 12/12 | 0/12 |
+| Contact | 0.118 | 0.111 | 12/12 | 12/12 |
+| Landmark | 0.133 | 0.650 | 12/12 | 12/12 |
+| Snap | 0.081 | 0.280 | 0/12 | 0/12 |
+
+**Manipulation.** The revised JEPA continued to reverse the raw latent snap assignment, even though both its prediction-calibrated probe and its shared decoder assigned all 12 snap pairs correctly in sensory space. The frozen Bayesian predictor's matched probe also assigned all 12 correctly, while its shared decoder reversed all 12. Across the 2,000 developmental test decisions, the revised JEPA shared decoder recalled only 1 of 19 snap acquisitions and the Bayesian shared decoder recalled zero. Grip acquisition was stronger. On 184 acquisition attempts, the revised shared decoder gave JEPA 0.98 precision and 0.88 recall and gave Bayesian predictions 0.84 precision and 0.84 recall. With matched probes, grip-acquisition MSE fell from 0.0885 to 0.0592 for JEPA and from 0.0915 to 0.0525 for Bayesian predictions. The revised Bayesian matched probe's resistance recall stayed at 0.65.
+
+The revision improved several tactile distinctions and the recoverability of stationary and counterfactual information. Reliable shared decoding across conditions and accurate snap anticipation remained unresolved. The experiment ended with the frozen diagnostics.
