@@ -10,7 +10,7 @@ from torch.nn import functional as F
 from . import checkpoint
 from .bayes_init import fingerprint
 from .observation import ACTIONS, MODES
-from .spatial_sensory import sensory_statistics
+from .spatial_sensory import TARGETS, sensory_statistics
 from .temporal import KIND, restore
 from .temporal_cache import EVENT_NAMES, load_cache, observe_cached, gap_records, write_json
 from .train_temporal import actual_beliefs, pack_batch, roll_examples
@@ -251,23 +251,36 @@ def gap_report(model, episodes):
     return report
 
 
-def revision_report(model, episodes):
+def prior_prediction(model, ep):
+    states = actual_beliefs(model, pack_batch([ep]))
+    start = torch.arange(len(ep["actions"]) - 1)
+    forecast = model.transition(states[start], ep["actions"][start], ep["touch"][start])
+    return states, start, forecast
+
+
+def revision_report(model, validation, episodes):
+    errors = []
+    for ep in validation:
+        _, start, forecast = prior_prediction(model, ep)
+        errors.append((forecast.tactile - ep["tactile"][start + 1]).square().mean(-1))
+    threshold = torch.quantile(torch.cat(errors), .75)
     groups = defaultdict(Metrics)
     for ep in episodes:
-        states = actual_beliefs(model, pack_batch([ep]))
-        n = len(ep["actions"])
-        start = torch.arange(n - 1)
+        states, start, forecast = prior_prediction(model, ep)
         current = start + 1
         target = current + 1
-        prior = model.transition(states[start], ep["actions"][start], ep["touch"][start]).belief
         # The same subsequent commanded action is forecast under both beliefs.
         # Both next queries are unavailable, isolating belief revision from a fresh memory lookup.
-        without = model.transition(prior, ep["actions"][current])
+        without = model.transition(forecast.belief, ep["actions"][current])
         with_evidence = model.transition(states[current], ep["actions"][current])
         bins = {name: ep["events"][start, i] for i, name in enumerate(EVENT_NAMES)}
         bins["materialTransformation"] = ep["transform"][start]
         bins["restoredVision"] = ~ep["available"][start] & ep["available"][current]
         bins["withoutVision"] = ~ep["available"][current]
+        latent_error = (forecast.tactile - ep["tactile"][current]).square().mean(-1)
+        bins["aboveValidationTactileErrorQuartile"] = latent_error > threshold
+        resistance = model.base.sensory_decoder.readout(forecast.tactile)[:, TARGETS.index("resistance")]
+        bins["unexpectedResistance"] = bins["resistance"] & (resistance < .5)
         for name, condition in bins.items():
             for variant, output in (("prior", without), ("revised", with_evidence)):
                 measures = tactile_metrics(output.tactile, ep["tactile"][target],
@@ -277,7 +290,9 @@ def revision_report(model, episodes):
                 for key, error in visual_metrics(output.visual, output.belief.field, ep["visual"][target],
                                                  ep["field"][target]).items():
                     groups[name].add(variant + "/" + key, error, condition & ep["available"][target])
-    return {name: value.report() for name, value in groups.items()}
+    return {"surpriseCriteria": {"validationTactileMSE75thPercentile": threshold.item(),
+                                 "unexpectedResistanceProbabilityBelow": .5},
+            **{name: value.report() for name, value in groups.items()}}
 
 
 @torch.no_grad()
@@ -293,11 +308,11 @@ def main():
     saved = checkpoint.load(args.model, KIND)
     if saved["provenance"]["cache"] != fingerprint(args.cache):
         raise ValueError("Diagnostics require the cache used for the temporal run.")
-    train, test = (cached["splits"][name] for name in ("train", "test"))
+    train, validation, test = (cached["splits"][name] for name in ("train", "validation", "test"))
     provenance = {**saved["provenance"], "temporal": fingerprint(args.model)}
     for name, build in (("horizons.json", lambda: horizon_report(model, train, test)),
                         ("gaps.json", lambda: gap_report(model, test)),
-                        ("revision.json", lambda: revision_report(model, test))):
+                        ("revision.json", lambda: revision_report(model, validation, test))):
         data = build()
         write_json(args.output / name, {"provenance": provenance, **data})
         print(f"Wrote {name}.", flush=True)

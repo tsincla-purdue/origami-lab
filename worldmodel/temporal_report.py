@@ -50,7 +50,8 @@ def summarize(root):
                      "finalWeightedGradients": last["train"]["firstBatchWeightedGradients"]},
         "horizons": horizons, "gaps": gap_data,
         "revision": {name: {k: v for k, v in scores.items() if k.endswith("sharedDecoderMSE")}
-                     for name, scores in report["revision"].items() if name != "provenance"},
+                     for name, scores in report["revision"].items() if name not in ("provenance", "surpriseCriteria")},
+        "revisionSurpriseCriteria": report["revision"]["surpriseCriteria"],
         "counterfactual": {
             "pairs": len(pairs),
             "pairsWithDifferentMaterialOutcomes": sum(row["acceptedTransformationPerAlternative"][0] !=

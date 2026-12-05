@@ -656,7 +656,31 @@
         "count": 459,
         "mean": 0.012707390743338204
       }
+    },
+    "aboveValidationTactileErrorQuartile": {
+      "prior/sharedDecoderMSE": {
+        "count": 394,
+        "mean": 0.03717440850843633
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 394,
+        "mean": 0.03038722101769169
+      }
+    },
+    "unexpectedResistance": {
+      "prior/sharedDecoderMSE": {
+        "count": 1,
+        "mean": 0.010081276297569275
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 1,
+        "mean": 0.020435942336916924
+      }
     }
+  },
+  "revisionSurpriseCriteria": {
+    "validationTactileMSE75thPercentile": 0.03682532161474228,
+    "unexpectedResistanceProbabilityBelow": 0.5
   },
   "counterfactual": {
     "pairs": 36,
@@ -941,7 +965,7 @@
     },
     "revision": {
       "path": "evaluation/revision.json",
-      "sha256": "b247a82c8900d4b7f8440c0ec0b07374777cf067668dde54402b1726b544d0ac"
+      "sha256": "ba2bc322933da53b4834e9cf5dbff1c7d71bfbaab1c37c049594251ae17cd7d0"
     },
     "oneStep": {
       "path": "evaluation/one-step.json",
