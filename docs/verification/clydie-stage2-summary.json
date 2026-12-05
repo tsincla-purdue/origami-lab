@@ -1,0 +1,955 @@
+{
+  "version": 1,
+  "stage": 2,
+  "provenance": {
+    "foundation": "341adab3d2d77557f143c7a89bb8a6486bfa9bb50863e7e85f47f9cdcfc3881d",
+    "dataset": "288dde03fae18be3871ccd06be42edcc6d3d53597777562112047aad31b356bd",
+    "retinal": "c534547d32f7da8e148f926c68306fb4971cebd4c6f6c12e8644867d16b3c7fe",
+    "retinalManifest": "535499996ea4f2eb54d5269827a038e4f871cd5e88055d2a12e98eecbfedc479",
+    "scenes": "68add15bbe249bbef4e5b576b52e7d8c80a3f61fdc3baaaab92212311cea6a37",
+    "cache": "5fc7bad7fc5437e49e7b45c7e0818e9a9d3796b16b19ce55aa9e8070d32456c5",
+    "temporal": "dd908499182f7c1c137f39ed5a7be236e3cd5b3e0d648e038297be526a735776"
+  },
+  "census": {
+    "train": {
+      "episodes": 160,
+      "episodesWithGaps": 156,
+      "complete": 395,
+      "incomplete": 87,
+      "completeLongerThanFourDecisions": 313,
+      "longestCompleteDecisions": 19,
+      "changedEndpoint": 116,
+      "endingTransformation": 0
+    },
+    "validation": {
+      "episodes": 20,
+      "episodesWithGaps": 18,
+      "complete": 52,
+      "incomplete": 5,
+      "completeLongerThanFourDecisions": 35,
+      "longestCompleteDecisions": 19,
+      "changedEndpoint": 21,
+      "endingTransformation": 0
+    },
+    "test": {
+      "episodes": 20,
+      "episodesWithGaps": 20,
+      "complete": 49,
+      "incomplete": 8,
+      "completeLongerThanFourDecisions": 43,
+      "longestCompleteDecisions": 19,
+      "changedEndpoint": 16,
+      "endingTransformation": 0
+    }
+  },
+  "benchmark": {
+    "actualDecisions": 1200,
+    "examplesPerSecond": 1508.175953810397,
+    "batchingSeconds": 0.01316827900154749,
+    "peakResidentBytes": 713908224,
+    "cacheBytes": 223210671,
+    "cacheSeconds": 12.265392784000142,
+    "cachePeakResidentBytes": 1573593088,
+    "medianTrainingDecisionsPerSecond": 2636.136246625394
+  },
+  "training": {
+    "seed": 17,
+    "epochs": 20,
+    "threads": 2,
+    "batchEpisodes": 6,
+    "shortRolloutsPerEpisode": 16,
+    "lr": 0.001,
+    "terms": {
+      "tactile": 1.0,
+      "grounding": 0.25,
+      "observer": 0.25,
+      "visual": 0.25,
+      "mode": 0.1
+    },
+    "objectives": {
+      "A": 0.5,
+      "B": 0.25,
+      "C": 0.25
+    },
+    "variance": {
+      "h": 0.04190627485513687,
+      "field": 0.026335304602980614,
+      "visual": 0.29995468258857727
+    },
+    "validationActualGrounding": 0.10848882049322128,
+    "finalTrainingTerms": {
+      "A": {
+        "examples": 16000,
+        "decisions": 16000,
+        "visualTargets": 12305,
+        "fieldNMSE": 0.11921773658492418,
+        "embeddingNMSE": 0.0639371512516007,
+        "tactile": 0.0313328092219308,
+        "grounding": 0.09281366299837827,
+        "observer": 0.16280534081161022,
+        "visual": 0.09157744458036808,
+        "mode": 0.06860853731632233
+      },
+      "B": {
+        "examples": 2560,
+        "decisions": 7619,
+        "visualTargets": 5781,
+        "fieldNMSE": 0.17830946716088322,
+        "embeddingNMSE": 0.10119836404790744,
+        "tactile": 0.05631498362776613,
+        "grounding": 0.10765957493006925,
+        "observer": 0.22251873086022647,
+        "visual": 0.13975391494549386,
+        "mode": 0.07718828151914169
+      },
+      "C": {
+        "examples": 395,
+        "decisions": 3582,
+        "visualTargets": 395,
+        "fieldNMSE": 1.3024776913697207,
+        "embeddingNMSE": 0.4143263546349127,
+        "tactile": 0.050867745811395276,
+        "grounding": 0.12952708543420238,
+        "observer": 0.29625011309107746,
+        "visual": 0.8584020211726804,
+        "mode": 0.018288053328297214
+      }
+    },
+    "finalValidationTerms": {
+      "A": {
+        "examples": 2000,
+        "decisions": 2000,
+        "visualTargets": 1591,
+        "fieldNMSE": 0.13482577117460842,
+        "embeddingNMSE": 0.08548168595447096,
+        "tactile": 0.039442894980311394,
+        "grounding": 0.11319851577281952,
+        "observer": 0.18958543837070466,
+        "visual": 0.11015372973059537,
+        "mode": 0.07064255326986313
+      },
+      "B": {
+        "examples": 320,
+        "decisions": 948,
+        "visualTargets": 757,
+        "fieldNMSE": 0.20857684001267507,
+        "embeddingNMSE": 0.15001361741336208,
+        "tactile": 0.06411970850819022,
+        "grounding": 0.12270894210455538,
+        "observer": 0.2559028030982249,
+        "visual": 0.1792952287130186,
+        "mode": 0.08472064906880573
+      },
+      "C": {
+        "examples": 52,
+        "decisions": 431,
+        "visualTargets": 52,
+        "fieldNMSE": 1.4381423649879603,
+        "embeddingNMSE": 0.5244202344463422,
+        "tactile": 0.05617736510742292,
+        "grounding": 0.16590368830687485,
+        "observer": 0.33772250864732567,
+        "visual": 0.9812813000037119,
+        "mode": 0.020036668925094495
+      }
+    },
+    "finalWeightedGradients": {
+      "A": {
+        "dynamicsNorm": 0.0929752355084014,
+        "correctionNorm": 0.00578080334306128
+      },
+      "B": {
+        "dynamicsNorm": 0.0731983456514908,
+        "correctionNorm": 0.005239481132842082
+      },
+      "C": {
+        "dynamicsNorm": 0.14891566756839947,
+        "correctionNorm": 0.0
+      }
+    }
+  },
+  "horizons": {
+    "1": {
+      "all": {
+        "predictions": 2000,
+        "visualTargets": 1533,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.016818295806646347,
+          "temporal/handModeError": 0.0045,
+          "temporal/visualEmbeddingMSE": 0.018168553194809957,
+          "temporal/visualFieldMSE": 0.0026582141977291984,
+          "persistence/visualEmbeddingMSE": 0.03448702741580768,
+          "persistence/visualFieldMSE": 0.0029120125088826143,
+          "actionSummary/sharedDecoderMSE": 0.04269212865829468,
+          "actionSummary/handModeError": 0.01,
+          "actionSummary/visualEmbeddingMSE": 0.026725903221461327,
+          "actionSummary/visualFieldMSE": 0.002919525305381493
+        }
+      },
+      "unchanged": {
+        "predictions": 1471,
+        "visualTargets": 1471,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.017533233707085667,
+          "temporal/handModeError": 0.005438477226376614,
+          "temporal/visualEmbeddingMSE": 0.0032934109667059033,
+          "temporal/visualFieldMSE": 0.0003195718683575911,
+          "persistence/visualEmbeddingMSE": 2.9112531651282475e-05,
+          "persistence/visualFieldMSE": 1.212750078146653e-05,
+          "actionSummary/sharedDecoderMSE": 0.051395028890354306,
+          "actionSummary/handModeError": 0.01291638341264446,
+          "actionSummary/visualEmbeddingMSE": 0.005967862200040059,
+          "actionSummary/visualFieldMSE": 0.0007901924018406852
+        }
+      },
+      "changing": {
+        "predictions": 62,
+        "visualTargets": 62,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.04157788881791696,
+          "temporal/handModeError": 0.0,
+          "temporal/visualEmbeddingMSE": 0.371093301282775,
+          "temporal/visualFieldMSE": 0.05814438962167309,
+          "persistence/visualEmbeddingMSE": 0.8520288534702793,
+          "persistence/visualFieldMSE": 0.07171412172817415,
+          "actionSummary/sharedDecoderMSE": 0.05510016795127622,
+          "actionSummary/handModeError": 0.016129032258064516,
+          "actionSummary/visualEmbeddingMSE": 0.5192271651279542,
+          "actionSummary/visualFieldMSE": 0.0534396659162256
+        }
+      },
+      "materialTransformation": {
+        "predictions": 23,
+        "visualTargets": 23,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.013157440602536435,
+          "temporal/handModeError": 0.0,
+          "temporal/visualEmbeddingMSE": 0.44682479617388354,
+          "temporal/visualFieldMSE": 0.0400685237052486,
+          "persistence/visualEmbeddingMSE": 0.7722334329208261,
+          "persistence/visualFieldMSE": 0.05176295402270625,
+          "actionSummary/sharedDecoderMSE": 0.015249551314374676,
+          "actionSummary/handModeError": 0.0,
+          "actionSummary/visualEmbeddingMSE": 0.5150972601512204,
+          "actionSummary/visualFieldMSE": 0.035256085390953915
+        }
+      }
+    },
+    "2": {
+      "all": {
+        "predictions": 1980,
+        "visualTargets": 1513,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.019341022197646326,
+          "temporal/handModeError": 0.012626262626262626,
+          "temporal/visualEmbeddingMSE": 0.03205785204540084,
+          "temporal/visualFieldMSE": 0.0050217017423058695,
+          "persistence/visualEmbeddingMSE": 0.06500153095010232,
+          "persistence/visualFieldMSE": 0.0055057641799867605,
+          "actionSummary/sharedDecoderMSE": 0.049101343540230186,
+          "actionSummary/handModeError": 0.031313131313131314,
+          "actionSummary/visualEmbeddingMSE": 0.0430856777277516,
+          "actionSummary/visualFieldMSE": 0.004400538813669951
+        }
+      },
+      "unchanged": {
+        "predictions": 1418,
+        "visualTargets": 1418,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.020011140277927112,
+          "temporal/handModeError": 0.01692524682651622,
+          "temporal/visualEmbeddingMSE": 0.007918434540710933,
+          "temporal/visualFieldMSE": 0.000720485763779312,
+          "persistence/visualEmbeddingMSE": 2.8686378946217836e-05,
+          "persistence/visualFieldMSE": 1.1948097257662107e-05,
+          "actionSummary/sharedDecoderMSE": 0.05994803209398966,
+          "actionSummary/handModeError": 0.03385049365303244,
+          "actionSummary/visualEmbeddingMSE": 0.00732963723465485,
+          "actionSummary/visualFieldMSE": 0.0008654443248948779
+        }
+      },
+      "changing": {
+        "predictions": 95,
+        "visualTargets": 95,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.04286428999743964,
+          "temporal/handModeError": 0.0,
+          "temporal/visualEmbeddingMSE": 0.3923704169298473,
+          "temporal/visualFieldMSE": 0.06922301003023197,
+          "persistence/visualEmbeddingMSE": 1.0348067145598563,
+          "persistence/visualFieldMSE": 0.08750819673663691,
+          "actionSummary/sharedDecoderMSE": 0.05430417092222917,
+          "actionSummary/handModeError": 0.021052631578947368,
+          "actionSummary/visualEmbeddingMSE": 0.5767916513116736,
+          "actionSummary/visualFieldMSE": 0.05716647433215066
+        }
+      },
+      "materialTransformation": {
+        "predictions": 43,
+        "visualTargets": 43,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.01742410386890866,
+          "temporal/handModeError": 0.023255813953488372,
+          "temporal/visualEmbeddingMSE": 0.4219077485938405,
+          "temporal/visualFieldMSE": 0.040025611169809516,
+          "persistence/visualEmbeddingMSE": 0.7902791278306828,
+          "persistence/visualFieldMSE": 0.05354323896557786,
+          "actionSummary/sharedDecoderMSE": 0.029710936425037162,
+          "actionSummary/handModeError": 0.046511627906976744,
+          "actionSummary/visualEmbeddingMSE": 0.5513300452121469,
+          "actionSummary/visualFieldMSE": 0.03801247629142085
+        }
+      }
+    },
+    "3": {
+      "all": {
+        "predictions": 1960,
+        "visualTargets": 1493,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.0199527416910444,
+          "temporal/handModeError": 0.015816326530612244,
+          "temporal/visualEmbeddingMSE": 0.043617269055442526,
+          "temporal/visualFieldMSE": 0.0065943040727211655,
+          "persistence/visualEmbeddingMSE": 0.08123195733705364,
+          "persistence/visualFieldMSE": 0.0071294448669527,
+          "actionSummary/sharedDecoderMSE": 0.053076295098479914,
+          "actionSummary/handModeError": 0.06020408163265306,
+          "actionSummary/visualEmbeddingMSE": 0.057100054288341626,
+          "actionSummary/visualFieldMSE": 0.0056962469032524575
+        }
+      },
+      "unchanged": {
+        "predictions": 1378,
+        "visualTargets": 1378,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.0205069367918463,
+          "temporal/handModeError": 0.018867924528301886,
+          "temporal/visualEmbeddingMSE": 0.014243330227965367,
+          "temporal/visualFieldMSE": 0.001087648137127886,
+          "persistence/visualEmbeddingMSE": 3.084245037168524e-05,
+          "persistence/visualFieldMSE": 1.2250845288419866e-05,
+          "actionSummary/sharedDecoderMSE": 0.06484732607106512,
+          "actionSummary/handModeError": 0.054426705370101594,
+          "actionSummary/visualEmbeddingMSE": 0.010323394084530403,
+          "actionSummary/visualFieldMSE": 0.0010585802423406841
+        }
+      },
+      "changing": {
+        "predictions": 115,
+        "visualTargets": 115,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.04375323666482354,
+          "temporal/handModeError": 0.008695652173913044,
+          "temporal/visualEmbeddingMSE": 0.39559367299079895,
+          "temporal/visualFieldMSE": 0.07257840980006301,
+          "persistence/visualEmbeddingMSE": 1.0542331312013709,
+          "persistence/visualFieldMSE": 0.09241199357354123,
+          "actionSummary/sharedDecoderMSE": 0.05865129710215589,
+          "actionSummary/handModeError": 0.0782608695652174,
+          "actionSummary/visualEmbeddingMSE": 0.6176064821689026,
+          "actionSummary/visualFieldMSE": 0.06126759338961995
+        }
+      },
+      "materialTransformation": {
+        "predictions": 60,
+        "visualTargets": 59,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.022847588614483053,
+          "temporal/handModeError": 0.03333333333333333,
+          "temporal/visualEmbeddingMSE": 0.4214095175266266,
+          "temporal/visualFieldMSE": 0.04127315425519216,
+          "persistence/visualEmbeddingMSE": 0.758872086718931,
+          "persistence/visualFieldMSE": 0.05456941170712649,
+          "actionSummary/sharedDecoderMSE": 0.03879622615252932,
+          "actionSummary/handModeError": 0.08333333333333333,
+          "actionSummary/visualEmbeddingMSE": 0.5482540986800598,
+          "actionSummary/visualFieldMSE": 0.039658569778173655
+        }
+      }
+    },
+    "4": {
+      "all": {
+        "predictions": 1940,
+        "visualTargets": 1473,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.02025719463210745,
+          "temporal/handModeError": 0.018556701030927835,
+          "temporal/visualEmbeddingMSE": 0.05365568363011005,
+          "temporal/visualFieldMSE": 0.007795287155813695,
+          "persistence/visualEmbeddingMSE": 0.09479136985805055,
+          "persistence/visualFieldMSE": 0.008528146724920348,
+          "actionSummary/sharedDecoderMSE": 0.05624806758054753,
+          "actionSummary/handModeError": 0.0865979381443299,
+          "actionSummary/visualEmbeddingMSE": 0.06615318358956108,
+          "actionSummary/visualFieldMSE": 0.0066897025924916986
+        }
+      },
+      "unchanged": {
+        "predictions": 1343,
+        "visualTargets": 1343,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.020383222659665617,
+          "temporal/handModeError": 0.0193596425912137,
+          "temporal/visualEmbeddingMSE": 0.0201508375751555,
+          "temporal/visualFieldMSE": 0.0014475468831859413,
+          "persistence/visualEmbeddingMSE": 2.9494347170755345e-05,
+          "persistence/visualFieldMSE": 1.2280193009439437e-05,
+          "actionSummary/sharedDecoderMSE": 0.06862417016558388,
+          "actionSummary/handModeError": 0.06924795234549516,
+          "actionSummary/visualEmbeddingMSE": 0.013223795085723775,
+          "actionSummary/visualFieldMSE": 0.0012555314818770249
+        }
+      },
+      "changing": {
+        "predictions": 130,
+        "visualTargets": 130,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.04316721110909174,
+          "temporal/handModeError": 0.023076923076923078,
+          "temporal/visualEmbeddingMSE": 0.39978652332837766,
+          "temporal/visualFieldMSE": 0.07337232606055645,
+          "persistence/visualEmbeddingMSE": 1.0737544362361615,
+          "persistence/visualFieldMSE": 0.0965035991026805,
+          "actionSummary/sharedDecoderMSE": 0.06514700479232348,
+          "actionSummary/handModeError": 0.13076923076923078,
+          "actionSummary/visualEmbeddingMSE": 0.6129544807168154,
+          "actionSummary/visualFieldMSE": 0.0628288720949338
+        }
+      },
+      "materialTransformation": {
+        "predictions": 77,
+        "visualTargets": 73,
+        "meanErrors": {
+          "temporal/sharedDecoderMSE": 0.022862218067884542,
+          "temporal/handModeError": 0.03896103896103896,
+          "temporal/visualEmbeddingMSE": 0.42492319296484127,
+          "temporal/visualFieldMSE": 0.041240911599095556,
+          "persistence/visualEmbeddingMSE": 0.736268985761355,
+          "persistence/visualFieldMSE": 0.05488203302638171,
+          "actionSummary/sharedDecoderMSE": 0.05355271232592595,
+          "actionSummary/handModeError": 0.11688311688311688,
+          "actionSummary/visualEmbeddingMSE": 0.5228368384789114,
+          "actionSummary/visualFieldMSE": 0.039372328158519036
+        }
+      }
+    }
+  },
+  "gaps": {
+    "natural": {
+      "all": {
+        "count": 49,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 0.5391881234085715,
+            "visualFieldMSE": 0.04281687857627619
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.18532246540832734,
+            "visualFieldMSE": 0.039572928442942856
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.287359649334483,
+            "visualFieldMSE": 0.039114699009995986
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.15310018396062053,
+            "visualFieldMSE": 0.03788871212140182
+          }
+        }
+      },
+      "changed": {
+        "count": 16,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 1.6512098002713174,
+            "visualFieldMSE": 0.13110104980296455
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.4991599997738376,
+            "visualFieldMSE": 0.10276938704191707
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.5818571756826714,
+            "visualFieldMSE": 0.10237626534944866
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.3898453270085156,
+            "visualFieldMSE": 0.10173773416318
+          }
+        }
+      },
+      "unchanged": {
+        "count": 33,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 2.6098262997658655e-05,
+            "visualFieldMSE": 1.2431920912135727e-05
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.03315881238262536,
+            "visualFieldMSE": 0.008932221243440203
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.14457296989293714,
+            "visualFieldMSE": 0.008442424421170444
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.03831466005861082,
+            "visualFieldMSE": 0.006931610525388158
+          }
+        }
+      }
+    },
+    "artificialBlackout": {
+      "all": {
+        "count": 43,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 0.027011565635798023,
+            "visualFieldMSE": 0.003985860557027398
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.09244610812125165,
+            "visualFieldMSE": 0.015597778486174553
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.18241500867893487,
+            "visualFieldMSE": 0.012660621712796477
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.08952881402043669,
+            "visualFieldMSE": 0.008801801511909553
+          }
+        }
+      },
+      "changed": {
+        "count": 4,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 0.29019326404159074,
+            "visualFieldMSE": 0.04274251360766357
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.4389253626577556,
+            "visualFieldMSE": 0.04025894385995343
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.1595610830700025,
+            "visualFieldMSE": 0.03471847891341895
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.43578617949970067,
+            "visualFieldMSE": 0.0395491759700235
+          }
+        }
+      },
+      "unchanged": {
+        "count": 39,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 1.857092751159155e-05,
+            "visualFieldMSE": 1.0819218500611709e-05
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.05690977432263585,
+            "visualFieldMSE": 0.013068428191428002
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.18475900104908177,
+            "visualFieldMSE": 0.010398277384527504
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.05401523807384551,
+            "visualFieldMSE": 0.005648224644410687
+          }
+        }
+      }
+    }
+  },
+  "revision": {
+    "snapAcquired": {
+      "prior/sharedDecoderMSE": {
+        "count": 19,
+        "mean": 0.07845856563041084
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 19,
+        "mean": 0.06320903842386447
+      }
+    },
+    "snapLost": {
+      "prior/sharedDecoderMSE": {
+        "count": 18,
+        "mean": 0.02313361306571298
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 18,
+        "mean": 0.015217828228034906
+      }
+    },
+    "gripAcquired": {
+      "prior/sharedDecoderMSE": {
+        "count": 52,
+        "mean": 0.01502097957731726
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 52,
+        "mean": 0.009766576305712359
+      }
+    },
+    "gripFailed": {
+      "prior/sharedDecoderMSE": {
+        "count": 128,
+        "mean": 0.009862938357400708
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 128,
+        "mean": 0.009096183202927932
+      }
+    },
+    "resistance": {
+      "prior/sharedDecoderMSE": {
+        "count": 109,
+        "mean": 0.015821621932704515
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 109,
+        "mean": 0.014227400021200333
+      }
+    },
+    "unsuccessfulRelease": {
+      "prior/sharedDecoderMSE": {
+        "count": 39,
+        "mean": 0.01872931897508888
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 39,
+        "mean": 0.021861839612635475
+      }
+    },
+    "materialTransformation": {
+      "prior/sharedDecoderMSE": {
+        "count": 23,
+        "mean": 0.017501188158665016
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 23,
+        "mean": 0.015093927833494608
+      }
+    },
+    "restoredVision": {
+      "prior/sharedDecoderMSE": {
+        "count": 49,
+        "mean": 0.04026319697850897
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 49,
+        "mean": 0.03734243084077856
+      }
+    },
+    "withoutVision": {
+      "prior/sharedDecoderMSE": {
+        "count": 459,
+        "mean": 0.013130133602289333
+      },
+      "revised/sharedDecoderMSE": {
+        "count": 459,
+        "mean": 0.012707390743338204
+      }
+    }
+  },
+  "counterfactual": {
+    "pairs": 36,
+    "pairsWithDifferentMaterialOutcomes": 24,
+    "contrastsByHorizon": {
+      "1": {
+        "tactileLatent": {
+          "pairs": 36,
+          "actualContrastNorm": 8.665263334910074,
+          "predictedContrastNorm": 7.147798577944438,
+          "contrastNormRatio": 0.7975596439425306,
+          "directionalAgreement": 0.9376399892584817,
+          "relativeContrastError": 0.35424783039161317,
+          "correctAssignment": 1.0
+        },
+        "sharedDecoder": {
+          "pairs": 36,
+          "actualContrastNorm": 2.2540632088979087,
+          "predictedContrastNorm": 0.4292588879664739,
+          "contrastNormRatio": 0.19107493076319848,
+          "directionalAgreement": 0.5958465222643676,
+          "relativeContrastError": 0.9018287121197586,
+          "correctAssignment": 1.0
+        },
+        "visualEmbedding": {
+          "pairs": 36,
+          "actualContrastNorm": 6.068655437893337,
+          "predictedContrastNorm": 0.8741418165672157,
+          "contrastNormRatio": 0.14108208774845363,
+          "directionalAgreement": 0.9714056255876843,
+          "relativeContrastError": 0.8599035828040059,
+          "correctAssignment": 0.8333333333333334
+        },
+        "visualField": {
+          "pairs": 36,
+          "actualContrastNorm": 12.811373392740885,
+          "predictedContrastNorm": 1.1029553214708965,
+          "contrastNormRatio": 0.08420630363009475,
+          "directionalAgreement": 0.40865344839899115,
+          "relativeContrastError": 0.9590213268716788,
+          "correctAssignment": 0.8333333333333334
+        }
+      },
+      "2": {
+        "tactileLatent": {
+          "pairs": 36,
+          "actualContrastNorm": 5.72723784049352,
+          "predictedContrastNorm": 4.1678673053781194,
+          "contrastNormRatio": 0.5382953274400744,
+          "directionalAgreement": 0.46358169498950974,
+          "relativeContrastError": 0.9363916514516671,
+          "correctAssignment": 1.0
+        },
+        "sharedDecoder": {
+          "pairs": 36,
+          "actualContrastNorm": 1.9161707560221355,
+          "predictedContrastNorm": 0.3242096978550156,
+          "contrastNormRatio": 0.28477250880413496,
+          "directionalAgreement": 0.17422797676419932,
+          "relativeContrastError": 1.0786949580207315,
+          "correctAssignment": 1.0
+        },
+        "visualEmbedding": {
+          "pairs": 24,
+          "actualContrastNorm": 4.54617178440094,
+          "predictedContrastNorm": 1.1617199764198933,
+          "contrastNormRatio": 0.2524808069482174,
+          "directionalAgreement": -0.9932695157174946,
+          "relativeContrastError": 1.2511468352900181,
+          "correctAssignment": 0.25
+        },
+        "visualField": {
+          "pairs": 24,
+          "actualContrastNorm": 9.596802949905396,
+          "predictedContrastNorm": 1.3859663476857047,
+          "contrastNormRatio": 0.1412022547993155,
+          "directionalAgreement": -0.509749830201812,
+          "relativeContrastError": 1.0788618968095518,
+          "correctAssignment": 0.25
+        }
+      },
+      "3": {
+        "tactileLatent": {
+          "pairs": 36,
+          "actualContrastNorm": 5.292573690414429,
+          "predictedContrastNorm": 1.5227974268297355,
+          "contrastNormRatio": 0.4059646055558692,
+          "directionalAgreement": 0.05177423097171112,
+          "relativeContrastError": 1.0758383329555048,
+          "correctAssignment": 0.8333333333333334
+        },
+        "sharedDecoder": {
+          "pairs": 36,
+          "actualContrastNorm": 1.0950140953063965,
+          "predictedContrastNorm": 0.10125532798055145,
+          "contrastNormRatio": 0.05774915799236899,
+          "directionalAgreement": -0.47528714751432294,
+          "relativeContrastError": 1.0402069330545098,
+          "correctAssignment": 0.25
+        },
+        "visualEmbedding": {
+          "pairs": 36,
+          "actualContrastNorm": 6.06357216835022,
+          "predictedContrastNorm": 0.8014475576605441,
+          "contrastNormRatio": 0.1315730318719023,
+          "directionalAgreement": -0.04767665552908414,
+          "relativeContrastError": 1.060403120591606,
+          "correctAssignment": 0.5
+        },
+        "visualField": {
+          "pairs": 36,
+          "actualContrastNorm": 12.797797150082058,
+          "predictedContrastNorm": 1.7973746419366863,
+          "contrastNormRatio": 0.13876067517860485,
+          "directionalAgreement": -0.11872916641923507,
+          "relativeContrastError": 1.0146378206526054,
+          "correctAssignment": 0.5
+        }
+      },
+      "4": {
+        "tactileLatent": {
+          "pairs": 36,
+          "actualContrastNorm": 5.84471321105957,
+          "predictedContrastNorm": 1.1241553131904867,
+          "contrastNormRatio": 0.1669202986542374,
+          "directionalAgreement": 0.006134248758665205,
+          "relativeContrastError": 1.0552183931800903,
+          "correctAssignment": 0.5
+        },
+        "sharedDecoder": {
+          "pairs": 36,
+          "actualContrastNorm": 1.0430448055267334,
+          "predictedContrastNorm": 0.2048824105101327,
+          "contrastNormRatio": 0.17943648213293797,
+          "directionalAgreement": 0.4491681048874257,
+          "relativeContrastError": 0.9794238241265121,
+          "correctAssignment": 0.8333333333333334
+        },
+        "visualEmbedding": {
+          "pairs": 36,
+          "actualContrastNorm": 6.06451694170634,
+          "predictedContrastNorm": 0.9608046677377489,
+          "contrastNormRatio": 0.14697862823660332,
+          "directionalAgreement": -0.0433055495582693,
+          "relativeContrastError": 1.069792130015628,
+          "correctAssignment": 0.5
+        },
+        "visualField": {
+          "pairs": 36,
+          "actualContrastNorm": 12.801370567745632,
+          "predictedContrastNorm": 1.938300308667951,
+          "contrastNormRatio": 0.14503145493385036,
+          "directionalAgreement": -0.13826526937576028,
+          "relativeContrastError": 1.0190426541372009,
+          "correctAssignment": 0.5
+        }
+      }
+    }
+  },
+  "oneStep": {
+    "untouchedNatural": {
+      "temporal/tactileMSE": {
+        "count": 114,
+        "mean": 0.033065510537932837
+      },
+      "temporal/sharedDecoderMSE": {
+        "count": 114,
+        "mean": 0.011111715449052945
+      },
+      "temporal/handModeError": {
+        "count": 114,
+        "mean": 0.0
+      },
+      "temporal/handModeCrossEntropy": {
+        "count": 114,
+        "mean": 0.04995834552928021
+      },
+      "temporal/visualEmbeddingMSE": {
+        "count": 114,
+        "mean": 0.0006457943323256219
+      },
+      "temporal/visualFieldMSE": {
+        "count": 114,
+        "mean": 7.252179031574837e-05
+      },
+      "persistence/visualEmbeddingMSE": {
+        "count": 114,
+        "mean": 3.239715937397386e-05
+      },
+      "persistence/visualFieldMSE": {
+        "count": 114,
+        "mean": 1.2562860144514656e-05
+      },
+      "actionSummary/tactileMSE": {
+        "count": 114,
+        "mean": 0.3733694595203065
+      },
+      "actionSummary/sharedDecoderMSE": {
+        "count": 114,
+        "mean": 0.08151411330490782
+      },
+      "actionSummary/handModeError": {
+        "count": 114,
+        "mean": 0.0
+      },
+      "actionSummary/handModeCrossEntropy": {
+        "count": 114,
+        "mean": 0.5743349957884404
+      },
+      "actionSummary/visualEmbeddingMSE": {
+        "count": 114,
+        "mean": 0.00512272456105341
+      },
+      "actionSummary/visualFieldMSE": {
+        "count": 114,
+        "mean": 0.0004917157761826131
+      },
+      "stage15/tactileMSE": {
+        "count": 114,
+        "mean": 0.02860982453025747
+      },
+      "stage15/sharedDecoderMSE": {
+        "count": 114,
+        "mean": 0.008969093460524291
+      },
+      "stage15/visualEmbeddingMSE": {
+        "count": 114,
+        "mean": 0.004240698654923523
+      }
+    },
+    "earlyUntouched": {
+      "examples": 40,
+      "predictors": {
+        "temporal": {
+          "tactileMSE": 0.1725584864616394,
+          "sharedDecoderMSE": 0.061406321823596954,
+          "calibratedMSE": 0.02006219202841585
+        },
+        "stage15": {
+          "tactileMSE": 0.30872035026550293,
+          "sharedDecoderMSE": 0.040706075727939606,
+          "calibratedMSE": 0.011985947255182561
+        }
+      }
+    },
+    "mappedUntouched": {
+      "examples": 12,
+      "predictors": {
+        "temporal": {
+          "tactileMSE": 0.22545480728149414,
+          "sharedDecoderMSE": 0.09859765321016312,
+          "calibratedMSE": 0.008426223396305582
+        },
+        "stage15": {
+          "tactileMSE": 0.22775764763355255,
+          "sharedDecoderMSE": 0.020590435713529587,
+          "calibratedMSE": 0.008051711754317343
+        }
+      }
+    }
+  },
+  "reports": {
+    "census": {
+      "path": "census.json",
+      "sha256": "490811b2e876b861f59f40ab8e1373b7a79b180380cbcfe1054c466aaeb5eedc"
+    },
+    "benchmark": {
+      "path": "pilot/benchmark.json",
+      "sha256": "1112982b435db760055af53def8e237846b101bae682c8b0460e0e13adb5985f"
+    },
+    "training": {
+      "path": "model/training.json",
+      "sha256": "356038ee9700c3549aed536471d436384bc542c324708e6c04e8f9205578c676"
+    },
+    "horizons": {
+      "path": "evaluation/horizons.json",
+      "sha256": "df60b0bd7531da79aae6a83885c15f67017d07e6d9e735e3cb13d9273fa800b6"
+    },
+    "gaps": {
+      "path": "evaluation/gaps.json",
+      "sha256": "aa4b71a9c049e2c9af1c12480b02c263eb63d25fb3086334710be12cefd60f7e"
+    },
+    "revision": {
+      "path": "evaluation/revision.json",
+      "sha256": "b247a82c8900d4b7f8440c0ec0b07374777cf067668dde54402b1726b544d0ac"
+    },
+    "oneStep": {
+      "path": "evaluation/one-step.json",
+      "sha256": "780ef56c58a21831d53f69e0052681b6c17679f5f9fce3e7773921f3f9779e30"
+    },
+    "counterfactual": {
+      "path": "evaluation/counterfactual.json",
+      "sha256": "1a6d621f129205a7e179d2eedd0c680623bbdfcebef1fbce67d7eb9435c77c26"
+    }
+  }
+}
