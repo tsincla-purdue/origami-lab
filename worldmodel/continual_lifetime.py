@@ -1,0 +1,401 @@
+"""A transactional Stage 2.5 worker using the existing visuotactile play protocol."""
+
+import argparse
+from copy import deepcopy
+import gzip
+from hashlib import sha256
+from io import BytesIO
+from pathlib import Path
+import shutil
+from time import perf_counter
+
+import numpy as np
+import torch
+
+from . import checkpoint
+from .agent import serve
+from .bayes import HABITUATED
+from .bayes_init import KIND as BAYES_KIND, fingerprint
+from .evaluate_temporal import horizon_report, train_summary
+from .lifetime_diagnostics import assess
+from .lifetime_experience import LEARN_FIELDS, PairedAgent, behavior, merge_metrics, replay_cache, summary_metrics, verify_online
+from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
+                             sync_directory, sync_file, writer_lock)
+from .observation import fields
+from .retinal_data import CAMERA, RECORD, tensors, validate
+from .spatial_sensory import class_balance
+from .temporal import KIND as TEMPORAL_KIND, Temporal, load_foundation
+from .temporal_cache import load_cache, read_json
+from .train_temporal import OBJECTIVES, TERMS, forward, pack_batch
+
+EPISODE_KIND = "clydie-wm-lifetime-perception"
+MIB = 1024 ** 2
+
+
+def freeze_record(path, content):
+    with path.open("xb") as target:
+        with gzip.GzipFile(fileobj=target, mode="wb", mtime=0, filename="") as archive:
+            archive.write(content)
+    sync_file(path)
+
+
+def temporal_file(path, saved, model):
+    checkpoint.save({"kind": TEMPORAL_KIND, "version": 1, "dynamics": model.dynamics.state_dict(),
+                     "provenance": saved["provenance"], "variance": saved["variance"],
+                     "options": saved["options"]}, path)
+    sync_file(path)
+
+
+def step_loss(model, episodes, scale, weights, generator):
+    outputs = {name: None for name in OBJECTIVES}
+    loss = 0.
+    for name, terms, counts, examples in forward(model, pack_batch(episodes), scale, weights, generator):
+        outputs[name] = {"examples": examples, **counts, **{key: v.detach().item() for key, v in terms.items()}}
+        loss = loss + OBJECTIVES[name] * sum(TERMS[key] * value for key, value in terms.items())
+    return loss, outputs
+
+
+def sample_sources(replay, current, interval, development, generator):
+    recent = [row for row in replay if row["index"] > current - interval]
+    if not recent:
+        raise ValueError("Continual training requires an episode from the recent interval.")
+    first = recent[int(torch.randint(len(recent), (), generator=generator))]
+    other = [row for row in replay if row["index"] <= current - interval]
+    if not other:
+        other = [row for row in recent if row["index"] != first["index"]]
+    chosen = [first]
+    if other:
+        chosen.append(other[int(torch.randint(len(other), (), generator=generator))])
+    dev = [development[i] for i in torch.randperm(len(development), generator=generator)[:2]]
+    return chosen, dev
+
+
+def snapshot_digest(data):
+    contents = BytesIO()
+    torch.save(data, contents)
+    return sha256(contents.getbuffer()).hexdigest()
+
+
+class Lifetime:
+    def __init__(self, args, store, configuration):
+        self.args, self.store, self.configuration = args, store, configuration
+        self.base = load_foundation(args.foundation)
+        self.saved = checkpoint.load(args.temporal, TEMPORAL_KIND)
+        self.data = load_cache(args.cache, args.foundation)
+        self.inputs = {name: fingerprint(getattr(args, name)) for name in ("foundation", "temporal", "cache", "bayes")}
+        if (self.saved["provenance"]["foundation"] != self.inputs["foundation"]
+                or self.saved["provenance"]["cache"] != self.inputs["cache"]
+                or self.saved["variance"] != self.data["variance"]):
+            raise ValueError("The Stage 2 checkpoint, frozen foundation and developmental cache must be the original matched artifacts.")
+        if args.stage15_cases:
+            self.inputs["diagnosticCases"] = fingerprint(args.stage15_cases)
+        initialized = checkpoint.load(args.bayes, BAYES_KIND)
+        if initialized["provenance"]["base"] != self.inputs["foundation"]:
+            raise ValueError("Use the Stage 1.5 Bayesian head trained on the same frozen features.")
+        self.adaptive, self.frozen = [Temporal(self.base) for _ in range(2)]
+        for model in (self.adaptive, self.frozen):
+            model.dynamics.load_state_dict(self.saved["dynamics"])
+            model.eval()
+        self.frozen.requires_grad_(False)
+        self.agent = PairedAgent({}, args.seed, initialized=initialized, mechanism=HABITUATED,
+                                 spatial_model=self.base, models=(self.adaptive, self.frozen))
+        self.agent.base_fingerprint = self.inputs["foundation"]
+        self.agent.initial_fingerprint = self.inputs["bayes"]
+        self.agent.on_episode_start = lambda: self.report("exploring")
+        self.optimizer = torch.optim.AdamW(self.adaptive.dynamics.parameters(), lr=args.learning_rate)
+        self.training_rng = torch.Generator().manual_seed(args.seed + 317)
+        self.development = self.data["splits"]["train"]
+        self.weights, _ = class_balance([(e["senses"], e["applicable"]) for e in self.development])
+        self.steps, self.replay, self.cumulative, self.evaluations, self.fitted = 0, [], {}, [], None
+        self.pending_baseline = store.active is None
+        if not self.pending_baseline:
+            state = store.active
+            if state["inputs"] != self.inputs or state["configuration"] != configuration:
+                raise ValueError("Lifetime inputs or persisted settings differ. Resume with the original configuration.")
+            self.adaptive.dynamics.load_state_dict(state["adaptive"])
+            self.optimizer.load_state_dict(state["optimizer"])
+            self.agent.restore_policy(state["policy"])
+            self.training_rng.set_state(state["trainingRng"])
+            self.replay, self.steps = state["replay"], state["optimizerSteps"]
+            self.cumulative, self.evaluations = state["cumulative"], state["evaluations"]
+            if self.agent.executed != state["decisions"]:
+                raise ValueError("Bayesian and committed decision counts disagree.")
+        store.recover_captures()
+
+    def state(self, index):
+        return {"index": index, "decisions": self.agent.executed, "inputs": self.inputs,
+                "configuration": self.configuration, "policy": self.agent.policy_state(),
+                "adaptive": self.adaptive.dynamics.state_dict(), "optimizer": self.optimizer.state_dict(),
+                "trainingRng": self.training_rng.get_state(), "optimizerSteps": self.steps,
+                "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations}
+
+    def evaluation(self, index, decisions):
+        if self.args.skip_diagnostics:
+            return None
+        self.report("diagnostics")
+        def guarded_state():
+            return {
+                "durable": self.state(self.store.index), "foundation": self.base.state_dict(),
+                "frozenDynamics": self.frozen.dynamics.state_dict(), "features": self.agent.features.state,
+                "local": self.agent.spatial.snapshot() if hasattr(self.agent, "spatial") else None,
+                "beliefs": getattr(self.agent, "beliefs", None), "familiarity": getattr(self.agent, "familiarity", None),
+                "locations": getattr(self.agent, "locations", None), "contexts": getattr(self.agent, "last_context", None),
+            }
+        before = snapshot_digest(guarded_state())
+        if self.fitted is None:
+            self.fitted = train_summary(self.development)
+        isolated = deepcopy(self.adaptive).eval().requires_grad_(False)
+        reference = deepcopy(self.frozen).eval().requires_grad_(False)
+        result = assess(self.store.root / "diagnostics" / f"{index:08}", isolated, reference, self.saved, self,
+                        decisions, self.fitted)
+        if snapshot_digest(guarded_state()) != before:
+            raise RuntimeError("Evaluation changed lifetime state or a random-number stream.")
+        return result
+
+    def baseline(self):
+        if not self.pending_baseline:
+            return
+        self.store.check_budget((128 if self.args.skip_diagnostics else 256) * MIB)
+        before = perf_counter()
+        baseline = self.evaluation(0, 0)
+        if baseline is not None:
+            self.evaluations.append(baseline)
+        self.store.publish(self.state(0), {"type": "baseline", "decisions": 0, "episode": 0,
+            "diagnostic": baseline, "elapsedSeconds": perf_counter() - before})
+        self.pending_baseline = False
+
+    def train(self, replay, index):
+        start = perf_counter()
+        self.adaptive.train()
+        measurements = []
+        loaded = {}
+        for _ in range(self.args.optimizer_steps):
+            self_rows, dev = sample_sources(replay, index, self.args.train_every, self.development, self.training_rng)
+            active = []
+            for row in self_rows:
+                key = row["index"]
+                if key not in loaded:
+                    self.store.verify_experience(row)
+                    record = checkpoint.load(self.store.root / row["directory"] / "cache.pt", EPISODE_KIND)
+                    if record["source"] != "selfDirected" or record["index"] != key or record["inputs"] != self.inputs:
+                        raise ValueError("Replay cache is incompatible with the current lifetime.")
+                    loaded[key] = record["episode"]
+                active.append(loaded[key])
+            self.optimizer.zero_grad(set_to_none=True)
+            own, own_terms = step_loss(self.adaptive, active, self.saved["variance"], self.weights, self.training_rng)
+            historical, dev_terms = step_loss(self.adaptive, dev, self.saved["variance"], self.weights, self.training_rng)
+            rho = self.args.self_weight
+            loss = rho * own + (1. - rho) * historical
+            if not torch.isfinite(loss):
+                raise FloatingPointError("Nonfinite continual temporal objective.")
+            loss.backward()
+            norm = torch.nn.utils.clip_grad_norm_(self.adaptive.dynamics.parameters(), 5., error_if_nonfinite=True)
+            self.optimizer.step()
+            self.steps += 1
+            measurements.append({"step": self.steps, "total": loss.item(), "norm": norm.item(),
+                                 "selfLoss": own.item(), "developmentalLoss": historical.item(),
+                                 "selfEpisodes": [row["index"] for row in self_rows],
+                                 "developmentalEpisodes": [ep["id"] for ep in dev],
+                                 "selfTerms": own_terms, "developmentalTerms": dev_terms})
+        if not all(torch.isfinite(p).all() for p in self.adaptive.dynamics.parameters()):
+            raise FloatingPointError("Nonfinite temporal dynamics after continual update.")
+        self.adaptive.eval()
+        return {"steps": measurements, "seconds": perf_counter() - start}
+
+    @torch.no_grad()
+    def verify_capture(self, directory, index):
+        if directory.parent != self.store.root / "_capture":
+            raise ValueError("Only the lifetime host's capture directory is eligible for replay.")
+        log = read_json(directory / "worldmodel.json")
+        info = read_json(directory / "experience-verified.json")
+        retina = read_json(directory / "retina.json")
+        host = read_json(directory / "episode.json")
+        rows = info["transitions"]
+        n = len(rows)
+        if self.agent.online is None or self.agent.experience != rows or self.agent.initial != info["initial"]:
+            raise ValueError("Live tactile history disagrees with the verified host replay.")
+        if (host["controller"]["lifetimeEpisode"] != index - 1
+                or host["controller"]["lifetimeStart"] != self.agent.start_count
+                or host["controller"]["appearanceSeed"] != retina["seed"]
+                or log["motorReplay"] != "verified" or log["final"]["executed"] != self.agent.executed
+                or self.agent.executed - self.agent.start_count != n):
+            raise ValueError("The replay counters, host identity or retinal schedule disagree.")
+        raw = (directory / "retina.bin").read_bytes()
+        identity = sha256(raw).hexdigest()
+        if (retina["camera"] != CAMERA or retina["recordBytes"] != RECORD.itemsize or retina["count"] != n + 1
+                or len(raw) != (n + 1) * RECORD.itemsize or retina["sha256"] != identity or self.agent.retinal.hexdigest() != identity):
+            raise ValueError("Live retinal history disagrees with independent replay.")
+        pixels = np.frombuffer(raw, dtype=RECORD)
+        validate(pixels)
+        frames = tensors(pixels)
+        scenes, transforms = info["scenes"], info["transforms"]
+        if [scene is not None for scene in scenes] != frames.available.tolist() or len(transforms) != n:
+            raise ValueError("Host evaluator metadata has misaligned decision boundaries.")
+        public = {"initial": info["initial"], "transitions": rows}
+        data = replay_cache(self.base, f"self-{index:08}", public, frames, scenes, transforms) if n else None
+        if data is not None:
+            verify_online(self.agent, data)
+        return host, log, raw, retina, public, data
+
+    def archive(self, index, raw, retinal, public, data, log):
+        prefix = f"experiences/{index:08}"
+        directory = self.store.root / prefix
+        directory.mkdir()
+        choices = [{key: row[key] for key in ("decision", "selectedAction", "selectedScore", "selectionMechanism",
+                                               "randomExploration", "selectedCandidate")}
+                   for row in log["decisions"][:len(public["transitions"])]]
+        freeze_record(directory / "experience.json.gz", json_bytes({**public, "episode": index,
+            "lifetimeStart": self.agent.start_count, "retina": retinal, "choices": choices,
+            "prequential": self.agent.prequential_trace}))
+        freeze_record(directory / "retina.bin.gz", raw)
+        save_checkpoint(directory / "cache.pt", {"kind": EPISODE_KIND, "version": 1, "source": "selfDirected",
+                        "index": index, "inputs": self.inputs, "episode": {key: data[key] for key in LEARN_FIELDS}})
+        sync_directory(directory)
+        sync_directory(directory.parent)
+        entry = {"index": index, "count": len(data["actions"]), "directory": prefix,
+                 "fingerprints": {file.name: fingerprint(file) for file in sorted(directory.iterdir())}}
+        self.store.verify_experience(entry)
+        return entry
+
+    def retain_trace(self, source, index, archive):
+        link = f"traces/{index:08}"
+        directory = self.store.root / link
+        directory.mkdir()
+        for name in ("episode.json", "worldmodel.json", "experiment.json", "retina.json"):
+            freeze_record(directory / (name + ".gz"), (source / name).read_bytes())
+        if archive is not None:
+            for name in ("experience.json.gz", "retina.bin.gz"):
+                shutil.copyfile(self.store.root / archive["directory"] / name, directory / name)
+                sync_file(directory / name)
+        else:
+            freeze_record(directory / "retina.bin.gz", (source / "retina.bin").read_bytes())
+        checkpoint.save({"kind": "clydie-wm-paired-prequential", "version": 1, "predictions": self.agent.sealed},
+                        directory / "predictions.pt")
+        sync_file(directory / "predictions.pt")
+        temporal_file(directory / "adaptive-before.pt", self.saved, self.adaptive)
+        sync_directory(directory)
+        sync_directory(directory.parent)
+        return link
+
+    def commit(self, directory):
+        started = perf_counter()
+        index = self.store.index + 1
+        self.report("verifying")
+        host, log, raw, retinal, public, data = self.verify_capture(directory, index)
+        rows = public["transitions"]
+        n = len(rows)
+        episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], data["transform"].tolist(),
+                                          data["available"].tolist()) if n else {})
+        due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
+        retained = index == 1 or index % self.args.trace_every == 0 or bool(due) or host["ending"] not in (
+            "decision-limit", "motor-limit")
+        entry = self.archive(index, raw, retinal, public, data, log) if n else None
+        trace = self.retain_trace(directory, index, entry) if retained or not n else None
+        retrospective = None
+        if due and not self.args.skip_diagnostics:
+            with torch.no_grad():
+                if self.fitted is None:
+                    self.fitted = train_summary(self.development)
+                retrospective = {name: horizon_report(model, self.development, [data], fitted=self.fitted)["horizons"]
+                                 for name, model in zip(("adaptive", "frozen"), self.agent.temporal_models, strict=True)}
+                retrospective["checkpointBeforeEpisode"] = fingerprint(self.store.generation(index - 1))
+                retrospective["conditioning"] = "recorded actions, no intervening outcomes"
+        replay = retained_episodes([*self.replay, entry] if entry else self.replay, self.args.replay_decisions)
+        training = None
+        if index % self.args.train_every == 0:
+            if any(row["index"] > index - self.args.train_every for row in replay):
+                self.report("training")
+                training = self.train(replay, index)
+        diagnostic = self.evaluation(index, self.agent.executed) if due else None
+        if diagnostic is not None:
+            diagnostic["milestones"] = due
+            self.evaluations.append(diagnostic)
+        self.cumulative = merge_metrics(deepcopy(self.cumulative), episode_counts)
+        self.replay = replay
+        record = {"type": "episode", "episode": index, "decisions": self.agent.executed, "completed": n,
+                  "ending": host["ending"], "partialDecisions": len(host["decisions"]) - n,
+                  "motorCommands": len(host["trajectory"]["entries"]), "retinalScheduleSeed": retinal["seed"],
+                  "motorSha256": sha256(json_bytes([r["action"] for r in rows])).hexdigest(),
+                  "tactileSha256": sha256(json_bytes(rows)).hexdigest(), "retinalSha256": retinal["sha256"],
+                  "forecastSha256": self.agent.forecast_digest.hexdigest(), "experience": entry,
+                  "prospective": episode_counts, "training": training, "retrospective": retrospective,
+                  "trainingSkipped": ("no completed episodes in this interval"
+                                      if index % self.args.train_every == 0 and training is None else None),
+                  "diagnostic": diagnostic, "behavior": {**behavior(rows, log["decisions"]),
+                      "contactCategories": host["worldmodelBehavior"]["contactCategories"],
+                      "acceptedMaterialTransformations": host["worldmodelBehavior"]["acceptedMaterialTransformations"]},
+                  "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
+                  "trace": trace}
+        self.store.check_budget(8 * MIB)
+        self.store.publish(self.state(index), record)
+        self.agent.online = None
+        shutil.rmtree(directory)
+        return self.report("ready")
+
+    def report(self, phase):
+        from .lifetime_report import publish
+        return publish(self, phase)
+
+    def extend(self, kind, request):
+        common = ("version", "id", "kind")
+        if kind == "status":
+            fields(request, common)
+            self.baseline()
+            imminent = any(self.agent.executed < m <= self.agent.executed + self.args.episode_decisions
+                           for m in self.args.milestones)
+            self.store.check_budget((256 if imminent and not self.args.skip_diagnostics else 128) * MIB)
+            return {"status": self.report("ready")}
+        fields(request, (*common, "directory"))
+        return {"status": self.commit(Path(request["directory"]).resolve())}
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("output", "foundation", "bayes", "temporal", "cache", "stage15-cases"):
+        parser.add_argument("--" + name, type=lambda x: Path(x).resolve(), required=name != "stage15-cases")
+    for name, fallback in (("threads", 2), ("seed", 17), ("episode-decisions", 250), ("max-commands", 32768),
+                           ("train-every", 4), ("optimizer-steps", 8), ("replay-decisions", 50_000),
+                           ("trace-every", 40), ("retain-traces", 20), ("retain-diagnostics", 10),
+                           ("storage-mib", 4096), ("min-free-mib", 1024)):
+        parser.add_argument("--" + name, type=int, default=fallback)
+    parser.add_argument("--learning-rate", type=float, default=.0001)
+    parser.add_argument("--self-weight", type=float, default=.5)
+    parser.add_argument("--milestones", default="10000,50000,100000")
+    parser.add_argument("--skip-diagnostics", action="store_true")
+    parser.add_argument("--node", default="node")
+    args = parser.parse_args()
+    args.milestones = sorted({int(value) for value in args.milestones.split(",")})
+    if (min(args.threads, args.episode_decisions, args.max_commands, args.train_every, args.optimizer_steps,
+            args.trace_every, args.retain_traces, args.retain_diagnostics, args.storage_mib, *args.milestones) < 1
+            or not 0 <= args.seed <= 0x7fffffff or not 0 <= args.self_weight <= 1 or not 0 < args.learning_rate < 1
+            or args.min_free_mib < 0 or args.replay_decisions < args.episode_decisions
+            or args.episode_decisions > 2048 or args.max_commands > 32768
+            or (not args.skip_diagnostics and args.stage15_cases is None)):
+        parser.error("Invalid lifetime schedule, replay capacity, inputs, or storage configuration.")
+    config = {name: getattr(args, name) for name in ("threads", "seed", "episode_decisions", "max_commands",
+        "train_every", "optimizer_steps", "replay_decisions", "trace_every", "learning_rate", "self_weight",
+        "milestones", "skip_diagnostics")}
+    config.update(retainTraces=args.retain_traces, retainDiagnostics=args.retain_diagnostics,
+                  storageBytes=args.storage_mib * MIB, minFreeBytes=args.min_free_mib * MIB)
+    return args, config
+
+
+def main():
+    args, config = options()
+    torch.set_num_threads(args.threads)
+    args.output.mkdir(parents=True, exist_ok=True)
+    with writer_lock(args.output / ".writer.lock"):
+        store = Store(args.output, config)
+        try:
+            runner = Lifetime(args, store, config)
+            serve(runner.agent, runner.extend)
+            runner.report("stopped")
+        except (OSError, RuntimeError, ValueError, FloatingPointError) as error:
+            atomic_bytes(args.output / "failure.json", json_bytes({"error": str(error), "lastCompleteGeneration": store.index}))
+            raise
+        finally:
+            store.db.close()
+
+
+if __name__ == "__main__":
+    main()

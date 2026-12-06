@@ -1,0 +1,358 @@
+{
+  "stage": "2.5",
+  "kind": "engineering-smoke",
+  "inputs": {
+    "foundation": "341adab3d2d77557f143c7a89bb8a6486bfa9bb50863e7e85f47f9cdcfc3881d",
+    "temporal": "dd908499182f7c1c137f39ed5a7be236e3cd5b3e0d648e038297be526a735776",
+    "cache": "5fc7bad7fc5437e49e7b45c7e0818e9a9d3796b16b19ce55aa9e8070d32456c5",
+    "bayes": "a368208acf51d7f2e860ddd4866685d1f00e5e134a41ae92e9783837ec0edc19",
+    "diagnosticCases": "5c78a1108b3080e3d3d943b74751f47941ee753d137e64046514c117dc78d0aa"
+  },
+  "configuration": {
+    "threads": 2,
+    "seed": 17,
+    "episode_decisions": 250,
+    "max_commands": 32768,
+    "train_every": 4,
+    "optimizer_steps": 8,
+    "replay_decisions": 50000,
+    "trace_every": 40,
+    "learning_rate": 0.0001,
+    "self_weight": 0.5,
+    "milestones": [
+      1000
+    ],
+    "skip_diagnostics": false,
+    "retainTraces": 20,
+    "retainDiagnostics": 10,
+    "storageBytes": 4294967296,
+    "minFreeBytes": 1073741824
+  },
+  "committed": {
+    "episodes": 4,
+    "decisions": 1000,
+    "optimizerSteps": 8,
+    "posteriorObservations": 17000,
+    "replay": {
+      "episodes": 4,
+      "decisions": 1000,
+      "capacity": 50000,
+      "oldest": 1,
+      "newest": 4
+    }
+  },
+  "prospective": {
+    "all": {
+      "tactileMSE": {
+        "count": 1000,
+        "adaptive": 0.11235258143860846,
+        "frozen": 0.11235258143860846
+      },
+      "sharedDecoderMSE": {
+        "count": 1000,
+        "adaptive": 0.03137435867963359,
+        "frozen": 0.03137435867963359
+      },
+      "handModeError": {
+        "count": 1000,
+        "adaptive": 0.097,
+        "frozen": 0.097
+      },
+      "handModeCrossEntropy": {
+        "count": 1000,
+        "adaptive": 0.2144994425084442,
+        "frozen": 0.2144994425084442
+      },
+      "visualEmbeddingMSE": {
+        "count": 991,
+        "adaptive": 0.12617570113223578,
+        "frozen": 0.12617570113223578
+      },
+      "visualFieldMSE": {
+        "count": 991,
+        "adaptive": 0.01225442875158761,
+        "frozen": 0.01225442875158761
+      },
+      "snapAcquiredAccuracy": {
+        "count": 1000,
+        "adaptive": 0.977,
+        "frozen": 0.977
+      },
+      "snapLostAccuracy": {
+        "count": 1000,
+        "adaptive": 0.984,
+        "frozen": 0.984
+      },
+      "gripAcquiredAccuracy": {
+        "count": 52,
+        "adaptive": 0.9038461538461539,
+        "frozen": 0.9038461538461539
+      },
+      "gripFailedAccuracy": {
+        "count": 52,
+        "adaptive": 0.8653846153846154,
+        "frozen": 0.8653846153846154
+      }
+    },
+    "opticalChange": {
+      "tactileMSE": {
+        "count": 178,
+        "adaptive": 0.03370165625545249,
+        "frozen": 0.03370165625545249
+      },
+      "sharedDecoderMSE": {
+        "count": 178,
+        "adaptive": 0.029165265391047083,
+        "frozen": 0.029165265391047083
+      },
+      "handModeError": {
+        "count": 178,
+        "adaptive": 0.0,
+        "frozen": 0.0
+      },
+      "handModeCrossEntropy": {
+        "count": 178,
+        "adaptive": 0.07210616840394947,
+        "frozen": 0.07210616840394947
+      },
+      "visualEmbeddingMSE": {
+        "count": 178,
+        "adaptive": 0.6687295634438987,
+        "frozen": 0.6687295634438987
+      },
+      "visualFieldMSE": {
+        "count": 178,
+        "adaptive": 0.06713167415458311,
+        "frozen": 0.06713167415458311
+      },
+      "snapAcquiredAccuracy": {
+        "count": 178,
+        "adaptive": 0.9044943820224719,
+        "frozen": 0.9044943820224719
+      },
+      "snapLostAccuracy": {
+        "count": 178,
+        "adaptive": 0.9382022471910112,
+        "frozen": 0.9382022471910112
+      }
+    },
+    "restoredVision": {
+      "tactileMSE": {
+        "count": 5,
+        "adaptive": 0.09234490729868412,
+        "frozen": 0.09234490729868412
+      },
+      "sharedDecoderMSE": {
+        "count": 5,
+        "adaptive": 0.1200977697968483,
+        "frozen": 0.1200977697968483
+      },
+      "handModeError": {
+        "count": 5,
+        "adaptive": 0.0,
+        "frozen": 0.0
+      },
+      "handModeCrossEntropy": {
+        "count": 5,
+        "adaptive": 0.06074067987501621,
+        "frozen": 0.06074067987501621
+      },
+      "visualEmbeddingMSE": {
+        "count": 5,
+        "adaptive": 0.020237368624657394,
+        "frozen": 0.020237368624657394
+      },
+      "visualFieldMSE": {
+        "count": 5,
+        "adaptive": 0.02221390784252435,
+        "frozen": 0.02221390784252435
+      },
+      "snapAcquiredAccuracy": {
+        "count": 5,
+        "adaptive": 0.2,
+        "frozen": 0.2
+      },
+      "snapLostAccuracy": {
+        "count": 5,
+        "adaptive": 1.0,
+        "frozen": 1.0
+      }
+    }
+  },
+  "diagnostics": [
+    {
+      "decisions": 0,
+      "directory": "diagnostics/00000000",
+      "snapshot": "bfccdc13757a824b586ffdf674b9bc626b391456c809dfa56abdfc2181f7fa5e",
+      "untouchedSharedMSE": {
+        "count": 114,
+        "mean": 0.011111715449052945
+      },
+      "naturalGap": {
+        "count": 16,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 1.6512098002713174,
+            "visualFieldMSE": 0.13110104980296455
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.4991599997738376,
+            "visualFieldMSE": 0.10276938704191707
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.5818571756826714,
+            "visualFieldMSE": 0.10237626534944866
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.3898453270085156,
+            "visualFieldMSE": 0.10173773416318
+          }
+        }
+      },
+      "retentionPairs": 36,
+      "transferPairs": 12,
+      "retentionFourStep": {
+        "pairs": 36,
+        "actualContrastNorm": 5.84471321105957,
+        "predictedContrastNorm": 1.1241553131904867,
+        "contrastNormRatio": 0.1669202986542374,
+        "directionalAgreement": 0.006134248758665205,
+        "relativeContrastError": 1.0552183931800903,
+        "correctAssignment": 0.5
+      },
+      "transferFourStep": {
+        "pairs": 12,
+        "actualContrastNorm": 13.44028107325236,
+        "predictedContrastNorm": 0.48296401153008145,
+        "contrastNormRatio": 0.03586530720620131,
+        "directionalAgreement": 0.7214158344647251,
+        "relativeContrastError": 0.9754241955233226,
+        "correctAssignment": 1.0
+      }
+    },
+    {
+      "decisions": 1000,
+      "directory": "diagnostics/00000004",
+      "snapshot": "8940f32dcff636e2a2528d0e8d4d387faf696ad89dab41527f4d1cf5268f0f00",
+      "untouchedSharedMSE": {
+        "count": 114,
+        "mean": 0.010565778224222493
+      },
+      "naturalGap": {
+        "count": 16,
+        "scores": {
+          "persistence": {
+            "visualEmbeddingMSE": 1.6512098002713174,
+            "visualFieldMSE": 0.13110104980296455
+          },
+          "evidenceConditioned": {
+            "visualEmbeddingMSE": 0.5041161437984556,
+            "visualFieldMSE": 0.1021130534936674
+          },
+          "observerWithoutFieldCorrection": {
+            "visualEmbeddingMSE": 0.5824350888142362,
+            "visualFieldMSE": 0.10192435118369758
+          },
+          "openLoop": {
+            "visualEmbeddingMSE": 0.38487406726926565,
+            "visualFieldMSE": 0.10057210811646655
+          }
+        }
+      },
+      "retentionPairs": 36,
+      "transferPairs": 12,
+      "retentionFourStep": {
+        "pairs": 36,
+        "actualContrastNorm": 5.84471321105957,
+        "predictedContrastNorm": 1.0561768780979846,
+        "contrastNormRatio": 0.155492216410102,
+        "directionalAgreement": 0.0002121990800163879,
+        "relativeContrastError": 1.0521167667318283,
+        "correctAssignment": 0.5
+      },
+      "transferFourStep": {
+        "pairs": 12,
+        "actualContrastNorm": 13.44028107325236,
+        "predictedContrastNorm": 0.4840416746834914,
+        "contrastNormRatio": 0.03590434441382797,
+        "directionalAgreement": 0.750083536097551,
+        "relativeContrastError": 0.9741115369978548,
+        "correctAssignment": 1.0
+      },
+      "milestones": [
+        1000
+      ]
+    }
+  ],
+  "benchmark": {
+    "hardware": "Cloud CPU environment with four CPUs of quota",
+    "episodes1to3DecisionsPerSecondIncludingReplay": 43.11223581563334,
+    "captureSeconds": 18.718,
+    "optimizerIntervalSeconds": 1.8101864340005704,
+    "selfBatchesWithoutCompleteGap": 2,
+    "workerPeakResidentBytes": 868954112,
+    "totalBytes": 179479379,
+    "activeReplayBytes": 12228139
+  },
+  "partialMotorLimitTest": {
+    "completedDecisions": 16,
+    "partialDecisions": 1
+  },
+  "interruptedVsUninterrupted": {
+    "committedDecisions": 120,
+    "episodes": 5,
+    "optimizerSteps": 8,
+    "interruptedBeforePublishing": 4,
+    "replayEpisodeIndices": [
+      3,
+      4,
+      5
+    ],
+    "motorTactileRetinalAndForecastHashesIdentical": true,
+    "replayManifestIdentical": true,
+    "optimizerBayesianAndModelTensorsBitwiseEqual": true,
+    "laterProspective": {
+      "tactileMSE": [
+        24,
+        1.9282709192484617,
+        2.2210520021617413
+      ],
+      "sharedDecoderMSE": [
+        24,
+        0.08896551234647632,
+        0.09520094748586416
+      ],
+      "handModeError": [
+        24,
+        2.0,
+        4.0
+      ],
+      "handModeCrossEntropy": [
+        24,
+        6.919697977602482,
+        7.776741158217192
+      ],
+      "visualEmbeddingMSE": [
+        24,
+        5.421464808078781,
+        5.51230374041188
+      ],
+      "visualFieldMSE": [
+        24,
+        0.393736188976618,
+        0.39590753045558813
+      ],
+      "snapAcquiredAccuracy": [
+        24,
+        24.0,
+        24.0
+      ],
+      "snapLostAccuracy": [
+        24,
+        24.0,
+        24.0
+      ]
+    },
+    "elapsedSeconds": 24.432195130000764
+  }
+}

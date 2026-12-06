@@ -367,14 +367,17 @@ class Agent:
                 **motor_rng,
             }, self.resume)
         elif self.resume and (self.bayes or self.durable):
-            checkpoint.save({
-                "kind": self.checkpoint_kind(), "version": 1, "base": self.base_fingerprint,
-                "initialized": self.initial_fingerprint, "settings": self.settings,
-                "posterior": self.bayes.state_dict() if self.bayes else None,
-                "rng": self.rng.getstate(), "torchRng": torch.get_rng_state(), "replayRng": self.generator.get_state(),
-                "executed": self.executed, "updateSteps": self.steps,
-                **motor_rng,
-            }, self.resume)
+            checkpoint.save(self.policy_state(), self.resume)
+
+    def policy_state(self):
+        return {
+            "kind": self.checkpoint_kind(), "version": 1, "base": self.base_fingerprint,
+            "initialized": self.initial_fingerprint, "settings": self.settings,
+            "posterior": self.bayes.state_dict() if self.bayes else None,
+            "rng": self.rng.getstate(), "torchRng": torch.get_rng_state(), "replayRng": self.generator.get_state(),
+            "executed": self.executed, "updateSteps": self.steps,
+            **({"motorRng": self.motor_rng.get_state()} if self.repertoire else {}),
+        }
 
     def checkpoint_kind(self):
         if self.bayes:
@@ -382,7 +385,9 @@ class Agent:
         return "clydie-wm-continual" if self.replay else "clydie-wm-frozen-play"
 
     def restore(self):
-        value = checkpoint.load(self.resume, self.checkpoint_kind())
+        self.restore_policy(checkpoint.load(self.resume, self.checkpoint_kind()))
+
+    def restore_policy(self, value):
         if value["base"] != self.base_fingerprint or value["settings"] != self.settings:
             raise ValueError("Continual checkpoint model or settings differ. Use --fresh-start or a different --resume path.")
         if self.bayes:
@@ -414,7 +419,7 @@ class Agent:
         return result
 
 
-def serve(agent):
+def serve(agent, extension=None):
     active = False
     last_id = -1
     for line in sys.stdin:
@@ -427,7 +432,11 @@ def serve(agent):
             raise ValueError("Expected a new request id.")
         last_id = message["id"]
         response = {"version": VERSION, "id": message["id"], "kind": kind}
-        if kind == "reset":
+        if extension is not None and kind in ("status", "commit"):
+            if active:
+                raise ValueError("Finish the active episode before accessing the lifetime.")
+            response.update(extension(kind, message))
+        elif kind == "reset":
             fields(message, (*common, "sensoryVersion", "observation"), ("logMode", "visual"))
             if message["sensoryVersion"] != SENSORY_VERSION:
                 raise ValueError("Unsupported tactile sensory version.")
