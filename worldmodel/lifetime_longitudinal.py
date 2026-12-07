@@ -505,7 +505,7 @@ def page(report, prefix):
                 charts[title] = {k: [row.get(k) for row in rows] for k in ("adaptive", "frozen")}
                 charts[title + " · relative"] = {"paired relative improvement": [row.get("relativeImprovement") for row in rows]}
     for name in ("meanSelectedInformationGain", "meanSelectedFamiliarity", "contactFraction", "failedFraction",
-                 "revisitFraction", "actionEntropyBits", "meanWorkspaceCellsPerEpisode"):
+                 "revisitFraction", "meanWorkspaceCellsPerEpisode"):
         charts[name] = {name: [w["behaviorRates"][name] for w in report["windows"]]}
     for name in ("fold", "flip", "unfold", "episodeTransformationFraction"):
         charts[name] = {name: [w["material"].get(name) for w in report["windows"]]}

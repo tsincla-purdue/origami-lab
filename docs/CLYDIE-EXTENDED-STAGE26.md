@@ -60,7 +60,7 @@ Use the verified backup before authorizing the extension. Run these commands in 
 ```bash
 sha256sum -c "$backup.sha256"
 preflight=$(mktemp -d "$HOME/clydie-preflight.XXXXXX")
-git -C "$repo" fetch origin codex/clydie-stage26
+git -C "$repo" fetch origin refs/pull/60/head
 git -C "$repo" worktree add --detach "$preflight/code" FETCH_HEAD
 tar -xf "$backup" -C "$preflight"
 tar -C "$preflight" -df "$backup"
