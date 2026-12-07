@@ -2,6 +2,7 @@
 
 import base64
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -137,6 +138,7 @@ class LifetimeDurabilityTests(unittest.TestCase):
 
     def test_unpublished_generation_and_torn_metric_tail_do_not_duplicate(self):
         store = Store(self.root, self.config)
+        store.prepare()
         try:
             store.publish(self.state(0), {"episode": 0})
             with patch.dict(os.environ, {"CLYDIE_TEST_INTERRUPT_GENERATION": "1"}), patch(
@@ -148,11 +150,12 @@ class LifetimeDurabilityTests(unittest.TestCase):
         with (self.root / "metrics.jsonl").open("ab") as stream:
             stream.write(b'{"incomplete":')
         resumed = Store(self.root, self.config)
+        resumed.prepare()
         try:
             self.assertEqual(resumed.index, 0)
             self.assertFalse(resumed.generation(1).exists())
             resumed.publish(self.state(1), {"episode": 1})
-            self.assertEqual((self.root / "metrics.jsonl").read_text().splitlines(), ['{"episode":0}', '{"episode":1}'])
+            self.assertEqual([json.loads(line)["episode"] for line in (self.root / "metrics.jsonl").read_text().splitlines()], [0, 1])
         finally:
             resumed.db.close()
 
@@ -163,6 +166,7 @@ class LifetimeDurabilityTests(unittest.TestCase):
                 with writer_lock(lock):
                     pass
             store = Store(self.root, self.config)
+            store.prepare()
             try:
                 for n in range(3):
                     store.publish(self.state(n), {"episode": n})
@@ -171,6 +175,7 @@ class LifetimeDurabilityTests(unittest.TestCase):
             finally:
                 store.db.close()
             recovered = Store(self.root, self.config)
+            recovered.prepare()
             try:
                 self.assertEqual(recovered.index, 1)
                 self.assertEqual(len(list(recovered.journal())), 2)
@@ -181,6 +186,7 @@ class LifetimeDurabilityTests(unittest.TestCase):
 
     def test_metric_view_rebuilds_from_a_committed_journal(self):
         store = Store(self.root, self.config)
+        store.prepare()
         try:
             for n in range(3):
                 store.publish(self.state(n), {"episode": n})
@@ -189,8 +195,9 @@ class LifetimeDurabilityTests(unittest.TestCase):
         stream = self.root / "metrics.jsonl"
         stream.write_bytes(b'{"episode":0}\n{"episode":')
         recovered = Store(self.root, self.config)
+        recovered.prepare()
         try:
             self.assertEqual(recovered.index, 2)
-            self.assertEqual(stream.read_text().splitlines(), ['{"episode":0}', '{"episode":1}', '{"episode":2}'])
+            self.assertEqual([json.loads(line)["episode"] for line in stream.read_text().splitlines()], [0, 1, 2])
         finally:
             recovered.db.close()

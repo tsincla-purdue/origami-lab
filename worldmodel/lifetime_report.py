@@ -30,13 +30,14 @@ def publish(runtime, phase):
         "replay": {"episodes": len(replay), "decisions": sum(row["count"] for row in replay),
                    "capacity": runtime.args.replay_decisions,
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
-        "disk": store.usage(), "workerPeakResidentBytes": peak_rss(),
+        "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
             "ending", "completed", "partialDecisions", "behavior", "captureSeconds", "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
         "rollingProspectiveLastTenEpisodes": rates(rolling), "cumulativeProspective": rates(active["cumulative"]),
         "evaluations": list(active["evaluations"]),
+        "target": runtime.args.run_target,
     }
     if current.get("captureSeconds"):
         status["explorationDecisionsPerSecond"] = current["completed"] / current["captureSeconds"]

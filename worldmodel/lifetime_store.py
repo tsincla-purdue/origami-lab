@@ -8,6 +8,7 @@ import shutil
 import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
+from time import perf_counter
 
 import torch
 
@@ -101,18 +102,38 @@ def retained_episodes(episodes, capacity):
 
 
 class Store:
-    def __init__(self, root, config):
+    def __init__(self, root, config, *, existing=False):
         self.root, self.config = Path(root), config
-        for name in ("generations", "experiences", "traces", "diagnostics", "failures", "_capture"):
-            (self.root / name).mkdir(exist_ok=True)
-        self.db = sqlite3.connect(self.root / "lifetime.sqlite3")
+        path = self.root / "lifetime.sqlite3"
+        if existing and not path.is_file():
+            raise ValueError("An administrative operation requires an existing lifetime ledger.")
+        self.db = sqlite3.connect(path)
         self.db.execute("PRAGMA synchronous=FULL")
-        self.db.execute("CREATE TABLE IF NOT EXISTS ledger (idx INTEGER PRIMARY KEY, state_hash TEXT NOT NULL, record BLOB NOT NULL)")
-        self.db.commit()
         self.index = -1
         self.active = None
         self.previous = None
-        self.recover()
+        self.recovery_required = False
+        self.recovery_errors = []
+        self.disk_measurement = None
+        self.initialized = self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger'").fetchone() is not None
+        if self.initialized:
+            self.scan()
+
+    def prepare(self):
+        """Repair mutable views only after the caller validates the inputs and plan."""
+        for name in ("generations", "experiences", "traces", "diagnostics", "failures", "_capture", "specimens"):
+            (self.root / name).mkdir(exist_ok=True)
+        if not self.initialized:
+            with self.db:
+                self.db.execute("CREATE TABLE ledger (idx INTEGER PRIMARY KEY, state_hash TEXT NOT NULL, record BLOB NOT NULL)")
+            self.initialized = True
+        if self.recovery_required:
+            print("Recovered previous complete generation. " + " ".join(self.recovery_errors), file=sys.stderr)
+            with self.db:
+                self.db.execute("DELETE FROM ledger WHERE idx > ?", (self.index,))
+        self.repair_stream()
+        self.collect()
 
     def journal(self, first=0):
         return self.db.execute("SELECT idx, record FROM ledger WHERE idx >= ? ORDER BY idx", (first,))
@@ -127,9 +148,10 @@ class Store:
             if not file.is_file() or fingerprint(file) != identity:
                 raise ValueError(f"Changed or missing verified replay artifact {file}.")
 
-    def recover(self):
+    def scan(self):
         rows = list(self.db.execute("SELECT idx, state_hash FROM ledger ORDER BY idx DESC LIMIT 2"))
         valid, errors = [], []
+        verified = set()
         for index, digest in rows:
             try:
                 path = self.generation(index)
@@ -139,7 +161,10 @@ class Store:
                 if state["index"] != index:
                     raise ValueError("Checkpoint generation index disagrees.")
                 for row in state["replay"]:
-                    self.verify_experience(row)
+                    identity = (row["directory"], tuple(sorted(row["fingerprints"].items())))
+                    if identity not in verified:
+                        self.verify_experience(row)
+                        verified.add(identity)
                 valid.append((index, state))
             except (ValueError, OSError, RuntimeError, EOFError) as error:
                 errors.append(f"generation {index}: {error}")
@@ -148,16 +173,11 @@ class Store:
         if valid:
             self.index, self.active = valid[0]
             self.previous = valid[1][1] if len(valid) > 1 else None
-            if self.active["configuration"] != self.config:
-                raise ValueError("Resume with the original lifetime configuration.")
-            if rows[0][0] != self.index:
-                print("Recovered previous complete generation. " + " ".join(errors), file=sys.stderr)
-                with self.db:
-                    self.db.execute("DELETE FROM ledger WHERE idx > ?", (self.index,))
-        self.repair_stream()
-        self.collect()
+            self.recovery_required = rows[0][0] != self.index
+            self.recovery_errors = errors
 
     def publish(self, state, record):
+        started = perf_counter()
         index = state["index"]
         if index != self.index + 1:
             raise ValueError("Lifetime generations must advance one completed episode at a time.")
@@ -171,6 +191,7 @@ class Store:
         digest = fingerprint(path)
         if os.getenv("CLYDIE_TEST_INTERRUPT_GENERATION") == str(index):
             os._exit(86)
+        record["checkpointSeconds"] = perf_counter() - started
         raw = json_bytes(record)
         with self.db:
             self.db.execute("INSERT INTO ledger VALUES (?, ?, ?)", (index, digest, raw))
@@ -207,7 +228,7 @@ class Store:
                         shutil.rmtree(path)
                     else:
                         path.unlink()
-        for folder, limit in (("traces", self.config["retainTraces"]), ("diagnostics", self.config["retainDiagnostics"])):
+        for folder, limit in (("traces", self.config["retainTraces"]), ("diagnostics", None), ("specimens", None)):
             directory = self.root / folder
             aged = []
             for path in sorted(directory.iterdir()):
@@ -216,8 +237,9 @@ class Store:
                         shutil.rmtree(path)
                     else:
                         aged.append(path)
-            for path in aged[:-limit]:
-                shutil.rmtree(path)
+            if limit is not None:
+                for path in aged[:-limit]:
+                    shutil.rmtree(path)
 
     def recover_captures(self):
         # Only the current writer can move abandoned capture directories.
@@ -232,9 +254,21 @@ class Store:
                 shutil.rmtree(path)
 
     def usage(self):
-        used = sum(file.stat().st_size for file in self.root.rglob("*") if file.is_file())
-        return {"usedBytes": used, "freeBytes": shutil.disk_usage(self.root).free,
-                "limitBytes": self.config["storageBytes"], "minFreeBytes": self.config["minFreeBytes"]}
+        used, seen = 0, set()
+        for file in self.root.rglob("*"):
+            if file.is_file():
+                stat = file.stat()
+                key = (stat.st_dev, stat.st_ino)
+                if key not in seen:
+                    seen.add(key)
+                    used += stat.st_size
+        self.disk_measurement = {"usedBytes": used, "freeBytes": shutil.disk_usage(self.root).free,
+                                 "limitBytes": self.config["storageBytes"], "minFreeBytes": self.config["minFreeBytes"],
+                                 "measuredAtGeneration": self.index}
+        return self.disk_measurement
+
+    def reported_usage(self):
+        return self.disk_measurement if self.disk_measurement is not None else self.usage()
 
     def check_budget(self, margin):
         disk = self.usage()

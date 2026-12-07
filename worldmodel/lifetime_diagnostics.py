@@ -1,5 +1,6 @@
 """Read-only retention, transfer, and retrospective lifetime assessments."""
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -47,6 +48,8 @@ def assess(root, model, reference, saved, controller, decisions, fitted):
         subprocess.run(command, cwd=project, stdout=sys.stderr, check=True, timeout=600)
         outputs[name] = evaluate_pairs(model, directory / "forecast-input.json", directory / "forecasts.json",
                                        directory / "trials.json", identity)
+        if name == "retention" and os.getenv("CLYDIE_TEST_INTERRUPT_DIAGNOSTIC") == str(decisions):
+            os._exit(90)
         if decisions:
             outputs[name]["frozenComparison"] = evaluate_pairs(reference, directory / "forecast-input.json",
                 directory / "reference-forecasts.json", directory / "trials.json",

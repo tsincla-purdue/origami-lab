@@ -173,6 +173,10 @@ export async function createPlayer(options) {
             throw new Error('Expected one motor choice and its score log.');
           }
           logs.push({decision: logs.length, ...log});
+          if (lifetime && logs.length === 2
+              && process.env.CLYDIE_TEST_INTERRUPT_CAPTURE === String(boundary.episodeIndex + 1)) {
+            process.exit(89);
+          }
           return {raw};
         },
       }, {maxDecisions: boundary.maxDecisions ?? maxDecisions, maxCommands,
