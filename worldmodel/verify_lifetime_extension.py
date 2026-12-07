@@ -13,7 +13,7 @@ from time import perf_counter, sleep
 
 from . import checkpoint
 from .bayes_init import fingerprint
-from .lifetime_extension import history
+from .lifetime_extension import history, recovery_history
 from .lifetime_store import KIND
 from .verify_lifetime_resume import committed, compare
 
@@ -80,10 +80,62 @@ def verify_analysis(lifetime, output, expected_decisions):
     return data
 
 
+def verify_authorization_anchor(output, run):
+    intact, damaged = (output / label for label in ("anchor-intact", "anchor-damaged"))
+    # The fourth episode is seven decisions long and triggers an optimizer update.
+    original = ["--decisions", "43", "--milestones", "43", "--storage-mib", "4096", "--skip-diagnostics"]
+    plan = ["--decisions", "67", "--milestones", "43,55,67", "--storage-mib", "8192", "--skip-diagnostics"]
+    run(intact, "anchor-create", original)
+    run(intact, "anchor-authorize", [*plan, "--authorize-extension", "--from-decisions", "43"],
+        environment={"CLYDIE_TEST_INTERRUPT_EXTENSION": "after"}, failure=88)
+
+    def provenance(root):
+        with sqlite3.connect(root / "lifetime.sqlite3") as db:
+            return list(db.execute("SELECT seq, record FROM extensions")), recovery_history(db)
+
+    authorizations, events = provenance(intact)
+    assert not events and len(authorizations) == 1
+    authorization = json.loads(authorizations[0][1])
+    assert authorization["generation"] == 4 and authorization["decisions"] == 43
+    shutil.copytree(intact, damaged)
+    anchor = damaged / "generations/00000004.pt"
+    original_hash = fingerprint(anchor)
+    assert original_hash == authorization["checkpointSha256"]
+    anchor.write_bytes(b"corrupt authorization anchor")
+    run(damaged, "anchor-validate-without-repair", [*plan, "--validate-plan"])
+    assert provenance(damaged) == (authorizations, [])
+    assert committed(damaged)[-1]["decisions"] == 43
+    run(damaged, "anchor-interrupt-regeneration-publication", plan,
+        environment={"CLYDIE_TEST_INTERRUPT_GENERATION": "4"}, failure="code 86")
+    records, events = provenance(damaged)
+    assert records == authorizations and len(events) == 1 and events[0]["event"] == "anchorFallback"
+    assert events[0]["originalCheckpointSha256"] == original_hash
+    assert events[0]["fallbackGeneration"] == 3 and committed(damaged)[-1]["decisions"] == 36
+    run(damaged, "anchor-regenerate", plan, environment={"CLYDIE_TEST_INTERRUPT_CAPTURE": "5"}, failure=89)
+    sleep(1)
+    records, events = provenance(damaged)
+    assert records == authorizations and len(events) == 2 and events[1]["event"] == "anchorRegenerated"
+    assert events[1]["originalCheckpointSha256"] == original_hash and events[1]["fallbackSequence"] == events[0]["sequence"]
+    assert events[1]["decisions"] == 43 and events[1]["regeneratedCheckpointSha256"] == fingerprint(anchor)
+    a = checkpoint.load(intact / "generations/00000004.pt", KIND)
+    b = checkpoint.load(anchor, KIND)
+    compare(scientific(a), scientific(b))
+    run(intact, "anchor-intact-complete", plan)
+    run(damaged, "anchor-recovered-complete", plan)
+    keys = ("decisions", "completed", "motorSha256", "tactileSha256", "retinalSha256", "forecastSha256", "experience")
+    for expected, regenerated in zip(committed(intact)[1:], committed(damaged)[1:], strict=True):
+        compare({key: expected[key] for key in keys}, {key: regenerated[key] for key in keys})
+    a, b = (checkpoint.load(root / "generations/00000006.pt", KIND) for root in (intact, damaged))
+    compare(a, b)
+    assert provenance(damaged) == (authorizations, events)
+    return events
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output", "foundation", "bayes", "temporal", "cache", "stage15-cases", "legacy-repo"):
         parser.add_argument("--" + name, type=lambda x: Path(x).resolve(), required=True)
+    parser.add_argument("--anchor-only", action="store_true", help="Run only the authorization-anchor recovery case.")
     args = parser.parse_args()
     args.output.mkdir(parents=True)
     project = Path(__file__).resolve().parent.parent
@@ -112,6 +164,11 @@ def main():
         elif not result.returncode or (isinstance(failure, int) and result.returncode != failure) or (
                 isinstance(failure, str) and failure not in log.read_text()):
             raise AssertionError(f"Unexpected result for {label}: {result.returncode}. {log.read_text()[-2500:]}")
+
+    if args.anchor_only:
+        print(json.dumps({"anchorRecovery": verify_authorization_anchor(args.output, run), "wallSeconds": timings}),
+              flush=True)
+        return
 
     reference, extended = (args.output / name for name in ("reference", "extended"))
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -193,7 +250,8 @@ def main():
     assert_equivalence(args.output)
     extended_report = verify_analysis(extended, args.output / "extended-analysis", 60)
     assert len(extended_report["extensions"]) == 1
-    summary = {"decisions": 60, "episodes": 5, "optimizerSteps": 8, "diagnosticDecisions": [0, 24, 36, 60],
+    anchor_summary = verify_authorization_anchor(args.output, run)
+    summary = {"authorizationAnchorRecovery": anchor_summary, "decisions": 60, "episodes": 5, "optimizerSteps": 8, "diagnosticDecisions": [0, 24, 36, 60],
                "bitwiseScientificEquivalenceWithUninterruptedStage25": True, "allInterruptionPointsRecovered": True,
                "checkpointFallbackAcrossExtension": True, "rejectionsPreservedJournalAndCheckpoints": True,
                "legacyResumeAndSpecimenArchivalVerified": True, "analysisLeftSourceArtifactsUntouched": True,

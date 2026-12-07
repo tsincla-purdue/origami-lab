@@ -3,7 +3,6 @@ import {once} from 'node:events';
 import {resolve} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {parseArgs} from 'node:util';
-import {createPlayer} from './worldmodel-bridge.mjs';
 
 const numbers = {
   threads: '2', seed: '17', 'episode-decisions': '250', 'max-commands': '32768',
@@ -54,6 +53,7 @@ if (admin.length) {
 let stop = false;
 for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => { stop = true; });
 const allowed = Number(values['episode-decisions']);
+const {createPlayer} = await import('./worldmodel-bridge.mjs');
 const player = await createPlayer({
   visuotactile: true, seed: Number(values.seed), output: resolve(root, '_capture'),
   model: resolve(values.foundation), bayes: resolve(values.bayes),
@@ -63,7 +63,7 @@ const player = await createPlayer({
 try {
   let {status} = await player.lifetimeStatus();
   while (!stop && status.decisions < target) {
-    const cap = Math.min(allowed, target - status.decisions);
+    const cap = Math.min(allowed, target - status.decisions, status.recoveryEpisodeDecisions ?? Infinity);
     const episode = await player.playEpisode(undefined, undefined, 'compact', {
       episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap,
     });

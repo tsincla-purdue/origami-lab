@@ -25,6 +25,48 @@ def history(db):
     return [json.loads(raw) for raw, in db.execute("SELECT record FROM extensions ORDER BY seq")]
 
 
+def recovery_history(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='anchor_recoveries'").fetchone() is None:
+        return []
+    return [dict(json.loads(raw), sequence=seq)
+            for seq, raw in db.execute("SELECT seq, record FROM anchor_recoveries ORDER BY seq")]
+
+
+def record_anchor_fallback(db, index, errors):
+    """Journal the loss in the same transaction as rolling back the committed ledger."""
+    downstream = {idx: (digest, json.loads(raw)) for idx, digest, raw in db.execute(
+        "SELECT idx, state_hash, record FROM ledger WHERE idx > ?", (index,))}
+    fingerprint = db.execute("SELECT state_hash FROM ledger WHERE idx=?", (index,)).fetchone()[0]
+    for authorization, record in enumerate(history(db), 1):
+        generation = record["generation"]
+        if generation not in downstream:
+            continue
+        displaced, episode = downstream[generation]
+        db.execute("CREATE TABLE IF NOT EXISTS anchor_recoveries (seq INTEGER PRIMARY KEY, record TEXT NOT NULL)")
+        append_recovery(db, {
+            "event": "anchorFallback", "authorizationSequence": authorization,
+            "generation": generation, "decisions": record["decisions"],
+            "originalCheckpointSha256": record["checkpointSha256"], "displacedCheckpointSha256": displaced,
+            "fallbackGeneration": index, "fallbackCheckpointSha256": fingerprint,
+            "reason": errors,
+            "expectedEpisode": {key: episode[key] for key in (
+                "decisions", "completed", "ending", "partialDecisions", "retinalScheduleSeed",
+                "motorSha256", "tactileSha256", "retinalSha256", "forecastSha256")},
+        })
+
+
+def pending_anchor_recoveries(db, generation):
+    events = recovery_history(db)
+    finished = {event["fallbackSequence"] for event in events if event["event"] == "anchorRegenerated"}
+    return [event for event in events if event["event"] == "anchorFallback"
+            and event["generation"] == generation and event["sequence"] not in finished]
+
+
+def append_recovery(db, record):
+    record["recordedAt"] = datetime.now(timezone.utc).isoformat()
+    db.execute("INSERT INTO anchor_recoveries (record) VALUES (?)", (json.dumps(record, sort_keys=True),))
+
+
 def validate_increase(previous, proposed, committed):
     if any(not isinstance(plan["target"], int) or plan["target"] <= 0 for plan in (previous, proposed)):
         raise ValueError("An extension requires explicit finite decision totals.")

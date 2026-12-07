@@ -53,9 +53,57 @@ cp -p "$envfile" "$backup.service-env"
 
 The backup includes the journal, live replay, both checkpoint generations and retained records. Keep the original Stage 1.5 and Stage 2 inputs at the paths in the service environment. The commands below validate them against the fingerprints recorded in the lifetime.
 
+## Preflight the 100,000-decision legacy copy
+
+Use the verified backup before authorizing the extension. Run these commands in the shell where `backup` and `envfile` name the files just created. The preflight uses a separate code checkout and a separate lifetime directory. Before merge, the reviewed PR branch supplies the analyzer.
+
+```bash
+sha256sum -c "$backup.sha256"
+preflight=$(mktemp -d "$HOME/clydie-preflight.XXXXXX")
+git -C "$repo" fetch origin codex/clydie-stage26
+git -C "$repo" worktree add --detach "$preflight/code" FETCH_HEAD
+tar -xf "$backup" -C "$preflight"
+tar -C "$preflight" -df "$backup"
+legacy_copy="$preflight/first-lifetime"
+
+. "$envfile"
+cd "$preflight/code"
+"$CLYDIE_PYTHON" -m worldmodel.lifetime_specimens --lifetime "$legacy_copy"
+node scripts/continual-lifetime.mjs \
+  --output "$legacy_copy" --validate-plan --decisions 100000 \
+  --foundation "$CLYDIE_FOUNDATION" --bayes "$CLYDIE_BAYES" \
+  --temporal "$CLYDIE_TEMPORAL" --cache "$CLYDIE_CACHE" --stage15-cases "$CLYDIE_CASES" \
+  --python "$CLYDIE_PYTHON" --threads "$CLYDIE_THREADS" \
+  --milestones "$CLYDIE_MILESTONES" --storage-mib "$CLYDIE_STORAGE_MIB" \
+  --min-free-mib "$CLYDIE_MIN_FREE_MIB" > "$preflight/validated-plan.json"
+"$CLYDIE_PYTHON" -m worldmodel.lifetime_longitudinal \
+  --lifetime "$legacy_copy" --output "$preflight/legacy-research" --window 10000 --export research
+"$CLYDIE_PYTHON" - "$preflight" <<'PYTHON'
+import json
+from pathlib import Path
+import sys
+
+preflight = Path(sys.argv[1])
+plan = json.loads((preflight / "validated-plan.json").read_text())
+report = json.loads((preflight / "legacy-research/analysis/longitudinal.json").read_text())
+assert plan["decisions"] == report["committedDecisions"] == 100_000
+assert not plan["recoveryRequired"] and not plan["extensions"]
+assert len(plan["verifiedCheckpointGenerations"]) == 2
+replay = plan["replay"]
+assert replay["decisions"] == replay["capacity"] == 50_000
+print("Verified replay", replay["decisions"], "decisions across", replay["episodes"], "episodes")
+print("Canonical motor episodes by window", [w["retainedCoverage"]["canonicalMotorEpisodes"] for w in report["windows"]])
+print("Projected episodes by window", [w["retainedCoverage"]["projectedEpisodes"] for w in report["windows"]])
+print("Matched intervals", report["matchedBehavior"]["intervalsWithFullBudget"])
+PYTHON
+(cd "$preflight/legacy-research" && sha256sum -c SHA256SUMS)
+```
+
+`--validate-plan` verifies both retained checkpoint candidates and their replay file fingerprints without advancing the copy. Inspect `legacy-research/analysis/longitudinal.html` for legacy record coverage and missing matched slots before authorization. The specimen verifier may report zero manifests if the copy predates the specimen archive.
+
 ## Update, preview and authorize
 
-After the Stage 2.6 change lands on `main`, update the existing checkout and rebuild the worker bundle. If the deployment uses a different reviewed revision, check out that revision instead.
+After finishing the preflight and landing Stage 2.6 on `main`, update the existing checkout and rebuild the worker bundle. If the deployment uses a different reviewed revision, check out that revision instead.
 
 ```bash
 cd "$repo"
@@ -131,53 +179,53 @@ node scripts/continual-lifetime.mjs --output "$run" --inspect
 df -h "$run"
 ```
 
-Use `systemctl --user stop clydie-lifetime.service` to stop at the next committed episode boundary. Allow time for any diagnostic in progress. Run `systemctl --user start clydie-lifetime.service` again with the same environment to resume. The service reuses the authorized plan after an automatic restart. If the latest checkpoint is damaged and its predecessor is complete, the writer can recover from the predecessor even when it predates the extension. The extension remains authorized, and the uncommitted or invalid successor is regenerated under that plan.
+Use `systemctl --user stop clydie-lifetime.service` to stop at the next committed episode boundary. Allow time for any diagnostic in progress. Run `systemctl --user start clydie-lifetime.service` again with the same environment to resume. The service reuses the authorized plan after an automatic restart. If the latest checkpoint is damaged and its predecessor is complete, the writer can recover from the predecessor even when it predates the extension. The extension remains authorized, and the uncommitted or invalid successor is regenerated under that plan. When the lost checkpoint was an authorization anchor, the fallback transaction appends an `anchorFallback` entry with the original and displaced hashes and the fallback checkpoint. Publication of the regenerated episode appends `anchorRegenerated` with the replacement hash and a link to the fallback. Both the original authorization and the recovery history remain in SQLite.
 
 ## Analyze and export
 
-For a reproducible export, stop the service first. The analyzer also works on a stopped Stage 2.5 lifetime. It snapshots the committed SQLite ledger, reads surviving records, and writes report files outside the lifetime. The default window is 10,000 decisions. Use a multiple of the episode size to minimize partial-window omissions.
+Stop the service before exporting so the journal snapshot and retained trajectory files come from the same boundary. The analyzer also works on a stopped Stage 2.5 lifetime or its verified copy. The default window is 10,000 decisions. Use a multiple of the episode size to minimize partial-window omissions.
+
+- **Inspection** contains the report, linked specimen and diagnostic files, a specimen integrity report and a bundle checksum list.
+- **Research** also contains the exact analyzed SQLite snapshot and byte-verified copies of every data file read by the analysis, including non-specimen trajectories from rolling replay and traces. Its manifest records the source revision, analysis configuration, original input fingerprints, extension and anchor-recovery history, snapshot hash, and paths and hashes of consumed files.
+
+Both export modes verify committed specimen manifests and fail on missing expected files or SHA-256 mismatches. The verification output separately lists files recorded as unavailable when a specimen was archived.
 
 ```bash
-cd /home/tsincla/origami-lab
+repo=/home/tsincla/origami-lab
+cd "$repo"
 run=/home/tsincla/clydie-runs/first-lifetime
 . "$HOME/.config/clydie/lifetime.env"
-export_dir="$HOME/clydie-exports/$(basename "$run")-$(date +%Y%m%d-%H%M%S)"
-mkdir -p "$export_dir/lifetime"
-"$CLYDIE_PYTHON" -m worldmodel.lifetime_longitudinal \
-  --lifetime "$run" --output "$export_dir/analysis" --window 10000 \
-  --artifact-links ../lifetime
-for directory in specimens diagnostics traces; do
-  if [[ -d "$run/$directory" ]]; then
-    cp -a "$run/$directory" "$export_dir/lifetime/"
-  fi
-done
-# Some legacy selections survive only in active replay. Copy just the files linked from the report.
-"$CLYDIE_PYTHON" - "$run" "$export_dir" <<'PY'
-import json
-from pathlib import Path
-import shutil
-import sys
+"$CLYDIE_PYTHON" -m worldmodel.lifetime_specimens --lifetime "$run"
 
-run, out = map(Path, sys.argv[1:])
-report = json.loads((out / "analysis/longitudinal.json").read_bytes())
-for specimen in report["specimens"]:
-    for relative in specimen["files"].values():
-        if relative.startswith("experiences/"):
-            target = out / "lifetime" / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(run / relative, target)
-PY
+export_dir="$HOME/clydie-exports/$(basename "$run")-$(date +%Y%m%d-%H%M%S)"
+"$CLYDIE_PYTHON" -m worldmodel.lifetime_longitudinal \
+  --lifetime "$run" --output "$export_dir" --window 10000 --export research
+(cd "$export_dir" && sha256sum -c SHA256SUMS)
 tar -C "$(dirname "$export_dir")" -czf "$export_dir.tar.gz" "$(basename "$export_dir")"
 sha256sum "$export_dir.tar.gz" > "$export_dir.tar.gz.sha256"
 ```
 
-Open `analysis/longitudinal.html` after extracting the export. Keep `analysis/` and `lifetime/` alongside one another so specimen and diagnostic links resolve.
+Use `--export inspection` for the compact bundle. Open `analysis/longitudinal.html` inside either extracted bundle. Keep `analysis/` and `lifetime/` alongside one another so the artifact links resolve. A research export uses a clean tracked Git revision and requires space for the snapshot and a copy of the consumed observations.
+
+To reproduce the analysis, verify `SHA256SUMS`, use the Git revision and window in `export-manifest.json`, and run the read-only analyzer against the exported source. Capture times recorded in the ledger are preserved. The measured analysis time and filesystem inventory describe the machine and directory used for that invocation.
+
+```bash
+cd "$export_dir"
+sha256sum -c SHA256SUMS
+revision=$("$CLYDIE_PYTHON" -c 'import json; print(json.load(open("export-manifest.json"))["analysisSourceRevision"])')
+window=$("$CLYDIE_PYTHON" -c 'import json; print(json.load(open("export-manifest.json"))["analysisConfiguration"]["window"])')
+git -C "$repo" worktree add --detach "$export_dir-code" "$revision"
+cd "$export_dir-code"
+"$CLYDIE_PYTHON" -m worldmodel.lifetime_longitudinal \
+  --lifetime "$export_dir/lifetime" --output "$export_dir-rerun" --window "$window"
+```
 
 ### Interpretation and retention
 
 - The predictive curves report absolute adaptive and frozen errors or accuracies, counts, and paired improvement calculated from sums. Experience-mix counts show where the proportion of contact, resistance, visual absence or restoration, manipulation, and material changes varies. A model can improve in one context while the aggregate changes because its experience changes.
 - The report includes full-battery links, tactile contrast magnitudes and directional agreement at four steps, and both absolute and relative prediction curves. For episodes that straddle window boundaries, the report gives the omitted decision count. Legacy timing and configuration views come from whichever fields were recorded.
 - The first episode, milestone episodes and the episodes crossing 20k and 80k within each 100k interval are selected independently of outcomes. Their archive points to the canonical verified artifacts through hard links, with SHA-256 manifests. Hard links survive rolling trace and replay pruning. Legacy specimens are archived when surviving records are available. The report marks missing raw evidence and distinguishes aggregate ledger results from available trajectories.
+- The descriptive windows use all available raw trajectories. Sequence diversity, entropy, recurrence and configuration diversity depend on which observations survive. The separate matched analysis uses episodes crossing 20k and 80k within each 100k interval. An interval needs both complete episodes, with canonical motor and projected records, to enter the comparison. Missing slots stay empty. Configuration richness is the expected number of distinct signatures at the smallest accepted-transformation count across eligible intervals. The two-slot design controls observation count while retention gaps and behavior context still limit inference.
 - N-grams and context-conditioned transitions stop at episode boundaries. The report uses the commanded target cell or current position for commands without targets, with 0.25 and 0.5 unit grids and pre-action hand mode. It records repeated patterns, manipulation outcomes, and overlap between adjacent windows. Repetition alone does not establish skills. Declining information gain can reflect familiarity or a change in what the policy encounters.
 - Use separate lifetime directories for later independent-seed replications and the developmental-replay-only control. Apply the same input fingerprints, diagnostic schedule, compute budget and reporting to each comparison. The developmental-only replay mixture belongs in its own experimental configuration.
 

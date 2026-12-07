@@ -14,6 +14,7 @@ import torch
 
 from . import checkpoint
 from .bayes_init import fingerprint
+from .lifetime_extension import append_recovery, pending_anchor_recoveries, record_anchor_fallback
 
 KIND = "clydie-wm-developmental-lifetime"
 
@@ -114,6 +115,7 @@ class Store:
         self.previous = None
         self.recovery_required = False
         self.recovery_errors = []
+        self.pending_anchors = []
         self.disk_measurement = None
         self.initialized = self.db.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger'").fetchone() is not None
@@ -131,7 +133,11 @@ class Store:
         if self.recovery_required:
             print("Recovered previous complete generation. " + " ".join(self.recovery_errors), file=sys.stderr)
             with self.db:
+                # SQLite does not implicitly open a transaction for CREATE TABLE.
+                self.db.execute("BEGIN IMMEDIATE")
+                record_anchor_fallback(self.db, self.index, self.recovery_errors)
                 self.db.execute("DELETE FROM ledger WHERE idx > ?", (self.index,))
+        self.pending_anchors = pending_anchor_recoveries(self.db, self.index + 1)
         self.repair_stream()
         self.collect()
 
@@ -186,6 +192,9 @@ class Store:
             for row in self.active["replay"]:
                 if row["index"] not in next_ids:
                     self.verify_experience(row)
+        for anchor in self.pending_anchors:
+            if any(record.get(key) != expected for key, expected in anchor["expectedEpisode"].items()):
+                raise ValueError("Regenerated authorization anchor differs from its committed scientific episode.")
         path = self.generation(index)
         save_checkpoint(path, {"kind": KIND, "version": 1, **state})
         digest = fingerprint(path)
@@ -195,6 +204,15 @@ class Store:
         raw = json_bytes(record)
         with self.db:
             self.db.execute("INSERT INTO ledger VALUES (?, ?, ?)", (index, digest, raw))
+            for anchor in self.pending_anchors:
+                append_recovery(self.db, {
+                    "event": "anchorRegenerated", "authorizationSequence": anchor["authorizationSequence"],
+                    "fallbackSequence": anchor["sequence"], "generation": index, "decisions": record["decisions"],
+                    "originalCheckpointSha256": anchor["originalCheckpointSha256"],
+                    "displacedCheckpointSha256": anchor["displacedCheckpointSha256"],
+                    "regeneratedCheckpointSha256": digest,
+                })
+        self.pending_anchors = []
         self.previous, self.active, self.index = self.active, state, index
         with (self.root / "metrics.jsonl").open("ab") as stream:
             stream.write(raw)

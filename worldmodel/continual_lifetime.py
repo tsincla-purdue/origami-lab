@@ -20,7 +20,7 @@ from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
 from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, behavior, merge_metrics,
                                   replay_cache, selected_gain_histogram, summary_metrics, verify_online)
-from .lifetime_extension import authorize, check_plan
+from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
@@ -428,10 +428,15 @@ def main():
                     raise ValueError("An administrative operation requires a committed lifetime.")
                 if args.authorize_extension:
                     authorize(store, proposal)
+                replay = store.active["replay"]
                 print(json_bytes({"generation": store.index, "decisions": store.active["decisions"],
+                                  "verifiedCheckpointGenerations": [s["index"] for s in (store.active, store.previous)
+                                                                    if s is not None],
+                                  "replay": {"episodes": len(replay), "decisions": sum(row["count"] for row in replay),
+                                             "capacity": args.replay_decisions},
                                   "recoveryRequired": store.recovery_required, "inputs": inputs,
                                   "configuration": config, "target": args.run_target,
-                                  "extensions": records, "proposal": proposal,
+                                  "extensions": records, "anchorRecovery": recovery_history(store.db), "proposal": proposal,
                                   "authorizationWritten": args.authorize_extension and proposal is not None}).decode(), end="")
                 return
             runner = Lifetime(args, store, config, inputs)

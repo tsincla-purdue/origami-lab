@@ -39,6 +39,10 @@ def publish(runtime, phase):
         "evaluations": list(active["evaluations"]),
         "target": runtime.args.run_target,
     }
+    if store.pending_anchors:
+        expected = store.pending_anchors[0]["expectedEpisode"]
+        if expected["ending"] == "decision-limit":
+            status["recoveryEpisodeDecisions"] = expected["completed"]
     if current.get("captureSeconds"):
         status["explorationDecisionsPerSecond"] = current["completed"] / current["captureSeconds"]
     training = status["latestTraining"]

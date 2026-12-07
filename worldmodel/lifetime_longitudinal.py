@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
 import gzip
+from hashlib import sha256
 import html
 import json
 import math
@@ -16,7 +17,9 @@ from time import perf_counter
 from urllib.parse import quote
 
 from .lifetime_experience import GAIN_EDGES, MOTOR_OBSERVATIONS, selected_gain_histogram
-from .lifetime_extension import history
+from .lifetime_export import package, source_revision, write_json
+from .lifetime_extension import history, recovery_history
+from .lifetime_specimens import PERIODIC, PERIODIC_INTERVAL, PERIODIC_OFFSETS, SPECIMEN_FILES, selection, verify_specimens
 
 
 MOTOR_GRIDS = (.25, .5)
@@ -34,22 +37,31 @@ def entropy(counter):
     return -sum((n / total) * math.log2(n / total) for n in counter.values() if n) if total else None
 
 
-def read_json(path):
-    try:
-        if path.suffix == ".gz":
-            with gzip.open(path, "rt", encoding="utf-8") as stream:
-                return json.load(stream)
-        return json.loads(path.read_bytes())
-    except FileNotFoundError:
+class AnalysisFiles:
+    """Record the exact bytes used as input when building a research export."""
+
+    def __init__(self, root, track=False):
+        self.root, self.track, self.consumed = root, track, {}
+
+    def read(self, path):
+        try:
+            raw = (self.root / path).read_bytes()
+        except FileNotFoundError:
+            return None
+        parsed = json.loads(gzip.decompress(raw) if path.endswith(".gz") else raw)
+        if self.track:
+            digest = sha256(raw).hexdigest()
+            if self.consumed.setdefault(path, digest) != digest:
+                raise ValueError(f"Observation changed during analysis: {path}")
+        return parsed
+
+    def available(self, paths, name):
+        for directory in paths:
+            relative = (directory / name).relative_to(self.root).as_posix()
+            value = self.read(relative)
+            if value is not None:
+                return value
         return None
-
-
-def available(paths, name):
-    for base in paths:
-        value = read_json(base / name)
-        if value is not None:
-            return value
-    return None
 
 
 def merge_pairs(into, entries):
@@ -132,11 +144,11 @@ class Window:
         self.metrics, self.gains, self.coverage, self.material, self.costs = {}, Counter(), Counter(), Counter(), Counter()
         self.categories = defaultdict(Counter)
         self.totals, self.raw_counts, self.gain_bins = Counter(), Counter(), Counter()
-        self.configuration_counts = set()
+        self.configuration_counts = Counter()
         self.sequences = {width: SequenceCounts() for width in MOTOR_GRIDS}
         self.max_decisions = start
 
-    def add(self, row, paths):
+    def add(self, row, trajectory, projected):
         n = row["completed"]
         self.episodes += 1
         self.completed += n
@@ -166,7 +178,6 @@ class Window:
             self.costs["optimizerSeconds"] += training["seconds"]
             self.costs["optimizerSteps"] += len(training["steps"])
         observed = row.get("observational", {})
-        trajectory = available(paths, "episode.json.gz")
         motor = observed.get("motor")
         if motor is not None or trajectory is not None:
             motor = motor if motor is not None else trajectory["worldmodelBehavior"]
@@ -176,7 +187,6 @@ class Window:
             self.raw_counts["episodesWithMotorOutcomeCounts"] += 1
         if trajectory:
             self.add_motor(trajectory)
-        projected = available(paths, "experience.json.gz")
         histogram = observed.get("selectedGainHistogram")
         if projected and len(projected["transitions"]) == n:
             if histogram is None:
@@ -197,7 +207,7 @@ class Window:
                 self.categories["materialAttemptOutcomes"][operation + "/" + attempt["validation"]["status"]] += 1
                 if attempt["validation"]["status"] == "accepted":
                     accepted.append(operation)
-                    self.configuration_counts.add(geometry_signature(attempt["state"]))
+                    self.configuration_counts[geometry_signature(attempt["state"])] += 1
         for a, b in zip(accepted, accepted[1:]):
             self.categories["transformationTransitions"][f"{a} → {b}"] += 1
             self.material["successiveTransformations"] += 1
@@ -290,6 +300,66 @@ class Window:
                 "costs": dict(self.costs)}
 
 
+class MatchedBehavior:
+    """Use the same scheduled slots and full episode budget in every compared interval."""
+
+    def __init__(self, episode_decisions, interval=PERIODIC_INTERVAL, offsets=PERIODIC_OFFSETS):
+        self.episode_decisions, self.interval, self.offsets = episode_decisions, interval, offsets
+        self.samples = {}
+
+    def consider(self, mark, row, trajectory, projection):
+        start = (mark - 1) // self.interval * self.interval
+        entry = self.samples.setdefault(start, {"slots": {}, "sample": Window(start, self.interval)})
+        n = row["completed"]
+        missing = []
+        if n != self.episode_decisions or row.get("ending") != "decision-limit" or row.get("partialDecisions"):
+            missing.append("fullDecisionBudget")
+        if not trajectory or trajectory["worldmodelBehavior"]["decisions"] != n:
+            missing.append("canonicalMotor")
+        if not projection or len(projection["transitions"]) != n:
+            missing.append("projectedDecisions")
+        entry["slots"][mark] = {"decision": mark, "episode": row["episode"],
+                                "completedDecisions": n, "unavailable": missing}
+        if not missing:
+            entry["sample"].add(row, trajectory, projection)
+
+    def result(self, total):
+        complete = [entry["sample"] for entry in self.samples.values()
+                    if entry["sample"].episodes == len(self.offsets)]
+        # Accepted transformations can differ even at equal exposure. Rarefy distinct
+        # configurations to the same number of accepted observations without replacement.
+        common = min((sum(sample.configuration_counts.values()) for sample in complete), default=0)
+        intervals = []
+        for start in sorted(self.samples):
+            entry = self.samples[start]
+            sample = entry["sample"]
+            slots = [entry["slots"].get(start + offset, {"decision": start + offset, "episode": None,
+                     "unavailable": ["notReached" if start + offset > total else "noEligibleEpisode"]})
+                     for offset in self.offsets]
+            row = {"range": [start + 1, start + self.interval], "slots": slots, "metrics": None}
+            if sample.episodes == len(self.offsets):
+                result = sample.result()
+                counts = sample.configuration_counts
+                observations = sum(counts.values())
+                expected = None
+                if common:
+                    denominator = math.comb(observations, common)
+                    expected = sum(1 - math.comb(observations - n, common) / denominator for n in counts.values())
+                row["metrics"] = {
+                    "decisions": sample.completed, "episodes": sample.episodes,
+                    **{key: result[key] for key in ("behaviorRates", "behaviorDistributions",
+                                                  "conditionalActionTransitions", "sequences")},
+                    "material": {key: value for key, value in result["material"].items()
+                                 if key != "observedConfigurationDiversity"},
+                    "acceptedConfigurationObservations": observations,
+                    "expectedDistinctConfigurationsAtCommonBudget": expected,
+                }
+            intervals.append(row)
+        return {"intervalSize": self.interval, "slotOffsets": self.offsets,
+                "decisionsPerEpisode": self.episode_decisions, "intervalsWithFullBudget": len(complete),
+                "commonAcceptedConfigurationBudget": common, "intervals": intervals}
+
+
 def artifact_paths(root, row):
     episode = row["episode"]
     paths = [root / "specimens" / f"{episode:08}"]
@@ -318,9 +388,9 @@ def inventory(root):
     return {"artifactBytesByAreaIncludingLinks": dict(areas), "uniqueFileBytes": used}
 
 
-def collect(db, root, size):
-    from .lifetime_specimens import PERIODIC, SPECIMEN_FILES, selection
-    status = read_json(root / "status.json") or {}
+def collect(db, root, size, inputs=None):
+    inputs = inputs if inputs is not None else AnalysisFiles(root)
+    status = inputs.read("status.json") or {}
     extension_records = history(db)
     config = status.get("configuration") or {}
     if extension_records:
@@ -329,8 +399,11 @@ def collect(db, root, size):
     else:
         original = config
         milestones = config.get("milestones", ())
-    diagnostics, specimens, windows, rows, total = [], [], [], 0, 0
+    diagnostics, specimens, windows, rows, total, index = [], [], [], 0, 0, -1
     current = Window(0, size)
+    matched = MatchedBehavior(original.get("episode_decisions"))
+    next_periodic = iter(PERIODIC)
+    mark = next(next_periodic, None)
     baseline = None
     for index, raw in db.execute("SELECT idx, record FROM ledger ORDER BY idx"):
         row = json.loads(raw)
@@ -342,7 +415,7 @@ def collect(db, root, size):
                      if (root / relative / (name + ".json")).is_file()]
             frozen = {}
             for battery in ("retention", "transfer"):
-                archive = read_json(root / relative / (battery + ".json"))
+                archive = inputs.read(f"{relative}/{battery}.json")
                 if archive:
                     comparison = archive["results"].get("frozenComparison")
                     if comparison:
@@ -364,9 +437,19 @@ def collect(db, root, size):
         while first >= current.end:
             windows.append(current.result())
             current = Window(current.end, size)
+        slots = []
+        while mark is not None and mark <= total:
+            if first < mark:
+                slots.append(mark)
+            mark = next(next_periodic, None)
+        if slots or total <= current.end:
+            trajectory = inputs.available(paths, "episode.json.gz")
+            projection = inputs.available(paths, "experience.json.gz")
+            for slot in slots:
+                matched.consider(slot, row, trajectory, projection)
         if total <= current.end:
             current.max_decisions = max(total, current.max_decisions)
-            current.add(row, paths)
+            current.add(row, trajectory, projection)
         else:
             while current.start < total:
                 current.crossing += 1
@@ -384,10 +467,13 @@ def collect(db, root, size):
                 earlier = past["sequences"][grid]["nGrams"][n]["top"]
                 a, b = {row["pattern"] for row in earlier}, {row["pattern"] for row in stats["top"]}
                 stats["topPatternOverlapWithPreviousWindow"] = ratio(len(a & b), len(a | b))
-    return {"version": 1, "committedDecisions": total, "journalRows": rows, "windowSize": size,
-            "windows": windows, "diagnostics": diagnostics, "specimens": specimens, "baseline": baseline,
+    return {"version": 2, "committedDecisions": total, "committedGeneration": index,
+            "journalRows": rows, "windowSize": size,
+            "windows": windows, "matchedBehavior": matched.result(total),
+            "diagnostics": diagnostics, "specimens": specimens, "baseline": baseline,
             "originalConfiguration": original, "configurationView": config, "inputFingerprints": status.get("inputs"),
-            "extensions": extension_records, "resources": {**inventory(root),
+            "extensions": extension_records, "anchorRecovery": recovery_history(db),
+            "resources": {**inventory(root),
                 "statusGeneration": status.get("checkpointGeneration"),
                 "runtimePeakResidentBytes": status.get("workerPeakResidentBytes"), "runtimeDiskView": status.get("disk")},
             "methods": {"periodicSpecimenDecisions": PERIODIC, "motorGridWidths": MOTOR_GRIDS,
@@ -395,7 +481,8 @@ def collect(db, root, size):
                         "boundaryEpisodes": "An episode spanning windows is excluded from window estimates and its decisions are counted as omitted in each affected window.",
                         "prediction": "Per-group paired counts and sums. Relative improvement is the signed advantage divided by the frozen mean. Accuracy uses adaptive minus frozen; errors use frozen minus adaptive.",
                         "experienceMix": "Group sizes and prediction counts are reported independently; groups can overlap. Error trends may reflect a changing experience mix.",
-                        "retained": "Trajectory statistics describe available observations. Pruned records remain unavailable; the sample may differ across windows.",
+                        "retained": "These windows use all available evidence. Diversity, entropy and recurrence from uneven surviving trajectories are descriptive and do not establish developmental change.",
+                        "matched": "The passages at 20,000 and 80,000 decisions in every 100,000-decision interval use two complete episodes at the original decision budget. Both canonical motor and projected records must survive in both slots. A missing slot excludes that interval, with no substitutions. Configuration richness uses expected distinct signatures at the minimum accepted-transformation count across eligible intervals. This controls observation count and leaves retention and context differences possible.",
                         "material": "Observable configuration diversity counts coarse transformed facet-centroid, ordering, crease-count and paper-side signatures from accepted transformations in canonical replays.",
                         "patterns": "Sequences do not span episode boundaries. Successful triplets end with a verified manipulation or grip event on the projected trajectory. Recurrence measures do not demonstrate reliable control or skill."}}
 
@@ -420,12 +507,19 @@ def page(report, prefix):
     for name in ("meanSelectedInformationGain", "meanSelectedFamiliarity", "contactFraction", "failedFraction",
                  "revisitFraction", "actionEntropyBits", "meanWorkspaceCellsPerEpisode"):
         charts[name] = {name: [w["behaviorRates"][name] for w in report["windows"]]}
-    for name in ("fold", "flip", "unfold", "episodeTransformationFraction", "observedConfigurationDiversity"):
+    for name in ("fold", "flip", "unfold", "episodeTransformationFraction"):
         charts[name] = {name: [w["material"].get(name) for w in report["windows"]]}
-    if report["windows"]:
-        charts["Observed action 3-gram entropy"] = {
-            f"{width} unit grid": [w["sequences"][str(width)]["nGrams"]["3"]["entropyBits"] for w in report["windows"]]
-            for width in MOTOR_GRIDS}
+    matched = report["matchedBehavior"]
+    matched_rows = []
+    for interval in matched["intervals"]:
+        start, end = interval["range"]
+        metrics = interval["metrics"]
+        note = (f"{metrics['episodes']} episodes · {metrics['decisions']:,} decisions" if metrics else
+                "Incomplete observation budget")
+        matched_rows.append(f"<details><summary>{start:,}–{end:,} decisions · {note}</summary>"
+                            f"<pre>{render(interval)}</pre></details>")
+    matched_note = (f"{matched['intervalsWithFullBudget']} intervals meet the same observation budget. "
+                    f"Configuration estimates use {matched['commonAcceptedConfigurationBudget']} accepted observations.")
     diagnostics = []
     for d in report["diagnostics"]:
         files = {Path(path).stem: path for path in d["files"]}
@@ -462,11 +556,16 @@ label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 <canvas id="curve" width="840" height="300" aria-label="Selected metric across decision windows"></canvas>
 <p id="legend"></p>
 <p>Paired outcomes and experience mix share the same window boundaries. Retained-trajectory statistics cover surviving observations. Recurrence alone does not establish reliable control.</p>
-<h2>Window statistics</h2>{"".join(windows)}
+<h2>All available evidence</h2>
+<p>Coverage varies across windows. Sequence and configuration statistics describe the surviving records.</p>
+{"".join(windows)}
+<h2>Matched behavioral specimens</h2>
+<p>Only intervals with both prespecified episodes and complete records enter the comparison.</p>
+<p>{matched_note}</p>{"".join(matched_rows) or "<p>No prespecified observation slot has been reached.</p>"}
 <h2>Independent diagnostic batteries</h2>{"".join(diagnostics) or "<p>No committed diagnostic reports are available.</p>"}
 <h2>Developmental specimens</h2><ul>{"".join(specimens)}</ul>
 <h2>Configuration and extension history</h2><pre>{render({k: report[k] for k in (
-    "originalConfiguration", "configurationView", "inputFingerprints", "extensions")})}</pre>
+    "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery")})}</pre>
 <h2>Computational costs and storage</h2><pre>{render(report["resources"])}</pre>
 <h2>Methods</h2><pre>{render(report["methods"])}</pre>
 </main>
@@ -524,23 +623,46 @@ def main():
     parser.add_argument("--output", required=True, type=lambda path: Path(path).resolve())
     parser.add_argument("--window", type=int, default=10_000)
     parser.add_argument("--artifact-links", help="Override artifact links relative to the output directory.")
+    parser.add_argument("--export", choices=("inspection", "research"),
+                        help="Create a verified export in a new directory.")
     args = parser.parse_args()
     if args.window <= 0 or args.output.is_relative_to(args.lifetime):
         parser.error("Use a positive window and an output directory outside the source lifetime.")
+    if args.export and (args.output.exists() or args.artifact_links):
+        parser.error("An export needs a new output directory and uses its own relative artifact links.")
+    revision = source_revision(args.export == "research")
     started = perf_counter()
-    # Copy a consistent journal snapshot in batches. Reading retained observations can take longer
-    # than SQLite's writer timeout, so do that work after releasing the source connection.
-    with TemporaryDirectory() as scratch:
-        with closing(sqlite3.connect(Path(scratch) / "snapshot.sqlite3")) as snapshot:
+    inputs = AnalysisFiles(args.lifetime, track=args.export == "research")
+    temp_parent = None
+    if args.export:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        temp_parent = args.output.parent
+    # Keep the SQLite read transaction short. Export the exact analyzed snapshot.
+    with TemporaryDirectory(dir=temp_parent) as scratch:
+        snapshot_path = Path(scratch) / "snapshot.sqlite3"
+        with closing(sqlite3.connect(snapshot_path)) as snapshot:
             source = (args.lifetime / "lifetime.sqlite3").as_uri() + "?mode=ro"
             with closing(sqlite3.connect(source, uri=True)) as db:
                 db.backup(snapshot, pages=64, sleep=.05)
-            report = collect(snapshot, args.lifetime, args.window)
-    report["resources"]["analysisSeconds"] = perf_counter() - started
-    args.output.mkdir(parents=True, exist_ok=True)
-    prefix = args.artifact_links or quote(os.path.relpath(args.lifetime, args.output), safe="/")
-    (args.output / "longitudinal.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    (args.output / "longitudinal.html").write_text(page(report, prefix.rstrip("/") + "/"), encoding="utf-8")
+            checks = verify_specimens(args.lifetime, snapshot) if args.export else None
+            if checks and not checks["ok"]:
+                parser.exit(1, json.dumps(checks, indent=2) + "\n")
+            report = collect(snapshot, args.lifetime, args.window, inputs)
+        report["analysisSourceRevision"] = revision
+        report["analysisConfiguration"] = {"window": args.window, "motorGridWidths": MOTOR_GRIDS,
+                                           "specimenInterval": PERIODIC_INTERVAL, "specimenOffsets": PERIODIC_OFFSETS,
+                                           "matchedEpisodeDecisionBudget": report["matchedBehavior"]["decisionsPerEpisode"]}
+        report["resources"]["analysisSeconds"] = perf_counter() - started
+        bundle = Path(scratch) / "bundle"
+        output = bundle / "analysis" if args.export else args.output
+        output.mkdir(parents=True, exist_ok=True)
+        prefix = "../lifetime" if args.export else args.artifact_links or quote(
+            os.path.relpath(args.lifetime, args.output), safe="/")
+        write_json(output / "longitudinal.json", report)
+        (output / "longitudinal.html").write_text(page(report, prefix.rstrip("/") + "/"), encoding="utf-8")
+        if args.export:
+            package(args.lifetime, bundle, snapshot_path, report, inputs.consumed, checks, args.export)
+            bundle.rename(args.output)
 
 
 if __name__ == "__main__":
