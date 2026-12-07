@@ -111,7 +111,7 @@ node scripts/continual-lifetime.mjs "${common[@]}" \
   --storage-mib "$CLYDIE_STORAGE_MIB" --validate-plan
 ```
 
-`--validate-plan` takes the writer lock and checks the checkpoint, verified replay, original input fingerprints and effective plan. It starts no episodes. It can identify a recoverable previous generation without applying recovery. The SQLite extension record includes both plans, the authorization time and source revision, and the original configuration and anchor checkpoint hashes. The first extension of a Stage 2.5 journal uses the committed decision count as its previous target because Stage 2.5 did not persist a target. Newly initialized lifetimes record the initial target at generation zero.
+`--validate-plan` takes the writer lock and checks the checkpoint, verified replay, original input fingerprints and effective plan. It starts no episodes. It can identify a recoverable previous generation without applying recovery. The SQLite extension record includes both plans, the authorization time and source revision, and the original configuration and anchor checkpoint hashes. The first extension of a Stage 2.5 journal uses the committed decision count as its previous target because Stage 2.5 did not persist a target. A legacy run at its final scheduled milestone requires authorization to advance to a higher target. Newly initialized lifetimes record the initial target at generation zero.
 
 ## Start only when authorized to run the experiment
 
@@ -179,8 +179,30 @@ Open `analysis/longitudinal.html` after extracting the export. Keep `analysis/` 
 - The report includes full-battery links, tactile contrast magnitudes and directional agreement at four steps, and both absolute and relative prediction curves. For episodes that straddle window boundaries, the report gives the omitted decision count. Legacy timing and configuration views come from whichever fields were recorded.
 - The first episode, milestone episodes and the episodes crossing 20k and 80k within each 100k interval are selected independently of outcomes. Their archive points to the canonical verified artifacts through hard links, with SHA-256 manifests. Hard links survive rolling trace and replay pruning. Legacy specimens are archived when surviving records are available. The report marks missing raw evidence and distinguishes aggregate ledger results from available trajectories.
 - N-grams and context-conditioned transitions stop at episode boundaries. The report uses the commanded target cell or current position for commands without targets, with 0.25 and 0.5 unit grids and pre-action hand mode. It records repeated patterns, manipulation outcomes, and overlap between adjacent windows. Repetition alone does not establish skills. Declining information gain can reflect familiarity or a change in what the policy encounters.
-- Use separate lifetime directories for later independent-seed replication and a developmental-replay-only control. The current extension retains the original replay mixture.
+- Use separate lifetime directories for later independent-seed replications and the developmental-replay-only control. Apply the same input fingerprints, diagnostic schedule, compute budget and reporting to each comparison. The developmental-only replay mixture belongs in its own experimental configuration.
 
 ## Runtime audit
 
 Routine episode publication reads at most the last ten journal records for the live report and keeps two checkpoint generations. Startup streams ledger repair and specimen migration and verifies the replay manifests for both retained checkpoints, reusing verification for identical entries. Disk-budget checks continue to measure free storage and the complete lifetime footprint. The live view reuses the most recent measurement between checks and reports its generation. Immutable hard-linked specimens are charged once. Canonical traces use rolling retention. Full diagnostic directories remain available for each committed milestone and are charged to the lifetime budget. The separate analysis measures journal size, retained artifact bytes, capture time, verification/training time, checkpoint serialization time for Stage 2.6 records, and available process memory data.
+
+### Disposable verification
+
+The extension fixture used the verified Stage 1.5 and Stage 2 inputs, two threads, five 12-decision episodes, eight optimizer updates, and independent evaluations at 0, 24, 36 and 60 decisions. An uninterrupted Stage 2.5 reference, a Stage 2.5 run extended from 24 to 60, and an extended checkpoint-fallback run agreed on all motor, tactile, retinal and prequential forecast hashes. Their adaptive tensors, optimizer, Bayesian state, RNG state and replay manifests agreed exactly. All numerical diagnostic results and the sealed adaptive and frozen predictions matched. File and runtime provenance hashes were allowed to vary.
+
+The recovery fixture interrupted the writer before and after authorization, during first post-extension capture, after the first appended milestone's retention battery, and after saving the first new checkpoint but before journal publication. It then damaged the first checkpoint written under the new plan and recovered from its pre-extension predecessor. Unauthorized settings and modified input hashes left committed records and checkpoints intact. Legacy and extended report generation left source artifact hashes intact. The 120-decision Stage 2.5 deterministic resume verification, 54 Python tests, 274 TypeScript tests, 11 material audits and 66 browser tests passed.
+
+The [extension verifier](../worldmodel/verify_lifetime_extension.py) accepts the original input paths and `--legacy-repo` pointing to a built Stage 2.5 checkout, such as `fc627dca`. It uses a fresh `--output` and leaves the input artifacts in place.
+
+### Cloud measurements
+
+The repository's Stage 2.5 and Stage 2.6 runners were compared on the same 1,000 decisions, default 250-decision episodes and two worker threads, with diagnostics disabled for timing. The final scientific state and prospective fingerprints matched.
+
+| Measurement | Stage 2.5 | Stage 2.6 |
+|---|---:|---:|
+| Wall time | 39.28 s | 34.01 s |
+| Worker peak resident memory | 753 MiB | 753 MiB |
+| SQLite journal | 56 KiB | 56 KiB |
+| Episode JSON view | 42.5 KiB | 43.8 KiB |
+| Persistent file bytes, counting hard links once | 20.96 MiB | 20.96 MiB |
+
+This was one adjacent pair of Cloud runs. Checkpoint serialization and hashing took 0.038 s across the five Stage 2.6 generations. A synthetic 4,001-row ledger built from repeated smoke records took 46.9 MiB in SQLite and 42.6 MiB in the JSON view. Rebuilding the view took 0.25 s, and reading, decoding and aggregating the last ten rows took 1.54 ms per sample. Peak memory and runtime on the dedicated Ryzen at 50,000-decision replay capacity still need direct measurement.

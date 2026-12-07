@@ -49,7 +49,9 @@ def check_plan(store, target, extend_from=None):
     initial_target = json.loads(next(store.journal())[1]).get("target")
     original = records[0]["originalConfiguration"] if records else active["configuration"]
     original_digest = original_fingerprint(original)
-    previous_target = records[0]["previous"]["target"] if records else initial_target
+    previous_target = initial_target
+    if previous_target is None and records:
+        previous_target = records[0]["previous"]["target"]
     current = operational(original, active["decisions"] if previous_target is None else previous_target)
     accepted = [original]
     for record in records:
@@ -70,6 +72,12 @@ def check_plan(store, target, extend_from=None):
             raise ValueError("Resume with the authorized lifetime plan. Changes require explicit extension authorization.")
         if not records and isinstance(target, int) and target < active["decisions"]:
             raise ValueError("The decision total is below the committed lifetime.")
+        if not records and initial_target is None and current["milestones"]:
+            latest = json.loads(store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()[0])
+            # Stage 2.5 never recorded the CLI target. Its final scheduled milestone is the
+            # observable boundary of the completed legacy plan, even if its checkpoint needs recovery.
+            if latest["decisions"] == current["milestones"][-1] and target != latest["decisions"]:
+                raise ValueError("The legacy lifetime reached its final milestone. Authorize an extension to continue.")
         return records, None
     if records and received == current and extend_from == records[-1]["previous"]["target"]:
         return records, None

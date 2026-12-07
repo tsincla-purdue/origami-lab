@@ -57,8 +57,27 @@ def assert_equivalence(output):
                     compare(*predicted)
         assert b["optimizerSteps"] == 8 and [row["index"] for row in b["replay"]] == [3, 4, 5]
         assert (candidate / "specimens/00000001/manifest.json").exists()
-        assert all((candidate / f"specimens/{idx:08}/manifest.json").exists() for idx in (2, 3, 5))
+        for idx in (1, 2, 3, 5):
+            specimen = candidate / f"specimens/{idx:08}"
+            manifest = json.loads((specimen / "manifest.json").read_bytes())
+            for name, expected in manifest["sha256"].items():
+                assert fingerprint(specimen / name) == expected
         assert not (candidate / "traces/00000001").exists()
+
+
+def verify_analysis(lifetime, output, expected_decisions):
+    def tree():
+        return {p.relative_to(lifetime): fingerprint(p) for p in lifetime.rglob("*") if p.is_file()}
+
+    before = tree()
+    subprocess.run([sys.executable, "-m", "worldmodel.lifetime_longitudinal", "--lifetime", str(lifetime),
+                    "--output", str(output), "--window", "24"], check=True, timeout=120)
+    assert tree() == before, "Analysis modified a source artifact."
+    data = json.loads((output / "longitudinal.json").read_bytes())
+    assert data["committedDecisions"] == expected_decisions
+    assert sum(window["pairedDecisions"] for window in data["windows"]) == expected_decisions
+    assert (output / "longitudinal.html").is_file()
+    return data
 
 
 def main():
@@ -100,6 +119,8 @@ def main():
                 pool.submit(run, extended, "legacy-initial", original, legacy=True)]
         for job in jobs:
             job.result()
+    legacy_report = verify_analysis(extended, args.output / "legacy-analysis", 24)
+    assert not legacy_report["extensions"]
     run(extended, "legacy-original-resume", original)
     before, old_history = journal_state(extended)
     assert not old_history and len(before) == 3
@@ -112,6 +133,7 @@ def main():
         assert snapshot == {p.name: fingerprint(p) for p in (extended / "generations").glob("*.pt")}
 
     run(extended, "ordinary-mismatch", plan, failure="authorized lifetime plan")
+    run(extended, "legacy-target-only-mismatch", [*original, "--decisions", "25"], failure="final milestone")
     run(extended, "reject-science", [*plan, *auth, "--seed", "19"], failure="scientific configuration")
     run(extended, "reject-milestone", [*plan, *auth, "--milestones", "12,24,36,60"], failure="append only future")
     run(extended, "reject-storage", [*plan, *auth, "--storage-mib", "2048"], failure="cannot decrease")
@@ -158,8 +180,10 @@ def main():
     sleep(1)
     assert committed(fallback)[-1]["episode"] == 3
     (fallback / "generations/00000003.pt").write_bytes(b"corrupt")
+    corrupted, _ = journal_state(fallback)
+    run(fallback, "fallback-reject-wrong-settings", [*plan, "--seed", "19"], failure="scientific configuration")
     run(fallback, "fallback-validate-without-repair", [*plan, "--validate-plan"])
-    assert committed(fallback)[-1]["episode"] == 3
+    assert journal_state(fallback) == (corrupted, records) and committed(fallback)[-1]["episode"] == 3
     with ThreadPoolExecutor(max_workers=2) as pool:
         jobs = [pool.submit(run, extended, "complete-extended", plan),
                 pool.submit(run, fallback, "complete-fallback", plan)]
@@ -167,10 +191,13 @@ def main():
             job.result()
     assert "Recovered previous complete generation" in (args.output / "complete-fallback.log").read_text()
     assert_equivalence(args.output)
+    extended_report = verify_analysis(extended, args.output / "extended-analysis", 60)
+    assert len(extended_report["extensions"]) == 1
     summary = {"decisions": 60, "episodes": 5, "optimizerSteps": 8, "diagnosticDecisions": [0, 24, 36, 60],
                "bitwiseScientificEquivalenceWithUninterruptedStage25": True, "allInterruptionPointsRecovered": True,
                "checkpointFallbackAcrossExtension": True, "rejectionsPreservedJournalAndCheckpoints": True,
-               "legacyResumeAndSpecimenArchivalVerified": True, "wallSeconds": timings}
+               "legacyResumeAndSpecimenArchivalVerified": True, "analysisLeftSourceArtifactsUntouched": True,
+               "wallSeconds": timings}
     (args.output / "extension-verification.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary), flush=True)
 

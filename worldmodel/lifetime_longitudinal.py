@@ -15,11 +15,11 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from urllib.parse import quote
 
+from .lifetime_experience import GAIN_EDGES, MOTOR_OBSERVATIONS, selected_gain_histogram
 from .lifetime_extension import history
 
 
 MOTOR_GRIDS = (.25, .5)
-GAIN_EDGES = (0., .001, .003, .01, .03, .1, .3, 1.)
 TRANSFORMATIONS = ("fold", "unfold", "flip")
 MEASURES = ("tactileMSE", "sharedDecoderMSE", "visualEmbeddingMSE", "visualFieldMSE", "handModeError",
             "gripAcquiredAccuracy", "gripFailedAccuracy", "snapAcquiredAccuracy", "snapLostAccuracy")
@@ -165,23 +165,31 @@ class Window:
         if training:
             self.costs["optimizerSeconds"] += training["seconds"]
             self.costs["optimizerSteps"] += len(training["steps"])
+        observed = row.get("observational", {})
         trajectory = available(paths, "episode.json.gz")
+        motor = observed.get("motor")
+        if motor is not None or trajectory is not None:
+            motor = motor if motor is not None else trajectory["worldmodelBehavior"]
+            self.totals.update({k: motor[k] for k in MOTOR_OBSERVATIONS if isinstance(motor[k], int)})
+            self.categories["motorValidationOutcomes"].update(motor["validationOutcomes"])
+            self.categories["actionsFollowingGrip"].update(motor["afterGripActions"])
+            self.raw_counts["episodesWithMotorOutcomeCounts"] += 1
         if trajectory:
             self.add_motor(trajectory)
         projected = available(paths, "experience.json.gz")
+        histogram = observed.get("selectedGainHistogram")
         if projected and len(projected["transitions"]) == n:
+            if histogram is None:
+                histogram = selected_gain_histogram(projected["choices"])
             self.add_projection(projected)
         elif n:
             self.raw_counts["episodesWithoutProjection"] += 1
+        if histogram is not None:
+            self.gain_bins.update(dict(enumerate(histogram)))
 
     def add_motor(self, host):
         self.raw_counts["canonicalMotorEpisodes"] += 1
-        metrics = host["worldmodelBehavior"]
-        self.totals.update({k: metrics[k] for k in ("gripAttempts", "successfulGrips", "foldAttempts",
-                                                   "unfoldAttempts", "snapAcquisitions")})
-        self.categories["motorValidationOutcomes"].update(metrics["validationOutcomes"])
-        self.categories["actionsFollowingGrip"].update(metrics["afterGripActions"])
-        self.raw_counts["canonicalMotorDecisions"] += metrics["decisions"]
+        self.raw_counts["canonicalMotorDecisions"] += host["worldmodelBehavior"]["decisions"]
         accepted = []
         for attempt in host["experiment"]["attempts"][len(host["initial"]["attempts"]):]:
             operation = attempt.get("operation", "fold")
@@ -199,10 +207,6 @@ class Window:
     def add_projection(self, data):
         self.raw_counts["projectedEpisodes"] += 1
         self.raw_counts["projectedDecisions"] += len(data["transitions"])
-        for row in data["choices"]:
-            gain = row["selectedCandidate"]["informationGain"]
-            index = next((i for i, edge in enumerate(GAIN_EDGES) if gain < edge), len(GAIN_EDGES))
-            self.gain_bins[index] += 1
         previous = data["initial"]
         prior_action = None
         prior_events = set()
@@ -333,9 +337,17 @@ def collect(db, root, size):
         rows += 1
         if diagnostic := row.get("diagnostic"):
             relative = diagnostic["directory"]
-            diagnostics.append({**diagnostic, "files": [f"{relative}/{name}.json" for name in
-                ("horizons", "oneStep", "gaps", "revision", "retention", "transfer", "frozenCorpusComparison")
-                if (root / relative / (name + ".json")).is_file()]})
+            files = [f"{relative}/{name}.json" for name in
+                     ("horizons", "oneStep", "gaps", "revision", "retention", "transfer", "frozenCorpusComparison")
+                     if (root / relative / (name + ".json")).is_file()]
+            frozen = {}
+            for battery in ("retention", "transfer"):
+                archive = read_json(root / relative / (battery + ".json"))
+                if archive:
+                    comparison = archive["results"].get("frozenComparison")
+                    if comparison:
+                        frozen[battery] = comparison["all"]["4"]["contrast"]["tactileLatent"]
+            diagnostics.append({**diagnostic, "files": files, "frozenFourStep": frozen})
         if index == 0:
             baseline = {k: row[k] for k in ("target", "elapsedSeconds") if k in row}
             continue
@@ -419,7 +431,8 @@ def page(report, prefix):
         files = {Path(path).stem: path for path in d["files"]}
         diagnostics.append(f"<h3>{d['decisions']:,} decisions</h3><p>{links(files, prefix)}</p>"
                            f"<p>{d['retentionPairs']} retention pairs · {d['transferPairs']} transfer pairs</p><pre>"
-                           + render({k: d[k] for k in ("retentionFourStep", "transferFourStep")}) + "</pre>")
+                           + render({"adaptiveFourStep": {k: d[k + "FourStep"] for k in ("retention", "transfer")},
+                                     "frozenFourStep": d["frozenFourStep"]}) + "</pre>")
     specimens = []
     for s in report["specimens"]:
         missing = ("<br>Unavailable " + html.escape(", ".join(s["unavailable"]))) if s["unavailable"] else ""
@@ -439,7 +452,7 @@ def page(report, prefix):
 body{{font:16px system-ui,sans-serif;max-width:960px;margin:2.5rem auto;padding:0 1.2rem;color:#253530;background:#f8f9f4}}
 a{{color:#21644d}} li{{margin-bottom:.65rem}} canvas{{display:block;width:100%;max-width:840px;background:white}}
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#f0f3ec;padding:.6rem}} summary{{cursor:pointer}}
-label,select{{font:inherit}} h2{{margin-top:2rem}}
+label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 </style>
 <main><h1>Clydie longitudinal lifetime</h1>
 <p>{report["committedDecisions"]:,} committed decisions · {report["windowSize"]:,} decisions per window</p>

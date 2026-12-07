@@ -18,7 +18,8 @@ from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
 from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
-from .lifetime_experience import LEARN_FIELDS, PairedAgent, behavior, merge_metrics, replay_cache, summary_metrics, verify_online
+from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, behavior, merge_metrics,
+                                  replay_cache, selected_gain_histogram, summary_metrics, verify_online)
 from .lifetime_extension import authorize, check_plan
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
@@ -336,6 +337,8 @@ class Lifetime:
                   "diagnostic": diagnostic, "behavior": {**behavior(rows, log["decisions"]),
                       "contactCategories": host["worldmodelBehavior"]["contactCategories"],
                       "acceptedMaterialTransformations": host["worldmodelBehavior"]["acceptedMaterialTransformations"]},
+                  "observational": {"selectedGainHistogram": selected_gain_histogram(log["decisions"][:n]),
+                                    "motor": {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS}},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
                   "trace": trace, "specimen": specimen}
         self.store.check_budget(8 * MIB)
