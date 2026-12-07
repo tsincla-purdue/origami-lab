@@ -125,3 +125,5 @@ CLYDIE_MIN_FREE_MIB=1024
 ```
 
 With an authorized run and an installed Node 24 on the service's PATH, copy the unit to `~/.config/systemd/user/` and reload the user manager. The account needs lingering enabled by the server administrator to run after logout and boot. `systemctl --user enable --now clydie-lifetime.service` starts the configured lifetime and enables boot startup. Use `journalctl --user -u clydie-lifetime.service -f` or inspect the report files to follow it. `systemctl --user stop clydie-lifetime.service` requests a stop at the next committed episode boundary, and `systemctl --user start clydie-lifetime.service` resumes the same directory. Numerical, fingerprint, and disk-budget failures exit with a diagnostic and require intervention. The sample unit restarts only after abnormal process termination and limits restart bursts.
+
+For the committed 100,000-decision lifetime, follow the [Stage 2.6 extension and analysis guide](CLYDIE-EXTENDED-STAGE26.md).

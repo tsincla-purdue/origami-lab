@@ -1,6 +1,7 @@
 """Paired prequential predictions and independent frozen-perception verification."""
 
 import base64
+from bisect import bisect_right
 from collections import Counter
 from hashlib import sha256
 
@@ -17,6 +18,18 @@ from .temporal_cache import cache_episode
 PREDICTORS = ("adaptive", "frozen")
 LEARN_FIELDS = ("id", "h", "field", "visual", "tactile", "grounded", "motor", "available", "previous",
                 "local", "actions", "touch", "senses", "applicable")
+
+
+GAIN_EDGES = (0., .001, .003, .01, .03, .1, .3, 1.)
+MOTOR_OBSERVATIONS = ("gripAttempts", "successfulGrips", "foldAttempts", "unfoldAttempts", "snapAcquisitions",
+                      "validationOutcomes", "afterGripActions")
+
+
+def selected_gain_histogram(decisions):
+    counts = [0] * (len(GAIN_EDGES) + 1)
+    for row in decisions:
+        counts[bisect_right(GAIN_EDGES, row["selectedCandidate"]["informationGain"])] += 1
+    return counts
 
 
 def merge_metrics(result, other):

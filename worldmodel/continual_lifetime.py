@@ -18,7 +18,10 @@ from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
 from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
-from .lifetime_experience import LEARN_FIELDS, PairedAgent, behavior, merge_metrics, replay_cache, summary_metrics, verify_online
+from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, behavior, merge_metrics,
+                                  replay_cache, selected_gain_histogram, summary_metrics, verify_online)
+from .lifetime_extension import authorize, check_plan, recovery_history
+from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -76,19 +79,24 @@ def snapshot_digest(data):
     return sha256(contents.getbuffer()).hexdigest()
 
 
+def input_identities(args):
+    inputs = {name: fingerprint(getattr(args, name)) for name in ("foundation", "temporal", "cache", "bayes")}
+    if args.stage15_cases:
+        inputs["diagnosticCases"] = fingerprint(args.stage15_cases)
+    return inputs
+
+
 class Lifetime:
-    def __init__(self, args, store, configuration):
+    def __init__(self, args, store, configuration, inputs):
         self.args, self.store, self.configuration = args, store, configuration
         self.base = load_foundation(args.foundation)
         self.saved = checkpoint.load(args.temporal, TEMPORAL_KIND)
         self.data = load_cache(args.cache, args.foundation)
-        self.inputs = {name: fingerprint(getattr(args, name)) for name in ("foundation", "temporal", "cache", "bayes")}
+        self.inputs = inputs
         if (self.saved["provenance"]["foundation"] != self.inputs["foundation"]
                 or self.saved["provenance"]["cache"] != self.inputs["cache"]
                 or self.saved["variance"] != self.data["variance"]):
             raise ValueError("The Stage 2 checkpoint, frozen foundation and developmental cache must be the original matched artifacts.")
-        if args.stage15_cases:
-            self.inputs["diagnosticCases"] = fingerprint(args.stage15_cases)
         initialized = checkpoint.load(args.bayes, BAYES_KIND)
         if initialized["provenance"]["base"] != self.inputs["foundation"]:
             raise ValueError("Use the Stage 1.5 Bayesian head trained on the same frozen features.")
@@ -110,8 +118,6 @@ class Lifetime:
         self.pending_baseline = store.active is None
         if not self.pending_baseline:
             state = store.active
-            if state["inputs"] != self.inputs or state["configuration"] != configuration:
-                raise ValueError("Lifetime inputs or persisted settings differ. Resume with the original configuration.")
             self.adaptive.dynamics.load_state_dict(state["adaptive"])
             self.optimizer.load_state_dict(state["optimizer"])
             self.agent.restore_policy(state["policy"])
@@ -120,7 +126,9 @@ class Lifetime:
             self.cumulative, self.evaluations = state["cumulative"], state["evaluations"]
             if self.agent.executed != state["decisions"]:
                 raise ValueError("Bayesian and committed decision counts disagree.")
+        store.prepare()
         store.recover_captures()
+        migrate(store)
 
     def state(self, index):
         return {"index": index, "decisions": self.agent.executed, "inputs": self.inputs,
@@ -161,7 +169,7 @@ class Lifetime:
         if baseline is not None:
             self.evaluations.append(baseline)
         self.store.publish(self.state(0), {"type": "baseline", "decisions": 0, "episode": 0,
-            "diagnostic": baseline, "elapsedSeconds": perf_counter() - before})
+            "target": self.args.run_target, "diagnostic": baseline, "elapsedSeconds": perf_counter() - before})
         self.pending_baseline = False
 
     def train(self, replay, index):
@@ -287,10 +295,15 @@ class Lifetime:
         episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], data["transform"].tolist(),
                                           data["available"].tolist()) if n else {})
         due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
+        reasons = selection(index, self.agent.start_count, self.agent.executed, due)
         retained = index == 1 or index % self.args.trace_every == 0 or bool(due) or host["ending"] not in (
-            "decision-limit", "motor-limit")
+            "decision-limit", "motor-limit") or not n
         entry = self.archive(index, raw, retinal, public, data, log) if n else None
-        trace = self.retain_trace(directory, index, entry) if retained or not n else None
+        trace = self.retain_trace(directory, index, entry) if retained or reasons else None
+        specimen = preserve(self.store, index, reasons, trace, entry)
+        if trace and not retained:
+            shutil.rmtree(self.store.root / trace)
+            trace = None
         retrospective = None
         if due and not self.args.skip_diagnostics:
             with torch.no_grad():
@@ -324,8 +337,10 @@ class Lifetime:
                   "diagnostic": diagnostic, "behavior": {**behavior(rows, log["decisions"]),
                       "contactCategories": host["worldmodelBehavior"]["contactCategories"],
                       "acceptedMaterialTransformations": host["worldmodelBehavior"]["acceptedMaterialTransformations"]},
+                  "observational": {"selectedGainHistogram": selected_gain_histogram(log["decisions"][:n]),
+                                    "motor": {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS}},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
-                  "trace": trace}
+                  "trace": trace, "specimen": specimen}
         self.store.check_budget(8 * MIB)
         self.store.publish(self.state(index), record)
         self.agent.online = None
@@ -363,8 +378,21 @@ def options():
     parser.add_argument("--milestones", default="10000,50000,100000")
     parser.add_argument("--skip-diagnostics", action="store_true")
     parser.add_argument("--node", default="node")
+    parser.add_argument("--run-target", type=lambda value: value if value == "indefinite" else int(value), required=True)
+    administrative = parser.add_mutually_exclusive_group()
+    administrative.add_argument("--authorize-extension", action="store_true")
+    administrative.add_argument("--check-extension", action="store_true")
+    administrative.add_argument("--validate-plan", action="store_true")
+    parser.add_argument("--from-decisions", type=int)
     args = parser.parse_args()
-    args.milestones = sorted({int(value) for value in args.milestones.split(",")})
+    schedule = [int(value) for value in args.milestones.split(",")]
+    args.milestones = sorted(set(schedule))
+    if (args.authorize_extension or args.check_extension) != (args.from_decisions is not None):
+        parser.error("An extension proposal or authorization requires --from-decisions.")
+    if args.from_decisions is not None and args.milestones != schedule:
+        parser.error("Supply extension milestones in strictly increasing order.")
+    if isinstance(args.run_target, int) and args.run_target < 1:
+        parser.error("Provide a positive lifetime decision total.")
     if (min(args.threads, args.episode_decisions, args.max_commands, args.train_every, args.optimizer_steps,
             args.trace_every, args.retain_traces, args.retain_diagnostics, args.storage_mib, *args.milestones) < 1
             or not 0 <= args.seed <= 0x7fffffff or not 0 <= args.self_weight <= 1 or not 0 < args.learning_rate < 1
@@ -383,16 +411,42 @@ def options():
 def main():
     args, config = options()
     torch.set_num_threads(args.threads)
+    admin = args.authorize_extension or args.validate_plan or args.check_extension
+    if admin and not (args.output / "lifetime.sqlite3").is_file():
+        raise ValueError("An administrative operation requires an existing lifetime ledger.")
     args.output.mkdir(parents=True, exist_ok=True)
     with writer_lock(args.output / ".writer.lock"):
-        store = Store(args.output, config)
+        store = Store(args.output, config, existing=admin)
         try:
-            runner = Lifetime(args, store, config)
-            serve(runner.agent, runner.extend)
-            runner.report("stopped")
-        except (OSError, RuntimeError, ValueError, FloatingPointError) as error:
-            atomic_bytes(args.output / "failure.json", json_bytes({"error": str(error), "lastCompleteGeneration": store.index}))
-            raise
+            inputs = input_identities(args)
+            if store.active is not None and any(
+                    state["inputs"] != inputs for state in (store.active, store.previous) if state is not None):
+                raise ValueError("Lifetime input fingerprints differ. Use the original artifacts.")
+            records, proposal = check_plan(store, args.run_target, args.from_decisions)
+            if admin:
+                if store.active is None:
+                    raise ValueError("An administrative operation requires a committed lifetime.")
+                if args.authorize_extension:
+                    authorize(store, proposal)
+                replay = store.active["replay"]
+                print(json_bytes({"generation": store.index, "decisions": store.active["decisions"],
+                                  "verifiedCheckpointGenerations": [s["index"] for s in (store.active, store.previous)
+                                                                    if s is not None],
+                                  "replay": {"episodes": len(replay), "decisions": sum(row["count"] for row in replay),
+                                             "capacity": args.replay_decisions},
+                                  "recoveryRequired": store.recovery_required, "inputs": inputs,
+                                  "configuration": config, "target": args.run_target,
+                                  "extensions": records, "anchorRecovery": recovery_history(store.db), "proposal": proposal,
+                                  "authorizationWritten": args.authorize_extension and proposal is not None}).decode(), end="")
+                return
+            runner = Lifetime(args, store, config, inputs)
+            try:
+                serve(runner.agent, runner.extend)
+                runner.report("stopped")
+            except (OSError, RuntimeError, ValueError, FloatingPointError) as error:
+                atomic_bytes(args.output / "failure.json", json_bytes(
+                    {"error": str(error), "lastCompleteGeneration": store.index}))
+                raise
         finally:
             store.db.close()
 
