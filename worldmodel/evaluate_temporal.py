@@ -109,8 +109,8 @@ def train_summary(episodes):
     return fitted, dict(count)
 
 
-def horizon_report(model, training, test):
-    summary, fit_count = train_summary(training)
+def horizon_report(model, training, test, *, fitted=None):
+    summary, fit_count = train_summary(training) if fitted is None else fitted
     tables = defaultdict(lambda: defaultdict(Metrics))
     perceptual = defaultdict(list)
     for episode in test:

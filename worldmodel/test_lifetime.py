@@ -1,0 +1,196 @@
+"""Stage 2.5 prequential, replay, parameter-freezing and durability regressions."""
+
+import base64
+from copy import deepcopy
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from .agent import Agent
+from .bayes import HABITUATED, Features, Posterior
+from .continual_lifetime import sample_sources, step_loss
+from .lifetime_experience import PairedAgent, replay_cache, summary_metrics, verify_online
+from .lifetime_store import Store, retained_episodes, writer_lock
+from .retinal_data import RECORD, tensors
+from .spatial_sensory import class_balance
+from .temporal import Temporal
+from .test_spatial import INITIAL, observation, reading
+from .visuotactile import Visuotactile
+
+
+class LifetimeLearningTests(unittest.TestCase):
+    def setup_agent(self):
+        torch.set_num_threads(1)
+        torch.manual_seed(13)
+        base = Visuotactile().eval().requires_grad_(False)
+        first = Temporal(base)
+        frozen = deepcopy(first).requires_grad_(False)
+        actions = torch.randn(12, 9 + base.config.query_dim + base.visual_query_dim)
+        states = torch.randn(12, 128)
+        features = Features.fit(states, actions, dimension=16, seed=17)
+        posterior = Posterior.fit(features(states, actions), torch.randn(12, 64))
+        initialized = {"features": features.state, "posterior": posterior.state_dict()}
+        pair = PairedAgent({}, 17, initialized=initialized, mechanism=HABITUATED, spatial_model=base,
+                           candidates=6, models=(first, frozen))
+        stage15 = Agent({}, 17, initialized=initialized, mechanism=HABITUATED, spatial_model=base, candidates=6)
+        frames = np.zeros(6, dtype=RECORD)
+        frames["offsets"] = [[-.25, -.25], [.25, -.25], [-.25, .25], [.25, .25]]
+        frames["pixels"][:] = np.random.default_rng(13).integers(0, 255, frames["pixels"].shape, dtype=np.uint8)
+        frames["available"] = [1, 0, 0, 1, 1, 1]
+        return first, frozen, pair, stage15, frames
+
+    @staticmethod
+    def frame(array, index):
+        return base64.b64encode(array[index:index + 1].tobytes()).decode()
+
+    def test_stage15_policy_and_partial_outcomes_are_unchanged(self):
+        _, _, pair, stage15, frames = self.setup_agent()
+        for agent in (pair, stage15):
+            agent.reset(INITIAL, "compact", self.frame(frames, 0))
+        for index in range(4):
+            command, log = pair.decide()
+            old_command, old_log = stage15.decide()
+            self.assertEqual(command, old_command)
+            self.assertEqual(log["selectedCandidate"], old_log["selectedCandidate"])
+            self.assertEqual(pair.executed, index)
+            hashes = pair.selected[3]
+            self.assertEqual(hashes[0], hashes[1])
+            reached = command.get("at", pair.motor)
+            observed = observation(reading(reached["x"], reached["y"], mode="tracing" if index % 2 else "idle"))
+            for agent in (pair, stage15):
+                agent.observe(command, observed, True, self.frame(frames, index + 1))
+            self.assertEqual(list(pair.prequential_trace[-1]["forecastSha256"].values()), hashes)
+        action, _ = pair.decide()
+        result = pair.observe(action, observed, False)
+        self.assertFalse(result["complete"])
+        self.assertEqual(len(pair.experience), 4)
+        self.assertEqual(pair.bayes.count, stage15.bayes.count)
+        torch.testing.assert_close(pair.bayes.B, stage15.bayes.B, rtol=0., atol=0.)
+        torch.testing.assert_close(pair.bayes.M, stage15.bayes.M, rtol=0., atol=0.)
+        scenes = ["start", None, None, "return", "return"]
+        projected = {"initial": INITIAL, "transitions": pair.experience}
+        cached = replay_cache(pair.model, "self-1", projected, tensors(frames[:5]), scenes, [False] * 4)
+        verify_online(pair, cached)
+        summary = summary_metrics(pair.errors, pair.experience, scenes, [False] * 4, cached["available"].tolist())
+        self.assertEqual(summary["all"]["tactileMSE"][0], 4)
+        self.assertEqual(summary["restoredVision"]["visualEmbeddingMSE"][0], 1)
+        self.assertEqual(summary["all"]["visualFieldMSE"][0], 2)
+
+    def test_neural_updates_only_change_adaptive_dynamics_and_keep_gaps_optional(self):
+        first, frozen, pair, _, frames = self.setup_agent()
+        pair.reset(INITIAL, "compact", self.frame(frames, 0))
+        for i in range(3):
+            action, _ = pair.decide()
+            pos = action.get("at", pair.motor)
+            pair.observe(action, observation(reading(pos["x"], pos["y"], mode="idle")), True,
+                         self.frame(frames, i + 1))
+        episode = replay_cache(first.base, "self-1", {"initial": INITIAL, "transitions": pair.experience},
+                               tensors(frames[:4]), ["start", None, None, "end"], [False] * 3)
+        weights, _ = class_balance([(episode["senses"], episode["applicable"])])
+        scale = {"h": 1., "visual": 1., "field": 1.}
+        state = {name: value.clone() for name, value in first.state_dict().items()}
+        frozen_state = {name: value.clone() for name, value in frozen.state_dict().items()}
+        generator = torch.Generator().manual_seed(17)
+        optimizer = torch.optim.AdamW(first.dynamics.parameters(), lr=.0001)
+        loss, terms = step_loss(first, [episode], scale, weights, generator)
+        self.assertEqual(terms["C"]["visualTargets"], 1)
+        loss.backward()
+        optimizer.step()
+        self.assertTrue(any(not torch.equal(value, state[name]) for name, value in first.state_dict().items()
+                            if name.startswith("dynamics.")))
+        for name, parameter in first.named_parameters():
+            if not name.startswith("dynamics."):
+                self.assertIsNone(parameter.grad)
+                torch.testing.assert_close(parameter, state[name], rtol=0., atol=0.)
+        for name, value in frozen.state_dict().items():
+            torch.testing.assert_close(value, frozen_state[name], rtol=0., atol=0.)
+        ungapped = {**episode, "available": torch.ones_like(episode["available"])}
+        _, terms = step_loss(first, [ungapped], scale, weights, generator)
+        self.assertIsNone(terms["C"])
+
+    def test_sampling_preserves_whole_episodes_and_prefers_recent_and_older(self):
+        replay = [{"index": i, "count": 11} for i in range(1, 8)]
+        replay = retained_episodes(replay, 58)
+        self.assertEqual([r["index"] for r in replay], [3, 4, 5, 6, 7])
+        train = [{"id": f"train-{i}"} for i in range(12)]
+        selected, historical = sample_sources(replay, 7, 2, train, torch.Generator().manual_seed(17))
+        self.assertIn(selected[0]["index"], (6, 7))
+        self.assertIn(selected[1]["index"], (3, 4, 5))
+        self.assertEqual(len({ep["id"] for ep in historical}), 2)
+        self.assertTrue(all(ep in train for ep in historical))
+
+
+class LifetimeDurabilityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.config = {"retainTraces": 2, "retainDiagnostics": 2, "storageBytes": 1024 ** 3, "minFreeBytes": 0}
+
+    def state(self, generation):
+        return {"index": generation, "replay": [], "configuration": self.config}
+
+    def test_unpublished_generation_and_torn_metric_tail_do_not_duplicate(self):
+        store = Store(self.root, self.config)
+        try:
+            store.publish(self.state(0), {"episode": 0})
+            with patch.dict(os.environ, {"CLYDIE_TEST_INTERRUPT_GENERATION": "1"}), patch(
+                    "os._exit", side_effect=RuntimeError("interrupted")):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    store.publish(self.state(1), {"episode": 1})
+        finally:
+            store.db.close()
+        with (self.root / "metrics.jsonl").open("ab") as stream:
+            stream.write(b'{"incomplete":')
+        resumed = Store(self.root, self.config)
+        try:
+            self.assertEqual(resumed.index, 0)
+            self.assertFalse(resumed.generation(1).exists())
+            resumed.publish(self.state(1), {"episode": 1})
+            self.assertEqual((self.root / "metrics.jsonl").read_text().splitlines(), ['{"episode":0}', '{"episode":1}'])
+        finally:
+            resumed.db.close()
+
+    def test_corrupt_latest_recovers_previous_and_keeps_single_writer(self):
+        lock = self.root / ".writer.lock"
+        with writer_lock(lock):
+            with self.assertRaisesRegex(RuntimeError, "Another process"):
+                with writer_lock(lock):
+                    pass
+            store = Store(self.root, self.config)
+            try:
+                for n in range(3):
+                    store.publish(self.state(n), {"episode": n})
+                self.assertFalse(store.generation(0).exists())
+                store.generation(2).write_bytes(b"damaged checkpoint")
+            finally:
+                store.db.close()
+            recovered = Store(self.root, self.config)
+            try:
+                self.assertEqual(recovered.index, 1)
+                self.assertEqual(len(list(recovered.journal())), 2)
+                recovered.publish(self.state(2), {"episode": 2})
+                self.assertEqual(len(list(recovered.journal())), 3)
+            finally:
+                recovered.db.close()
+
+    def test_metric_view_rebuilds_from_a_committed_journal(self):
+        store = Store(self.root, self.config)
+        try:
+            for n in range(3):
+                store.publish(self.state(n), {"episode": n})
+        finally:
+            store.db.close()
+        stream = self.root / "metrics.jsonl"
+        stream.write_bytes(b'{"episode":0}\n{"episode":')
+        recovered = Store(self.root, self.config)
+        try:
+            self.assertEqual(recovered.index, 2)
+            self.assertEqual(stream.read_text().splitlines(), ['{"episode":0}', '{"episode":1}', '{"episode":2}'])
+        finally:
+            recovered.db.close()

@@ -1,0 +1,243 @@
+"""A single-writer lifetime journal and two recoverable checkpoint generations."""
+
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import sys
+from tempfile import NamedTemporaryFile
+
+import torch
+
+from . import checkpoint
+from .bayes_init import fingerprint
+
+KIND = "clydie-wm-developmental-lifetime"
+
+
+def json_bytes(data):
+    return (json.dumps(data, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+
+
+def sync_file(path):
+    with Path(path).open("rb+") as source:
+        os.fsync(source.fileno())
+
+
+def sync_directory(path):
+    if os.name != "nt":
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
+def atomic_bytes(path, data):
+    path = Path(path)
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        name = Path(temp.name)
+        temp.write(data)
+        temp.flush()
+        os.fsync(temp.fileno())
+    try:
+        os.replace(name, path)
+        sync_directory(path.parent)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def save_checkpoint(path, value):
+    """Save through a stream so ZIP member names do not depend on a temporary filename."""
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        name = Path(temp.name)
+        try:
+            torch.save(value, temp)
+            temp.flush()
+            os.fsync(temp.fileno())
+        except BaseException:
+            temp.close()
+            name.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(name, path)
+        sync_directory(path.parent)
+    finally:
+        name.unlink(missing_ok=True)
+
+@contextmanager
+def writer_lock(path):
+    with Path(path).open("a+b") as handle:
+        if os.name == "nt":
+            from msvcrt import locking, LK_NBLCK, LK_UNLCK
+            if not handle.seek(0, os.SEEK_END):
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
+            lock, unlock = (lambda kind=kind: locking(handle.fileno(), kind, 1) for kind in (LK_NBLCK, LK_UNLCK))
+        else:
+            from fcntl import flock, LOCK_EX, LOCK_NB, LOCK_UN
+            lock = lambda: flock(handle, LOCK_EX | LOCK_NB)
+            unlock = lambda: flock(handle, LOCK_UN)
+        try:
+            lock()
+        except OSError as error:
+            raise RuntimeError(f"Another process owns the lifetime: {Path(path).parent}") from error
+        try:
+            yield
+        finally:
+            unlock()
+
+
+def retained_episodes(episodes, capacity):
+    used = sum(e["count"] for e in episodes)
+    first = 0
+    while used > capacity:
+        used -= episodes[first]["count"]
+        first += 1
+    return episodes[first:]
+
+
+class Store:
+    def __init__(self, root, config):
+        self.root, self.config = Path(root), config
+        for name in ("generations", "experiences", "traces", "diagnostics", "failures", "_capture"):
+            (self.root / name).mkdir(exist_ok=True)
+        self.db = sqlite3.connect(self.root / "lifetime.sqlite3")
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.execute("CREATE TABLE IF NOT EXISTS ledger (idx INTEGER PRIMARY KEY, state_hash TEXT NOT NULL, record BLOB NOT NULL)")
+        self.db.commit()
+        self.index = -1
+        self.active = None
+        self.previous = None
+        self.recover()
+
+    def journal(self, first=0):
+        return self.db.execute("SELECT idx, record FROM ledger WHERE idx >= ? ORDER BY idx", (first,))
+
+    def generation(self, index):
+        return self.root / "generations" / f"{index:08}.pt"
+
+    def verify_experience(self, row):
+        path = self.root / row["directory"]
+        for name, identity in row["fingerprints"].items():
+            file = path / name
+            if not file.is_file() or fingerprint(file) != identity:
+                raise ValueError(f"Changed or missing verified replay artifact {file}.")
+
+    def recover(self):
+        rows = list(self.db.execute("SELECT idx, state_hash FROM ledger ORDER BY idx DESC LIMIT 2"))
+        valid, errors = [], []
+        for index, digest in rows:
+            try:
+                path = self.generation(index)
+                if fingerprint(path) != digest:
+                    raise ValueError("Checkpoint fingerprint disagrees with the committed journal.")
+                state = checkpoint.load(path, KIND)
+                if state["index"] != index:
+                    raise ValueError("Checkpoint generation index disagrees.")
+                for row in state["replay"]:
+                    self.verify_experience(row)
+                valid.append((index, state))
+            except (ValueError, OSError, RuntimeError, EOFError) as error:
+                errors.append(f"generation {index}: {error}")
+        if rows and not valid:
+            raise RuntimeError("No complete lifetime generation. " + " ".join(errors))
+        if valid:
+            self.index, self.active = valid[0]
+            self.previous = valid[1][1] if len(valid) > 1 else None
+            if self.active["configuration"] != self.config:
+                raise ValueError("Resume with the original lifetime configuration.")
+            if rows[0][0] != self.index:
+                print("Recovered previous complete generation. " + " ".join(errors), file=sys.stderr)
+                with self.db:
+                    self.db.execute("DELETE FROM ledger WHERE idx > ?", (self.index,))
+        self.repair_stream()
+        self.collect()
+
+    def publish(self, state, record):
+        index = state["index"]
+        if index != self.index + 1:
+            raise ValueError("Lifetime generations must advance one completed episode at a time.")
+        if self.active is not None:
+            next_ids = {row["index"] for row in state["replay"]}
+            for row in self.active["replay"]:
+                if row["index"] not in next_ids:
+                    self.verify_experience(row)
+        path = self.generation(index)
+        save_checkpoint(path, {"kind": KIND, "version": 1, **state})
+        digest = fingerprint(path)
+        if os.getenv("CLYDIE_TEST_INTERRUPT_GENERATION") == str(index):
+            os._exit(86)
+        raw = json_bytes(record)
+        with self.db:
+            self.db.execute("INSERT INTO ledger VALUES (?, ?, ?)", (index, digest, raw))
+        self.previous, self.active, self.index = self.active, state, index
+        with (self.root / "metrics.jsonl").open("ab") as stream:
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        self.collect()
+
+    def repair_stream(self):
+        path = self.root / "metrics.jsonl"
+        with path.open("a+b") as stream:
+            stream.seek(0)
+            for _, expected in self.journal():
+                at = stream.tell()
+                if stream.readline() != expected:
+                    stream.truncate(at)
+                    stream.seek(0, os.SEEK_END)
+                    stream.write(expected)
+            stream.truncate(stream.tell())
+            stream.flush()
+            os.fsync(stream.fileno())
+
+    def collect(self):
+        keep = [state for state in (self.active, self.previous) if state is not None]
+        experiences = {self.root / row["directory"] for state in keep for row in state["replay"]}
+        generations = {self.generation(state["index"]) for state in keep}
+        committed = self.index
+        for folder, known in (("experiences", experiences), ("generations", generations)):
+            for path in (self.root / folder).iterdir():
+                if path.stem.isdecimal() and path not in known:
+                    if path.is_dir():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()
+        for folder, limit in (("traces", self.config["retainTraces"]), ("diagnostics", self.config["retainDiagnostics"])):
+            directory = self.root / folder
+            aged = []
+            for path in sorted(directory.iterdir()):
+                if path.name.isdecimal():
+                    if int(path.name) > committed:
+                        shutil.rmtree(path)
+                    else:
+                        aged.append(path)
+            for path in aged[:-limit]:
+                shutil.rmtree(path)
+
+    def recover_captures(self):
+        # Only the current writer can move abandoned capture directories.
+        for path in sorted((self.root / "_capture").glob("curiosity-*")):
+            destination = self.root / "failures" / path.name
+            if destination.exists():
+                shutil.rmtree(path)
+            else:
+                path.rename(destination)
+        for path in sorted((self.root / "failures").iterdir(), key=lambda item: item.stat().st_mtime)[:-3]:
+            if path.is_dir():
+                shutil.rmtree(path)
+
+    def usage(self):
+        used = sum(file.stat().st_size for file in self.root.rglob("*") if file.is_file())
+        return {"usedBytes": used, "freeBytes": shutil.disk_usage(self.root).free,
+                "limitBytes": self.config["storageBytes"], "minFreeBytes": self.config["minFreeBytes"]}
+
+    def check_budget(self, margin):
+        disk = self.usage()
+        if disk["usedBytes"] + margin > disk["limitBytes"] or disk["freeBytes"] - margin < disk["minFreeBytes"]:
+            raise RuntimeError(f"Lifetime storage budget reached: {disk}, requested headroom {margin} bytes.")
+        return disk

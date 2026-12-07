@@ -8,6 +8,7 @@ import {digest, packFrame, recordBytes, visualEpisode} from './retinal-replay.mj
 
 const {values} = parseArgs({options: {
   output: {type: 'string'}, model: {type: 'string'}, foundation: {type: 'string'}, python: {type: 'string'},
+  transfer: {type: 'boolean'}, threads: {type: 'string', default: '2'}, reference: {type: 'string'},
 }});
 if (!values.output || !values.model || !values.foundation) throw new Error('Pass --output, --model, and --foundation.');
 const output = resolve(values.output);
@@ -17,12 +18,26 @@ await mkdir(join(output, 'retina'));
 const initial = initialObservation();
 const step = .01;
 const release = {action: 'release'};
-const draw = seededDraw(27199);
+const diagnosticSeed = values.transfer ? 94031 : 27199;
+const draw = seededDraw(diagnosticSeed);
 const pairs = [];
 for (let i = 0; i < 12; i++) {
   const rotation = i % 4;
   const at = (action, x, y) => ({action, at: [{x, y}, {x: 1-y, y: x}, {x: 1-x, y: 1-y}, {x: y, y: 1-x}][rotation]});
   const y = .24 + .46 * draw();
+  if (values.transfer) {
+    const cut = .32 + .2 * draw();
+    const prefix = [at('beginTrace', .06, .31 + .21 * draw()), at('move', .23, .34), release,
+      at('beginDrag', 1, 1), at('move', 1 - cut, 1 - cut), release];
+    const probe = at('beginTrace', .78 + .07 * draw(), .83);
+    const across = at('move', .89 + .04 * draw(), .91);
+    const settle = at('move', .96 + .019 * draw(), .954);
+    const unfold = {action: 'unfold'};
+    const plans = i % 2 ? [[unfold, probe, across, settle], [probe, unfold, across, settle]]
+      : [[unfold, probe, across, settle], [release, probe, across, settle]];
+    pairs.push({id: 'oblique-' + i, family: 'obliqueDogEar', prefix, plans});
+    continue;
+  }
   const prefix = [at('beginTrace', .11, .35), release, at('beginDrag', 1, 0)];
   const fold = at('move', 0, 0), back = at('move', 1, 0);
   const trace = at('beginTrace', .985, y), cross = at('move', .475, y);
@@ -67,17 +82,24 @@ const requests = {};
 for (const pair of pairs) {
   const seed = Number.parseInt(digest(pair.id).slice(0, 8), 16) >>> 1;
   pair.record = await capture(pair.id + '-prefix', pair.prefix, seed);
+  if (values.transfer) assert.ok(pair.record.transformations.some(Boolean), 'The transfer prefix must realize the oblique fold.');
   requests[pair.id] = {family: pair.family, history: pair.record.rows, plans: pair.plans, retinal: pair.record.retinal,
     host: pair.record.host, hostSha256: pair.record.hostSha256};
 }
 const requestFile = join(output, 'forecast-input.json');
 const forecastFile = join(output, 'forecasts.json');
-await writeFile(requestFile, JSON.stringify({version: 1, step, seed: 27199, initial, requests}), {flag: 'wx'});
+await writeFile(requestFile, JSON.stringify({version: 1, step, seed: diagnosticSeed, initial, requests}), {flag: 'wx'});
 const python = values.python ?? process.env.WORLDMODEL_PYTHON ?? 'python';
-const seal = spawnSync(python, ['-m', 'worldmodel.evaluate_temporal_control', '--model', values.model,
-  '--foundation', values.foundation, '--input', requestFile, '--seal', forecastFile], {stdio: 'inherit'});
-if (seal.error) throw seal.error;
-if (seal.status !== 0) throw new Error('Sealing failed. No alternatives were executed.');
+function seal(model, file) {
+  const result = spawnSync(python, ['-m', 'worldmodel.evaluate_temporal_control', '--model', model,
+    '--foundation', values.foundation, '--input', requestFile, '--seal', file, '--threads', values.threads],
+  {stdio: 'inherit'});
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error('Sealing failed. No alternatives were executed.');
+}
+seal(values.model, forecastFile);
+const referenceFile = join(output, 'reference-forecasts.json');
+if (values.reference) seal(values.reference, referenceFile);
 
 const trials = {};
 for (const pair of pairs) {
@@ -94,5 +116,8 @@ for (const pair of pairs) {
   }
   trials[pair.id] = branches.map(({data, ...record}) => record);
 }
-await writeFile(join(output, 'trials.json'), JSON.stringify({version: 1, sealedSha256: digest(await readFile(forecastFile)), trials}), {flag: 'wx'});
+await writeFile(join(output, 'trials.json'), JSON.stringify({
+  version: 1, sealedSha256: digest(await readFile(forecastFile)),
+  ...(values.reference && {referenceSha256: digest(await readFile(referenceFile))}), trials,
+}), {flag: 'wx'});
 console.log(`Executed ${pairs.length} sealed pairs and verified all shared tactile and retinal prefixes.`);

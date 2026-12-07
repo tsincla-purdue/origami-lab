@@ -35,7 +35,7 @@ export function visualEpisode(episode, seed, onFrame) {
     const scene = paper && digest(centeredRetina(paper));
     if (index) sceneChanges.push(scene === undefined || previousScene === undefined ? null : scene !== previousScene);
     previousScene = scene;
-    onFrame(frame, index++, transition);
+    onFrame(frame, index++, transition, scene);
   });
   assert.equal(verified.status, 'verified', 'Retinal capture requires verified motor replay.');
   return {count: index, available, sceneChanges, transformations};

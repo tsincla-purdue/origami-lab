@@ -50,9 +50,9 @@ def vector(rows, name):
     return torch.tensor([row[name] for row in rows], dtype=torch.float32)
 
 
-def evaluate_pairs(model, inputs_path, sealed_path, trials_path, identity):
+def evaluate_pairs(model, inputs_path, sealed_path, trials_path, identity, *, ledger_key="sealedSha256"):
     inputs, sealed, result = (read_json(path) for path in (inputs_path, sealed_path, trials_path))
-    if (sealed["input"] != fingerprint(inputs_path) or result["sealedSha256"] != fingerprint(sealed_path)
+    if (sealed["input"] != fingerprint(inputs_path) or result[ledger_key] != fingerprint(sealed_path)
             or any(sealed[key] != value for key, value in identity.items())
             or inputs["requests"].keys() != sealed["predictions"].keys()
             or result["trials"].keys() != sealed["predictions"].keys()):
@@ -239,8 +239,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("foundation", "model", "input", "seal", "forecasts", "trials", "stage15-cases", "output"):
         parser.add_argument("--" + name, type=Path, required=name in ("foundation", "model"))
+    parser.add_argument("--threads", type=int, default=2)
     args = parser.parse_args()
-    torch.set_num_threads(2)
+    torch.set_num_threads(args.threads)
     model = restore(args.model, args.foundation)
     identity = {"foundation": fingerprint(args.foundation), "temporal": fingerprint(args.model)}
     if args.seal and args.input:
