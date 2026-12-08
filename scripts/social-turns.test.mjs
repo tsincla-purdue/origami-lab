@@ -12,6 +12,7 @@ test('bounded path compilation keeps endpoints and accepts a single legal action
   assert.deepEqual(actual[0],{action:'beginDrag',at:points[0]});
   assert.deepEqual(actual.at(-2),{action:'move',at:points.at(-1)});
   assert.deepEqual(actual.at(-1),{action:'release'});
+  assert.deepEqual(gesture({kind:'markAt',at:{x:.5,y:0}}), [{action:'beginTrace',at:{x:.5,y:0}},{action:'mark'}]);
   assert.throws(() => gesture({kind:'move',at:{x:NaN,y:0}}));
   assert.throws(() => gesture({kind:'flip',script:'anything'}));
   assert.throws(() => gesture({kind:'drag',points:[...points,points[0]]}));

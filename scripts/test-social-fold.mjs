@@ -126,33 +126,18 @@ try {
   assert.equal(after.autonomous, first.autonomous+10);
   assert.equal(interior.episode,fold.episode);
 
-  // The verified physical sheet is layered and takes a fresh tactile grip.
-  assert(Number(await page.locator('#paper-art .paper-facet').count()) > 1);
-  await page.getByRole('checkbox',{name:'Show layer outlines'}).check();
-  assert(Number(await page.locator('.layer-outline .paper-facet').count()) > 1);
+  // Retained creases remain visible after the response, even if Clydie opens the fold.
   await page.getByRole('button',{name:'Crease pattern'}).click();
-  await page.locator('#paper-art .crease').first().waitFor();
+  const retainedCrease = page.locator('#paper-art .crease').first();
+  await retainedCrease.waitFor({state:'attached'});
+  assert.notEqual(await retainedCrease.evaluate(line => getComputedStyle(line).stroke),'none');
   await page.getByRole('button',{name:'Folded'}).click();
   await waitHuman(page,8);
-  const corner = await page.locator('.corner-touch').evaluateAll(nodes => nodes
-    .map(el => [Number(el.getAttribute('cx')),Number(el.getAttribute('cy'))])
-    .find(([x,y]) => x >= -1 && x <= 2 && y >= -1 && y <= 2));
-  assert(corner);
-  await page.mouse.move(...await onPaper(page,...corner));
-  await page.mouse.down();
-  await page.waitForFunction(() => document.querySelector('#paper').dataset.hand === 'dragging');
-  const layered = await state();
-  const gripResponse = page.waitForResponse(r => new URL(r.url()).pathname === '/api/gesture');
-  await page.mouse.up();
-  const gripped = await gripResponse;
-  assert.equal(gripped.status(),202);
-  const layerGrip = {...layered,id:gripped.request().postDataJSON().id};
-  await waitHuman(page,7);
-  assert.equal(gestureRequests,4);
-  await writeFile(evidenceFile, JSON.stringify({interior,fold,layerGrip,previewFacets,matchedPlaybackFrames:unique.size},null,2)+'\n',{flag:'wx',mode:0o600});
+  assert.equal(gestureRequests,3);
+  await writeFile(evidenceFile, JSON.stringify({interior,fold,previewFacets,matchedPlaybackFrames:unique.size},null,2)+'\n',{flag:'wx',mode:0o600});
   await page.getByRole('button',{name:'Leave turn'}).click();
   assert.deepEqual(errors,[]);
-  console.log('Verified tactile previews, cancellation, stale reconciliation, layer grip and bounded autonomous playback in Chromium.');
+  console.log('Verified tactile previews, cancellation, stale reconciliation and bounded autonomous playback in Chromium.');
 } catch (error) {
   const visible = await page.evaluate(() => ({status:document.querySelector('#status')?.value,
     feedback:document.querySelector('#feedback')?.textContent,

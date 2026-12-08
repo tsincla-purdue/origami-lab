@@ -6,10 +6,11 @@ export const MAX_POINTER_SAMPLES = 128;
 type Positioned = Extract<Action, {at: Point}>;
 type Primitive = Positioned | {action: Exclude<Exclude<Action, Positioned>['action'], 'stop'>};
 type AsGesture<A> = A extends Primitive ? Omit<A, 'action'> & {kind: A['action']} : never;
-export type PilotGesture = AsGesture<Primitive> | {kind: 'drag' | 'trace'; points: readonly Point[]};
+export type PilotGesture = AsGesture<Primitive> | {kind: 'drag' | 'trace'; points: readonly Point[]} | {kind: 'markAt'; at: Point};
 
 /** Both the browser trial and the host's checked input use the Stage 2.7 sampling rule. */
 export function gestureActions(gesture: PilotGesture): Primitive[] {
+  if (gesture.kind === 'markAt') return [{action: 'beginTrace', at: gesture.at}, {action: 'mark'}];
   if (!('points' in gesture)) {
     return 'at' in gesture ? [{action: gesture.kind, at: gesture.at}] : [{action: gesture.kind}];
   }

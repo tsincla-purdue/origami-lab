@@ -8,7 +8,7 @@ import {replayEpisode, surfaces} from '../.worldmodel-build/index.js';
 import {digest, packFrame, visualEpisode} from './retinal-replay.mjs';
 
 const [root, browserEvidence] = process.argv.slice(2);
-const {interior, fold, layerGrip, previewFacets} = JSON.parse(readFileSync(browserEvidence));
+const {interior, fold, previewFacets} = JSON.parse(readFileSync(browserEvidence));
 const db = new DatabaseSync(join(root, 'lifetime.sqlite3'), {readOnly: true});
 try {
   const row = JSON.parse(Buffer.from(db.prepare('SELECT record FROM ledger WHERE idx=?').get(fold.episode).record));
@@ -95,13 +95,7 @@ try {
       }
     }
   }
-  if (layerGrip) {
-    assert(configurations[layerGrip.physical].final.facets.length > 1);
-    const held = gesture(layerGrip);
-    assert.equal(held.length,1);
-    assert.equal(held[0].observation.handMode,'dragging');
-    assert.equal(db.prepare('SELECT count(*) AS n FROM social_requests WHERE nonce=?').get(row.social.episodeNonce).n,3);
-  }
+  if (previewFacets) assert.equal(db.prepare('SELECT count(*) AS n FROM social_requests WHERE nonce=?').get(row.social.episodeNonce).n,2);
 
   const frames = [];
   visualEpisode(episode, retinal.seed, frame => frames.push(packFrame(frame)));

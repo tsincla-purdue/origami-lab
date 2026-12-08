@@ -17,7 +17,7 @@ type State = {
   motorCursor?: number; motor?: Point; response?: {gesture: number; start: number; end?: number} | null;
   lastEnd?: {encounter: string; reason: string};
 };
-type Drawing = {id: number; revision: string; mode: 'drag' | 'trace' | 'move'; points: Point[]};
+type Drawing = {id: number; revision: string; mode: 'drag' | 'trace' | 'move' | 'markAt'; points: Point[]};
 type Outcome = {status: string; disposition: string; primitives: number; outcome: {outcome?: string} | null};
 type Submission = {id: string; episode?: string; start?: number; expected?: readonly MotorEntry[];
   actual: MotorEntry[]; result?: Outcome; prediction?: MotorTrial};
@@ -66,7 +66,7 @@ function drawingPoint(input: GesturePress) {
 }
 
 function gestureFor({mode, points}: Drawing, endpoint: Point): PilotGesture {
-  if (mode === 'move') return {kind: 'move', at: endpoint};
+  if (mode === 'move' || mode === 'markAt') return {kind: mode, at: endpoint};
   if (points.length === 1 && Math.hypot(endpoint.x - points[0].x, endpoint.y - points[0].y) < .01) {
     return {kind: mode === 'drag' ? 'beginDrag' : 'beginTrace', at: endpoint};
   }
@@ -147,7 +147,6 @@ function render() {
   byId('move-mode').hidden = hand === 'idle' || !hand;
   const continuing = byId('move-mode').querySelector('input')!;
   if (byId('move-mode').hidden && continuing.checked) document.querySelector<HTMLInputElement>('[value=drag]')!.checked = true;
-  document.querySelector<HTMLButtonElement>('[data-action=mark]')!.disabled = hand !== 'tracing';
   document.querySelector<HTMLButtonElement>('[data-action=release]')!.disabled = hand === 'idle';
   byId('cancel-gesture').hidden = !drawing;
   paper.dataset.turn = playable ? 'human' : 'read-only';
@@ -193,6 +192,8 @@ function finishSubmission() {
       (mirror?.cursor() ?? 0) < pending.start! + pending.expected.length && !mismatch) return;
   if (result.disposition === 'orphaned' || result.status === 'partial' || result.status === 'aborted') {
     notice = 'The gesture was interrupted. Showing the current sheet.';
+  } else if (pending.expected && pending.actual.length < pending.expected.length) {
+    notice = 'The gesture executed. Showing the current host sheet. The preview could not be verified.';
   } else if (pending.expected && !sameScene(pending.actual, pending.expected)) {
     notice = `The preview differed from the executed gesture. Showing the host result. ${motorMessage(pending.actual)}`;
   } else {
@@ -207,6 +208,7 @@ function advance() {
   const current = scene;
   const paced = playingResponse();
   let count = 0;
+  let dwell = 42;
   while (mirror.cursor() < current.next) {
     const i = mirror.cursor();
     const entry = current.entries[i - current.offset];
@@ -214,12 +216,16 @@ function advance() {
     if (count && !paced && foreground) break;
     if (!mirror.apply(entry)) mismatch = true;
     trace = tracePoint(entry, trace);
-    if (foreground && salient(entry)) responseMessage = motorMessage([entry]) || responseMessage;
+    const significant = foreground && salient(entry);
+    if (significant) {
+      responseMessage = motorMessage([entry]) || responseMessage;
+      dwell = entry.command.kind === 'release' || entry.feedback.validation ? 180 : 95;
+    }
     if (pending && pending.episode === epoch && pending.expected && i >= pending.start! && i < pending.start! + pending.expected.length) {
       pending.actual.push(entry);
     }
     count++;
-    if (foreground && (salient(entry) || count >= 8)) break;
+    if (significant || foreground && count >= 8) break;
   }
   if (mirror.cursor() === current.next) {
     scene = undefined;
@@ -233,7 +239,7 @@ function advance() {
     }
     finishSubmission();
   } else {
-    playbackTimer = window.setTimeout(() => { playbackTimer = undefined; advance(); }, paced ? 42 : 0);
+    playbackTimer = window.setTimeout(() => { playbackTimer = undefined; advance(); }, paced ? dwell : 0);
   }
   render();
 }
@@ -296,7 +302,7 @@ async function poll() {
   } finally {
     polling = false;
     window.clearTimeout(pollingTimer);
-    pollingTimer = window.setTimeout(poll, state ? 550 : 1500);
+    pollingTimer = window.setTimeout(poll, state ? 720 : 1500);
   }
 }
 
@@ -395,7 +401,7 @@ for (const [id, unfolded] of [['folded-view', false], ['crease-view', true]] as 
   byId(id).addEventListener('click', () => { cancelGesture(false); creaseView = unfolded; render(); });
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-action]')) {
-  const kind = button.dataset.action as 'release' | 'mark' | 'flip' | 'unfold';
+  const kind = button.dataset.action as 'release' | 'flip' | 'unfold';
   button.addEventListener('click', () => submit({kind}));
 }
 for (const {id, name} of PAPER_STYLES) {

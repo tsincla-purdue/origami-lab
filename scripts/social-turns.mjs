@@ -31,6 +31,10 @@ function point(value) {
 }
 
 export function gesture(value) {
+  if (value?.kind === 'markAt') {
+    exact(value,['kind','at']);
+    return gestureActions({kind:'markAt',at:point(value.at)});
+  }
   if (single.has(value?.kind)) {
     const at = positioned.has(value.kind);
     exact(value, at ? ['kind','at'] : ['kind']);

@@ -47,14 +47,14 @@
         <fieldset id="actions" class="paper-toolbar" disabled aria-label="Paper actions">
           <div class="paper-actions">
             <button type="button" class="button outlined" data-action="release">Release</button>
-            <button type="button" class="button outlined" data-action="mark">Mark point</button>
             <button type="button" class="button outlined" data-action="unfold">Unfold</button>
             <button type="button" class="button outlined" data-action="flip">Flip over</button>
           </div>
           <div class="pointer-mode" role="group" aria-label="Gesture">
             <label><input type="radio" name="mode" value="drag" checked> Drag</label>
             <label><input type="radio" name="mode" value="trace"> Trace</label>
-            <label id="move-mode" hidden><input type="radio" name="mode" value="move"> Continue grip</label>
+            <label><input type="radio" name="mode" value="markAt"> Mark point</label>
+            <label id="move-mode" hidden><input type="radio" name="mode" value="move"> Move held hand</label>
           </div>
         </fieldset>
         <div class="gesture-controls">
