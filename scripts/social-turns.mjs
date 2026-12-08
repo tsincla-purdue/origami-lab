@@ -61,6 +61,7 @@ export class SocialTurns {
     this.closeEncounter('episode-boundary');
     this.episode = {index, start, nonce: randomUUID(), gestures: 0, encounters: []};
     this.snapshot = undefined;
+    this.revision = undefined;
     this.disk = disk;
     this.phase = 'clydie';
   }
@@ -69,6 +70,7 @@ export class SocialTurns {
     const details = this.snapshot ?? {};
     const owner = this.lease?.owner === session && this.lease;
     const pending = this.pending?.owner === session;
+    if (pending && this.snapshot) this.pending.observedEpisode = this.episode.index;
     return {lineage:this.lineage, episode:this.episode?.index ?? null, revision:this.revision,
       inviteRevision:this.episode?.nonce ?? null, phase:this.phase, pending:Boolean(this.pending), deferred:Boolean(pending && this.pending.deferred),
       busy:Boolean(this.lease), canInvite:this.enabled && this.phase === 'clydie' && !this.pending && !this.lease,
@@ -82,7 +84,7 @@ export class SocialTurns {
       throw new ClientError(409,'Clydie is unavailable or playing with another visitor.');
     }
     if (!this.hasCapacity()) throw new ClientError(507,'There is insufficient room to preserve an encounter.');
-    this.pending = {owner, expires:this.clock()+this.rules.pendingMs};
+    this.pending = {owner, expires:this.clock()+this.rules.pendingMs, observedEpisode:this.episode.index};
     return {status:'pending'};
   }
 
@@ -180,7 +182,8 @@ export class SocialTurns {
     this.snapshot = {motor,handMode,remainingAutonomous:remaining,physical,autonomous,faces:paper ?? null,creases};
     if (this.pending && this.clock() >= this.pending.expires) this.pending = undefined;
     if (this.pending && !this.lease) {
-      this.pending.deferred = remaining < this.rules.autonomousBout * this.rules.gestures || commandBudget < 1024;
+      this.pending.deferred = this.pending.observedEpisode !== this.episode.index ||
+        remaining < this.rules.autonomousBout * this.rules.gestures || commandBudget < 1024;
       if (!this.pending.deferred && this.hasCapacity()) {
         const opened = this.clock();
         this.lease = {id:randomUUID(),secret:randomUUID(),owner:this.pending.owner,gestures:0,

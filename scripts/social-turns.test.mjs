@@ -32,7 +32,11 @@ test('a late invitation defers, claims only the next sheet and expires without a
     assert.equal(waiting.lease,undefined);
     turns.end('decision-limit');
     turns.begin(2,250,disk);
-    const pause=turns.before({...state,remaining:250,physical:0,autonomous:0},new AbortController().signal);
+    await turns.before({...state,remaining:250,physical:0,autonomous:0},new AbortController().signal);
+    const shown=turns.publicState('owner');
+    assert.equal(shown.episode,2);
+    assert.equal(shown.lease,undefined);
+    const pause=turns.before({...state,remaining:249,physical:1,autonomous:1},new AbortController().signal);
     const owned=turns.publicState('owner');
     assert.equal(owned.episode,2);
     assert.equal(owned.turn,'human');

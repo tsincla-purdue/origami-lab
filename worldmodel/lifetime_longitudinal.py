@@ -613,7 +613,15 @@ def page(report, prefix):
         specimens.append(f"<li><strong>Episode {s['episode']:,}</strong> · {s['decisions']:,} decisions · "
                          f"{html.escape(', '.join(s['selection']))}<br>{links(s['files'], prefix)}{missing}</li>")
     windows = []
+    encounter_examples = []
     for w in report["windows"]:
+        example = w["sourceStrata"]["prespecifiedExamples"].get("firstEncounterEpisode")
+        if example and example["evidence"]:
+            directory = example["evidence"]
+            evidence_links = {label: f"{directory}/{file}" for label, file in (
+                ("Canonical motor replay", "episode.json.gz"), ("Sources and forecast hashes", "sources.json.gz"))
+                if f"{directory}/{file}" in report["pinnedSocialEvidence"]}
+            encounter_examples.append(f"<li>Episode {example['episode']:,} · {links(evidence_links, prefix)}</li>")
         a, b = w["range"]
         windows.append(f"<details><summary>{a:,}–{b:,} decisions · {w['completeEpisodes']} complete episodes</summary>"
                        f"<pre>{render(w)}</pre></details>")
@@ -644,6 +652,7 @@ label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 <p>{matched_note}</p>{"".join(matched_rows) or "<p>No prespecified observation slot has been reached.</p>"}
 <h2>Independent diagnostic batteries</h2>{"".join(diagnostics) or "<p>No committed diagnostic reports are available.</p>"}
 <h2>Developmental specimens</h2><ul>{"".join(specimens)}</ul>
+{("<h2>Shared-play specimens</h2><ul>" + "".join(encounter_examples) + "</ul>") if encounter_examples else ""}
 <h2>Social lineage</h2><pre>{render({"lineage": report["lineage"], "exclusiveTrials": report["exclusiveTrials"]})}</pre>
 <h2>Configuration and extension history</h2><pre>{render({k: report[k] for k in (
     "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery")})}</pre>

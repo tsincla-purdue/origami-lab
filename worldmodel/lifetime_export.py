@@ -32,6 +32,13 @@ def package(root, bundle, snapshot, report, consumed, checks, mode):
     lifetime.mkdir()
     paths = {path for specimen in report["specimens"] for path in specimen["files"].values()}
     paths.update(path for diagnostic in report["diagnostics"] for path in diagnostic["files"])
+    for window in report["windows"]:
+        example = window["sourceStrata"]["prespecifiedExamples"].get("firstEncounterEpisode")
+        if example and example["evidence"]:
+            for file in ("episode.json.gz", "sources.json.gz"):
+                name = f"{example['evidence']}/{file}"
+                if name in report["pinnedSocialEvidence"]:
+                    paths.add(name)
     for specimen in checks["specimens"]:
         path = f"specimens/{specimen['episode']:08}"
         paths.add(f"{path}/manifest.json")
