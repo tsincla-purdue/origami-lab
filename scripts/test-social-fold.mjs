@@ -11,6 +11,8 @@ try {
   await page.goto(`http://127.0.0.1:${Number(port)}`);
   await page.getByLabel('Pilot access key').fill((await readFile(secretFile,'utf8')).trim());
   await page.getByRole('button',{name:'Sign in'}).click();
+  await page.waitForResponse(async response => new URL(response.url()).pathname === '/api/state' &&
+    response.ok() && (await response.json()).autonomous === 24, {timeout: 45_000});
   await page.getByRole('button',{name:'Invite Clydie to play'}).click();
   await page.waitForFunction(() => document.querySelector('#status').value.startsWith('Your turn'));
   await page.getByLabel('Drag',{exact:true}).check();
@@ -35,6 +37,7 @@ try {
   }
   // A legal interior grasp should fail. It uses exactly the same physical path as the corner.
   const interior = await drag([.43,.48],[.51,.54]);
+  assert.equal(interior.physical, 24);
   await page.waitForFunction(() => document.querySelector('#status').value.startsWith('Your turn') &&
     Number(document.querySelector('#moves').textContent) === 9);
   const fold = await drag([1,0],[.02,.007]);
