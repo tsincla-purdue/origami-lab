@@ -32,6 +32,12 @@ def selected_gain_histogram(decisions):
     return counts
 
 
+def autonomous_contact_categories(rows, sources):
+    return dict(Counter(reading["sense"]["contact"]
+                        for row, source in zip(rows, sources, strict=True) if source != "human"
+                        for reading in row["next"]["readings"] if reading["sense"]["contact"]))
+
+
 def merge_metrics(result, other):
     for group, entries in other.items():
         target = result.setdefault(group, {})
@@ -240,15 +246,28 @@ def verify_online(agent, data):
     torch.testing.assert_close(torch.stack(agent.choices), data["touch"], atol=0., rtol=0.)
 
 
-def behavior(projected, decisions):
+def behavior(projected, decisions, sources=None, initial=None):
     coverage, encounters, actions, events = set(), set(), Counter(), Counter()
     contact, revisits, failed, repeated_failures = 0, 0, 0, 0
     trace, grip = [], []
     trace_length = grip_length = 0
-    previous_failure, prior_mode = None, "idle"
+    previous_failure, prior_mode = None, initial["handMode"] if initial else "idle"
     snap_followup = Counter()
     after_snap = False
-    for row in projected:
+    selected = []
+    prior_autonomous = sources is None
+    for i, row in enumerate(projected):
+        mode = row["next"]["handMode"]
+        if sources is not None and sources[i] == "human":
+            if prior_autonomous and prior_mode == "tracing":
+                trace.append(trace_length)
+            if prior_autonomous and prior_mode == "dragging":
+                grip.append(grip_length)
+            trace_length = grip_length = 0
+            prior_autonomous, prior_mode = False, mode
+            previous_failure, after_snap = None, False
+            continue
+        selected.append(decisions[row["decision"] if sources is not None else i])
         observations = row["next"]["readings"]
         reach = row["next"]["motor"]
         cell = tuple(int((reach[axis] + 1) * 8) for axis in ("x", "y"))
@@ -272,21 +291,19 @@ def behavior(projected, decisions):
         repeated_failures += sig is not None and sig == previous_failure
         previous_failure = sig
         contact += any(r["sense"]["contact"] is not None for r in observations) or "contact" in kinds
-        mode = row["next"]["handMode"]
-        if prior_mode == "tracing" and mode != "tracing":
+        if prior_autonomous and prior_mode == "tracing" and mode != "tracing":
             trace.append(trace_length)
             trace_length = 0
-        if prior_mode == "dragging" and (mode != "dragging" or "grip-acquired" in kinds):
+        if prior_autonomous and prior_mode == "dragging" and (mode != "dragging" or "grip-acquired" in kinds):
             grip.append(grip_length)
             grip_length = 0
         trace_length += mode == "tracing"
         grip_length += mode == "dragging" and prior_mode == "dragging" and action == "move"
-        prior_mode = mode
-    if prior_mode == "tracing":
+        prior_autonomous, prior_mode = True, mode
+    if prior_autonomous and prior_mode == "tracing":
         trace.append(trace_length)
-    if prior_mode == "dragging":
+    if prior_autonomous and prior_mode == "dragging":
         grip.append(grip_length)
-    selected = decisions[:len(projected)]
     return {"actions": dict(actions), "events": dict(events), "workspaceCells": len(coverage), "contactDecisions": contact,
             "encounteredLocationRevisits": revisits, "failedDecisions": failed,
             "consecutiveFailedActions": repeated_failures, "traceBoutLengths": trace, "gripContinuationMoves": grip,

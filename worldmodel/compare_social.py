@@ -61,7 +61,7 @@ def compare(solitary, social):
             "social": {k: y[k] for k in ("prediction", "behaviorRates", "material", "costs", "sourceStrata")}})
     diagnostics = {"solitary": a["diagnostics"], "social": d["diagnostics"]}
     return {"kind": "clydie-social-single-ancestor", "anchor": anchor, "lineage": lineage["lineageId"],
-            "windows": compared, "diagnostics": diagnostics, "exclusiveTrials": d["exclusiveTrials"],
+            "windows": compared, "diagnostics": diagnostics,
             "unmatchedSolitaryWindows": len(left) - len(compared), "unmatchedSocialWindows": len(right) - len(compared),
             "interpretation": "Windows match autonomous decisions and optimizer updates. Total physical exposure can differ. Shared play and recall form one intervention. This report describes a single ancestor and preserves null results."}
 

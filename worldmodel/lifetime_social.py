@@ -4,12 +4,30 @@ from collections import Counter
 from hashlib import sha256
 import json
 import math
+from time import perf_counter
+
+import numpy as np
 
 from .observation import action_tensor
 
 
 INDEX = {"version": 1, "maxRecords": 4096, "maxOffers": 4, "maxDistance": .40}
 EVIDENCE_LIMIT = 1024 ** 3
+RETRIEVAL_SPECIMEN_INTERVAL = 100_000
+RETRIEVAL_SPECIMEN_COUNT = 10
+RETRIEVAL_SPECIMEN_OFFSET = 50_000
+
+
+def retrieval_specimen(anchor, first, last):
+    """The episode crossing each predetermined midpoint is the only eligible slot."""
+    slot = (last - anchor - RETRIEVAL_SPECIMEN_OFFSET) // RETRIEVAL_SPECIMEN_INTERVAL
+    if 0 <= slot < RETRIEVAL_SPECIMEN_COUNT:
+        target = anchor + RETRIEVAL_SPECIMEN_OFFSET + slot * RETRIEVAL_SPECIMEN_INTERVAL
+        if first < target <= last:
+            return f"socialRetrieval:{target}"
+    return None
+
+
 SOCIAL_SCHEMA = """
 CREATE TABLE IF NOT EXISTS social_requests (
     id TEXT PRIMARY KEY, lineage TEXT NOT NULL, encounter TEXT NOT NULL,
@@ -98,6 +116,19 @@ def distance(current, past):
     return math.sqrt(sum(squared) / len(squared))
 
 
+def committed_entries(db, lineage):
+    rows = db.execute("""SELECT r.id,p.ordinal,p.evidence,p.sha256 FROM social_episodes e
+           JOIN social_requests r ON r.nonce=e.nonce JOIN social_primitives p ON p.request_id=r.id
+           WHERE e.lineage=? AND e.disposition='committed' AND r.disposition='committed'
+           ORDER BY e.generation DESC,r.rowid DESC,p.ordinal DESC LIMIT ?""", (lineage, INDEX["maxRecords"]))
+    for request, ordinal, raw, expected in rows:
+        if sha256(raw.encode()).hexdigest() != expected:
+            raise ValueError("Committed social primitive fingerprint differs.")
+        evidence = json.loads(raw)
+        if evidence["complete"]:
+            yield f"{request}:{ordinal}", evidence["action"], evidence["context"]
+
+
 class Catalogue:
     def __init__(self, db, lineage, enabled, *, read_lineage=None):
         self.db, self.lineage, self.enabled = db, lineage, enabled
@@ -112,22 +143,39 @@ class Catalogue:
             generation = db.execute("SELECT max(idx) FROM ledger").fetchone()[0]
             reconcile(db, generation)
         self.entries = []
+        self.groups = {}
+        self.watermark = None
+        self.reload_ms = 0.
 
     def reload(self):
-        self.entries = []
         if not self.enabled:
             return
-        rows = self.db.execute("""SELECT r.id,p.ordinal,p.evidence,p.sha256 FROM social_episodes e
-               JOIN social_requests r ON r.nonce=e.nonce JOIN social_primitives p ON p.request_id=r.id
-               WHERE e.lineage=? AND e.disposition='committed' AND r.disposition='committed'
-               ORDER BY e.generation DESC,r.rowid DESC,p.ordinal DESC LIMIT ?""",
-                               (self.read_lineage, INDEX["maxRecords"]))
-        for request, ordinal, raw, expected in rows:
-            if sha256(raw.encode()).hexdigest() != expected:
-                raise ValueError("Committed social primitive fingerprint differs.")
-            evidence = json.loads(raw)
-            if evidence["complete"]:
-                self.entries.append((f"{request}:{ordinal}", evidence["action"], evidence["context"]))
+        started = perf_counter()
+        # Only a committed encounter can change eligibility during ordinary play.
+        # A recovered worker constructs a new catalogue after reconciliation.
+        watermark = self.db.execute("""SELECT max(e.generation) FROM social_episodes e
+               WHERE e.lineage=? AND e.disposition='committed' AND EXISTS (
+                   SELECT 1 FROM social_requests r WHERE r.nonce=e.nonce AND r.disposition='committed')""",
+                                    (self.read_lineage,)).fetchone()[0]
+        if self.watermark == watermark:
+            self.reload_ms = (perf_counter() - started) * 1000
+            return
+        self.entries = list(committed_entries(self.db, self.read_lineage))
+        self.prepare_entries()
+        self.watermark = watermark
+        self.reload_ms = (perf_counter() - started) * 1000
+
+    def prepare_entries(self):
+        groups = {}
+        for identity, action, context in self.entries:
+            try:
+                action_tensor(action)
+            except (TypeError, ValueError, KeyError):
+                continue
+            keys = tuple(key for key in ("tactile", "visual") if context[key])
+            groups.setdefault((context["mode"], keys), []).append((identity, action, action_key(action), context))
+        self.groups = {key: (rows, {name: np.asarray([row[3][name] for row in rows], dtype=np.float64)
+                                     for name in (*key[1], "motor")}) for key, rows in groups.items()}
 
     @staticmethod
     def context(agent):
@@ -140,26 +188,55 @@ class Catalogue:
         if not self.entries:
             return [], {}
         context = self.context(agent)
+        # Vector distances shortlist the candidates. Recheck the radius boundary
+        # and all plausible winners with the original scalar distance and tie rule.
+        # Unit sensory vectors and unit motor coordinates bound float64 rounding
+        # error well below this tolerance.
+        tolerance = 1e-12
         ranked = []
-        for identity, action, past in self.entries:
-            gap = distance(context, past)
-            if gap <= INDEX["maxDistance"]:
-                try:
-                    action_tensor(action)
-                except (TypeError, ValueError, KeyError):
-                    continue
-                kind = action["action"]
+        cutoff = INDEX["maxDistance"]
+        for (mode, channels), (rows, values) in self.groups.items():
+            if mode != agent.mode:
+                continue
+            shared = [name for name in channels if context[name]]
+            if not shared:
+                continue
+            squared = sum(np.square(values[name] - context[name]).sum(axis=1) / 4 for name in shared)
+            gaps = np.sqrt((squared + np.square(values["motor"] - context["motor"]).sum(axis=1) / 2)
+                           / (len(shared) + 1))
+            for i in np.flatnonzero(gaps <= cutoff + tolerance):
+                identity, action, key, past = rows[i]
+                kind = key[0]
                 if ((kind == "release" and agent.mode == "idle")
                         or (kind in ("move", "beginTrace") and action.get("at") == agent.motor
                             and (kind == "move" or agent.mode == "tracing"))):
                     continue
-                ranked.append((gap, identity, action))
+                gap = float(gaps[i])
+                if abs(gap - cutoff) <= tolerance:
+                    gap = distance(context, past)
+                    if gap > cutoff:
+                        continue
+                ranked.append((gap, identity, action, key, past))
         ranked.sort(key=lambda row: (row[0], row[1]))
+        distinct = {row[3] for row in ranked}
+        winners = {}
+        boundary = cutoff
+        for approximate, identity, action, key, past in ranked:
+            if approximate > boundary + 2 * tolerance:
+                break
+            if key not in winners:
+                winners[key] = (approximate, [])
+                if len(winners) == INDEX["maxOffers"]:
+                    boundary = approximate
+            best, tied = winners[key]
+            if approximate <= best + 2 * tolerance:
+                tied.append((distance(context, past), identity, action))
+        finalists = sorted(min(tied, key=lambda row: (row[0], row[1])) for _, tied in winners.values())
         slots = {}
         for index, action in reversed(list(enumerate(native))):
             slots[action_key(action)] = index
         offers, extras, seen = [], [], set()
-        for gap, identity, action in ranked:
+        for gap, identity, action in finalists:
             key = action_key(action)
             if key in seen:
                 continue
@@ -172,7 +249,7 @@ class Catalogue:
             if len(offers) == INDEX["maxOffers"]:
                 break
         return extras, {"indexVersion": INDEX["version"], "eligibleRecords": len(ranked),
-                        "deduplicatedRecords": len(ranked) - len({action_key(row[2]) for row in ranked}),
+                        "deduplicatedRecords": len(ranked) - len(distinct),
                         "offers": offers, "context": context}
 
 
@@ -193,36 +270,48 @@ def autonomous_segments(data, sources, fields):
              for key in fields} for start, end in autonomous_ranges(sources)]
 
 
-def observations(sources, rows, transformations, logs, gestures, start):
-    outcomes, sensorimotor, trials = {}, {}, []
-    autonomous = start
-    for i, log in enumerate(logs):
-        if i < len(rows):
-            source, row = sources[i], rows[i]
-            action = row["action"]["action"]
-            senses = [reading["sense"] for reading in row["next"]["readings"]]
-            events = {event["kind"] for sense in senses for event in sense["events"]}
-            flags = sensorimotor.setdefault(source, Counter())
-            flags["gripAttempts"] += action == "beginDrag"
-            flags["gripAcquisitions"] += "grip-acquired" in events
-            flags["snapAcquisitions"] += "snap-acquired" in events
-            flags["contactDecisions"] += "contact" in events or any(s["contact"] for s in senses)
-            if transformations[i]:
-                outcomes.setdefault(source, Counter())["fold" if action == "release" else action] += 1
-            outcome = {"acceptedTransformation": transformations[i],
-                       "outcome": next((s["outcome"] for s in reversed(senses) if s["outcome"]), None),
-                       "events": sorted(events)}
-        else:
-            source, outcome = None, None
-        if retrieval := log.get("socialRetrieval"):
-            trials.append({**retrieval, "physicalIndex": log["decision"], "autonomousIndex": autonomous,
-                           "randomExploration": log["randomExploration"], "outcome": outcome})
-        autonomous += source not in (None, "human")
+def retrieval_statistics(details):
+    totals = dict.fromkeys(("queries", "queriesWithOffers", "overlappingOffers", "exclusiveOffers",
+                            "randomExclusiveSelections", "informationGainExclusiveSelections",
+                            "overlappingSelections", "milliseconds"), 0)
+    distinct = set()
+    for detail, random, completed in details:
+        totals["queries"] += 1
+        totals["milliseconds"] += detail.get("milliseconds", 0.)
+        totals["queriesWithOffers"] += bool(detail["offers"])
+        for offer in detail["offers"]:
+            overlap = offer["nativeOverlap"]
+            totals["overlappingOffers" if overlap else "exclusiveOffers"] += 1
+            if not completed or not offer["selected"]:
+                continue
+            if overlap:
+                totals["overlappingSelections"] += 1
+            else:
+                totals["randomExclusiveSelections" if random else "informationGainExclusiveSelections"] += 1
+                distinct.add(offer["catalogueId"])
+    totals["distinctExclusiveEntries"] = len(distinct)
+    return totals
+
+
+def observations(sources, rows, transformations, logs, gestures):
+    outcomes, sensorimotor = {}, {}
+    for source, row, transformed in zip(sources, rows, transformations, strict=True):
+        action = row["action"]["action"]
+        senses = [reading["sense"] for reading in row["next"]["readings"]]
+        events = {event["kind"] for sense in senses for event in sense["events"]}
+        flags = sensorimotor.setdefault(source, Counter())
+        flags["gripAttempts"] += action == "beginDrag"
+        flags["gripAcquisitions"] += "grip-acquired" in events
+        flags["snapAcquisitions"] += "snap-acquired" in events
+        flags["contactDecisions"] += "contact" in events or any(s["contact"] for s in senses)
+        if transformed:
+            outcomes.setdefault(source, Counter())["fold" if action == "release" else action] += 1
     return {
         "sourceCounts": dict(Counter(sources)), "physicalCompleted": len(sources), "gestures": gestures,
         "acceptedTransformations": {key: dict(value) for key, value in outcomes.items()},
         "sensorimotorBySource": {key: dict(value) for key, value in sensorimotor.items()},
-        "retrieval": trials,
+        "retrieval": retrieval_statistics((row["socialRetrieval"], row["randomExploration"], row.get("complete", False))
+                                          for row in logs if "socialRetrieval" in row),
     }
 
 

@@ -19,11 +19,13 @@ from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
 from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
-from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, behavior, merge_metrics,
-                                  replay_cache, selected_gain_histogram, summary_metrics, verify_online)
+from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, autonomous_contact_categories,
+                                  behavior, merge_metrics, replay_cache, selected_gain_histogram, summary_metrics,
+                                  verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
-from .lifetime_social import EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence, observations
+from .lifetime_social import (EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence,
+                              observations, retrieval_specimen)
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -356,20 +358,27 @@ class Lifetime:
             lineage = self.store.lineage["lineageId"]
             if mixed:
                 checked_human_evidence(self.store.db, lineage, nonce, index, log["decisions"])
-            social = {"schema": 1, "episodeNonce": nonce, "lineage": lineage, "index": INDEX,
-                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0), self.agent.start_count),
+            social = {"schema": 2, "episodeNonce": nonce, "lineage": lineage, "index": INDEX,
+                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0)),
+                      "catalogueReloadMilliseconds": self.agent.social_catalogue.reload_ms,
                       "encounters": marker.get("encounters", []),
                       "physicalExecuted": sum(decision["motorCount"] > 0 for decision in host["decisions"])}
             social["prospectiveBySource"] = {source: summary_metrics(
                 self.agent.errors, rows, data["scene"], transforms, available, [s == source for s in sources])
                 for source in sorted(set(sources))}
             social["autonomousSegments"] = [len(part["actions"]) for part in segments] if segments else ([n] if n else [])
-            if mixed or any(row.get("socialRetrieval", {}).get("exclusiveSelection") for row in log["decisions"]):
+            if mixed:
                 social["evidence"] = self.social_evidence(directory, nonce, public)
         due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
         reasons = selection(index, self.agent.start_count, self.agent.executed, due)
         if self.args.social and not mixed and n == self.args.episode_decisions and self.agent.start_count % 10_000 == 0:
             reasons.append(f"socialHumanFree:{self.agent.start_count}")
+        if social:
+            if not mixed and social["retrieval"]["queriesWithOffers"]:
+                sample = retrieval_specimen(self.store.lineage["anchor"]["decisions"], self.agent.start_count, self.agent.executed)
+                if sample:
+                    reasons.append(sample)
+            social["specimenSelection"] = reasons
         retained = index == 1 or index % self.args.trace_every == 0 or bool(due) or host["ending"] not in (
             "decision-limit", "motor-limit") or not n
         entry = self.archive(index, raw, retinal, public, data, log, segments) if n else None
@@ -399,13 +408,10 @@ class Lifetime:
             self.evaluations.append(diagnostic)
         self.cumulative = merge_metrics(deepcopy(self.cumulative), episode_counts)
         self.replay = replay
-        own_rows = [row for row, kept in zip(rows, own, strict=True) if kept] if mixed else rows
         own_logs = [row for row in log["decisions"] if row.get("source") != "human"] if mixed else log["decisions"]
         motor = ({} if mixed else {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS})
         if mixed:
-            # The canonical mixed host counters remain in evidence. Solitary
-            # counters cannot describe human attempts as autonomous behavior.
-            contact_categories = {}
+            contact_categories = autonomous_contact_categories(rows, sources)
             accepted_transformations = Counter()
             for source, outcomes in social["acceptedTransformations"].items():
                 if source != "human":
@@ -413,13 +419,7 @@ class Lifetime:
         else:
             contact_categories = host["worldmodelBehavior"]["contactCategories"]
             accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
-        behavior_view = behavior(own_rows, own_logs)
-        if mixed:
-            isolated = [behavior(rows[a:b], log["decisions"][a:b]) for a, b in autonomous_ranges(sources)]
-            behavior_view["consecutiveFailedActions"] = sum(row["consecutiveFailedActions"] for row in isolated)
-            behavior_view["actionsFollowingSnap"] = dict(sum((Counter(row["actionsFollowingSnap"]) for row in isolated), Counter()))
-            for key in ("traceBoutLengths", "gripContinuationMoves"):
-                behavior_view[key] = [value for part in isolated for value in part[key]]
+        behavior_view = behavior(rows, log["decisions"], sources if mixed else None, public["initial"] if mixed else None)
         record = {"type": "episode", "episode": index, "decisions": self.agent.executed, "completed": n,
                   "ending": host["ending"], "partialDecisions": len(own_logs) - n,
                   "motorCommands": len(host["trajectory"]["entries"]), "retinalScheduleSeed": retinal["seed"],
@@ -431,7 +431,8 @@ class Lifetime:
                                       if index % self.args.train_every == 0 and training is None else None),
                   "diagnostic": diagnostic, "behavior": {**behavior_view,
                       "contactCategories": contact_categories, "acceptedMaterialTransformations": accepted_transformations},
-                  "observational": {"selectedGainHistogram": selected_gain_histogram(own_logs[:n]),
+                  "observational": {"selectedGainHistogram": selected_gain_histogram(
+                                        [row for row in own_logs if row.get("complete")] if mixed else own_logs[:n]),
                                     **({"motor": motor} if not mixed else {})},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
                   "trace": trace, "specimen": specimen, **({"social": social} if social else {})}

@@ -224,6 +224,7 @@ class Agent:
             values, contexts, counts = self.score_bayesian(actions, predictor_inputs)
             source = getattr(self, "social_catalogue", None)
             if source is not None:
+                retrieval_started = perf_counter()
                 extra, retrieval = source.propose(self, actions)
                 if extra:
                     extra_motors = torch.stack([action_tensor(action) for action in extra])
@@ -236,6 +237,8 @@ class Agent:
                     motors = torch.cat((motors, extra_motors))
                     contexts += extra_contexts
                     counts += extra_counts
+                if retrieval:
+                    retrieval["milliseconds"] = (perf_counter() - retrieval_started) * 1000
             features, q, ig, progress, habituated, scores = values
         else:
             predictions = ensemble_predictions(self.heads, states, predictor_inputs)

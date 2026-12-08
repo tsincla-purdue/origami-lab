@@ -63,11 +63,16 @@ function connect(python, args, module = 'worldmodel.agent') {
 }
 
 export async function writeEpisode(directory, episode, logMode = 'full') {
-  const status = replayEpisode(episode).status;
+  const mixed = episode.decisions.some(decision => decision.source === 'human');
+  const materialAttemptsAfter = [];
+  const status = replayEpisode(episode, mixed ? (index, experiment) => {
+    materialAttemptsAfter[index] = experiment.attempts.length;
+  } : undefined).status;
   let record = episode;
   if (status === 'verified') {
     const {decisionDetails, ...metrics} = explorationMetrics(episode);
-    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails};
+    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails,
+      ...(mixed ? {materialAttemptsAfter} : {})};
   }
   await writeFile(join(directory, 'episode.json'), JSON.stringify(record, null, logMode === 'compact' ? 0 : 2));
   await writeFile(join(directory, 'experiment.json'), serializeExperiment(episode.experiment));

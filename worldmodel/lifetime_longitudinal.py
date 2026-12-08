@@ -16,10 +16,11 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from urllib.parse import quote
 
-from .lifetime_experience import GAIN_EDGES, MOTOR_OBSERVATIONS, selected_gain_histogram
+from .lifetime_experience import (GAIN_EDGES, MOTOR_OBSERVATIONS, autonomous_contact_categories, behavior,
+                                  selected_gain_histogram)
 from .lifetime_export import package, source_revision, write_json
 from .lifetime_extension import history, recovery_history
-from .lifetime_social import has_social, verification_files
+from .lifetime_social import autonomous_ranges, retrieval_statistics, verification_files
 from .lifetime_specimens import PERIODIC, PERIODIC_INTERVAL, PERIODIC_OFFSETS, SPECIMEN_FILES, selection, verify_specimens
 
 
@@ -100,13 +101,18 @@ class SequenceCounts:
     successful_episodes: Counter = field(default_factory=Counter)
     outcomes: Counter = field(default_factory=Counter)
 
-    def observe(self, tokens, outcomes, successes):
-        for n, counts in self.grams.items():
-            current = Counter(" → ".join(tokens[i:i+n]) for i in range(len(tokens)-n+1))
-            counts.update(current)
-            self.episodes[n].update(current.keys())
-        self.outcomes.update(f"{token} → {result}" for token, result in zip(tokens, outcomes, strict=True))
-        hits = [" → ".join(tokens[i-2:i+1]) for i in range(2, len(tokens)) if successes[i]]
+    def observe(self, segments):
+        hits = []
+        episode_grams = {n: set() for n in self.grams}
+        for tokens, outcomes, successes in segments:
+            self.outcomes.update(f"{token} → {result}" for token, result in zip(tokens, outcomes, strict=True))
+            hits.extend(" → ".join(tokens[i-2:i+1]) for i in range(2, len(tokens)) if successes[i])
+            for n, counts in self.grams.items():
+                current = Counter(" → ".join(tokens[i:i+n]) for i in range(len(tokens)-n+1))
+                counts.update(current)
+                episode_grams[n].update(current)
+        for n, patterns in episode_grams.items():
+            self.episodes[n].update(patterns)
         self.successful.update(hits)
         self.successful_episodes.update(set(hits))
 
@@ -152,29 +158,46 @@ class Window:
         self.sources_material = defaultdict(Counter)
         self.sources_motor = defaultdict(Counter)
         self.social_examples = {}
-        self.try_ids = set()
+        self.retrieval, self.retrieval_distinct = Counter(), Counter()
 
     def add(self, row, trajectory, projected):
         n = row["completed"]
         self.add_source(row)
-        if row.get("social", {}).get("sourceCounts", {}).get("human") or row.get("social", {}).get("gestures"):
-            trajectory, projected = None, None
+        social = row.get("social", {})
+        mixed = bool(social.get("sourceCounts", {}).get("human") or social.get("gestures"))
+        sources = projected.get("sources") if mixed and projected else None
+        valid_projection = projected and (len(projected["transitions"]) == n if not mixed else
+                                          sources is not None and len(sources) == len(projected["transitions"])
+                                          and sum(source != "human" for source in sources) == n)
         self.episodes += 1
         self.completed += n
         merge_pairs(self.metrics, row["prospective"])
-        behavior = row["behavior"]
+        observed_behavior = row["behavior"]
+        if mixed and social.get("schema") == 1:
+            if valid_projection and projected.get("choices"):
+                corrected = behavior(projected["transitions"], projected["choices"], sources, projected["initial"])
+                corrected["contactCategories"] = autonomous_contact_categories(projected["transitions"], sources)
+                observed_behavior = {**observed_behavior, **corrected}
+            else:
+                excluded = {"traceBoutLengths", "gripContinuationMoves", "consecutiveFailedActions",
+                            "actionsFollowingSnap", "contactCategories"}
+                observed_behavior = {key: value for key, value in observed_behavior.items() if key not in excluded}
+                self.raw_counts["mixedEpisodesWithoutSegmentBehavior"] += 1
+        if "consecutiveFailedActions" in observed_behavior:
+            self.raw_counts["decisionsWithRepeatedFailureCounts"] += n
         for key in ("actions", "events", "selection", "actionsFollowingSnap", "contactCategories"):
-            self.categories[key].update(behavior.get(key, {}))
+            self.categories[key].update(observed_behavior.get(key, {}))
         for key in ("traceBoutLengths", "gripContinuationMoves"):
-            self.categories[key].update(behavior.get(key, []))
+            self.categories[key].update(observed_behavior.get(key, []))
         for key in ("contactDecisions", "encounteredLocationRevisits", "failedDecisions", "consecutiveFailedActions"):
-            self.totals[key] += behavior.get(key, 0)
-        self.coverage[behavior["workspaceCells"]] += 1
+            if key in observed_behavior:
+                self.totals[key] += observed_behavior[key]
+        self.coverage[observed_behavior["workspaceCells"]] += 1
         for key in ("meanSelectedInformationGain", "meanSelectedFamiliarity"):
-            if behavior[key] is not None:
-                self.gains[key] += behavior[key] * n
+            if observed_behavior[key] is not None:
+                self.gains[key] += observed_behavior[key] * n
                 self.gains[key + "Count"] += n
-        transforms = behavior["acceptedMaterialTransformations"]
+        transforms = observed_behavior["acceptedMaterialTransformations"]
         self.material.update(transforms)
         self.material["episodesWithTransformation"] += bool(sum(transforms.values()))
         self.categories["transformationsPerEpisode"].update([sum(transforms.values())])
@@ -188,19 +211,26 @@ class Window:
             self.costs["optimizerSteps"] += len(training["steps"])
         observed = row.get("observational", {})
         motor = observed.get("motor")
-        if motor is not None or trajectory is not None:
+        if motor is not None or trajectory is not None and not mixed:
             motor = motor if motor is not None else trajectory["worldmodelBehavior"]
             self.totals.update({k: motor[k] for k in MOTOR_OBSERVATIONS if isinstance(motor[k], int)})
             self.categories["motorValidationOutcomes"].update(motor["validationOutcomes"])
             self.categories["actionsFollowingGrip"].update(motor["afterGripActions"])
             self.raw_counts["episodesWithMotorOutcomeCounts"] += 1
-        if trajectory:
+        if trajectory and not mixed:
             self.add_motor(trajectory)
+        elif mixed:
+            if trajectory and trajectory.get("materialAttemptsAfter") and valid_projection:
+                segments = [[projected["transitions"][i]["decision"] for i in range(start, end)]
+                            for start, end in autonomous_ranges(sources)]
+                self.add_motor(trajectory, segments)
+            else:
+                self.raw_counts["mixedEpisodesWithoutMaterialBoundaries"] += 1
         histogram = observed.get("selectedGainHistogram")
-        if projected and len(projected["transitions"]) == n:
-            if histogram is None:
+        if valid_projection:
+            if histogram is None and not mixed:
                 histogram = selected_gain_histogram(projected["choices"])
-            self.add_projection(projected)
+            self.add_projection(projected, sources)
         elif n:
             self.raw_counts["episodesWithoutProjection"] += 1
         if histogram is not None:
@@ -229,21 +259,38 @@ class Window:
             self.sources_material[source].update(events)
         for source, events in social.get("sensorimotorBySource", {}).items():
             self.sources_motor[source].update(events)
-        for decision in social["retrieval"]:
-            self.uptake["retrievalQueries"] += 1
-            self.uptake["eligibleRecords"] += decision["eligibleRecords"]
-            self.uptake["deduplicatedRecords"] += decision["deduplicatedRecords"]
-            for offer in decision["offers"]:
-                self.uptake["overlappingOffers" if offer["nativeOverlap"] else "exclusiveOffers"] += 1
-                if offer["selected"] and not offer["nativeOverlap"]:
-                    self.uptake["randomExclusiveTrials" if decision["randomExploration"] else "intrinsicExclusiveTrials"] += 1
-                    self.try_ids.add(offer["catalogueId"])
+        retrieval = social["retrieval"]
+        if isinstance(retrieval, list):
+            retrieval = retrieval_statistics((decision, decision["randomExploration"], decision.get("outcome") is not None)
+                                             for decision in retrieval)
+            del retrieval["milliseconds"]
+        if "milliseconds" in retrieval:
+            self.retrieval["episodesWithQueryTiming"] += 1
+            self.retrieval["catalogueReloadMilliseconds"] += social["catalogueReloadMilliseconds"]
+        self.retrieval.update({k: v for k, v in retrieval.items() if k != "distinctExclusiveEntries"})
+        self.retrieval_distinct[retrieval["distinctExclusiveEntries"]] += 1
 
-    def add_motor(self, host):
+    def add_motor(self, host, segments=None):
         self.raw_counts["canonicalMotorEpisodes"] += 1
-        self.raw_counts["canonicalMotorDecisions"] += host["worldmodelBehavior"]["decisions"]
+        initial = len(host["initial"]["attempts"])
+        attempts = host["experiment"]["attempts"]
+        if segments is None:
+            self.raw_counts["canonicalMotorDecisions"] += host["worldmodelBehavior"]["decisions"]
+            self.add_material(attempts[initial:])
+            return
+        self.raw_counts["canonicalMotorDecisions"] += sum(map(len, segments))
+        offsets = host["materialAttemptsAfter"]
+        before, previous = [], initial
+        for end in offsets:
+            before.append(previous)
+            if end is not None:
+                previous = end
+        for indices in segments:
+            self.add_material(attempt for i in indices for attempt in attempts[before[i]:offsets[i]])
+
+    def add_material(self, attempts):
         accepted = []
-        for attempt in host["experiment"]["attempts"][len(host["initial"]["attempts"]):]:
+        for attempt in attempts:
             operation = attempt.get("operation", "fold")
             if operation in TRANSFORMATIONS:
                 self.categories["materialAttemptOutcomes"][operation + "/" + attempt["validation"]["status"]] += 1
@@ -256,16 +303,28 @@ class Window:
             self.material["repeatedTransformations"] += a == b
             self.material["reversalPairs"] += (a, b) in (("fold", "unfold"), ("unfold", "fold"), ("flip", "flip"))
 
-    def add_projection(self, data):
+    def add_projection(self, data, sources=None):
         self.raw_counts["projectedEpisodes"] += 1
-        self.raw_counts["projectedDecisions"] += len(data["transitions"])
-        previous = data["initial"]
+        rows = data["transitions"]
+        ranges = [(0, len(rows))] if sources is None else autonomous_ranges(sources)
+        coverage = set()
+        episode = {size: [] for size in self.sequences}
+        for start, end in ranges:
+            self.raw_counts["projectedDecisions"] += end - start
+            previous = rows[start - 1]["next"] if start else data["initial"]
+            tokens, outcomes, successes = self.add_projected_segment(previous, rows[start:end], coverage)
+            for size in episode:
+                episode[size].append((tokens[size], outcomes, successes))
+        self.categories["projectedWorkspaceOccupancy"].update(f"{x},{y}" for x, y in coverage)
+        for size, counts in self.sequences.items():
+            counts.observe(episode[size])
+
+    def add_projected_segment(self, previous, rows, coverage):
         prior_action = None
         prior_events = set()
-        coverage = set()
         tokens = {size: [] for size in self.sequences}
         outcomes, successes, grip_length = [], [], 0
-        for row in data["transitions"]:
+        for row in rows:
             action = row["action"]
             kind = action["action"]
             motor = previous["motor"]
@@ -294,9 +353,7 @@ class Window:
             previous, prior_action, prior_events = row["next"], kind, events
         if grip_length:
             self.categories["grippingBoutLengths"][grip_length] += 1
-        self.categories["projectedWorkspaceOccupancy"].update(f"{x},{y}" for x, y in coverage)
-        for size, counts in self.sequences.items():
-            counts.observe(tokens[size], outcomes, successes)
+        return tokens, outcomes, successes
 
     def result(self):
         all_count = self.metrics.get("all", {}).get("tactileMSE", [0])[0]
@@ -323,7 +380,8 @@ class Window:
                                   "contactFraction": ratio(self.totals["contactDecisions"], self.completed),
                                   "revisitFraction": ratio(self.totals["encounteredLocationRevisits"], self.completed),
                                   "failedFraction": ratio(self.totals["failedDecisions"], self.completed),
-                                  "repeatedFailureFraction": ratio(self.totals["consecutiveFailedActions"], self.completed),
+                                  "repeatedFailureFraction": ratio(self.totals["consecutiveFailedActions"],
+                                                                    self.raw_counts["decisionsWithRepeatedFailureCounts"]),
                                   "meanWorkspaceCellsPerEpisode": ratio(sum(k * v for k, v in self.coverage.items()), self.episodes),
                                   "meanSelectedInformationGain": ratio(self.gains["meanSelectedInformationGain"], self.gains["meanSelectedInformationGainCount"]),
                                   "meanSelectedFamiliarity": ratio(self.gains["meanSelectedFamiliarity"], self.gains["meanSelectedFamiliarityCount"])},
@@ -344,7 +402,8 @@ class Window:
                     "prospective": {source: predictions(pair) for source, pair in self.source_pairs.items()},
                     "acceptedTransformations": {s: dict(events) for s, events in self.sources_material.items()},
                     "sensorimotor": {s: dict(events) for s, events in self.sources_motor.items()},
-                    "observations": dict(self.uptake), "uniqueExclusiveEntriesTried": len(self.try_ids),
+                    "observations": dict(self.uptake), "retrieval": dict(self.retrieval),
+                    "distinctExclusiveEntriesPerEpisode": dict(self.retrieval_distinct),
                     "prespecifiedExamples": self.social_examples}}
 
 
@@ -440,7 +499,6 @@ def collect(db, root, size, inputs=None):
     inputs = inputs if inputs is not None else AnalysisFiles(root)
     status = inputs.read("status.json") or {}
     lineage = inputs.read("lineage.json")
-    entry_trials = {}
     extension_records = history(db)
     config = status.get("configuration") or {}
     if extension_records:
@@ -476,25 +534,13 @@ def collect(db, root, size, inputs=None):
             continue
         total = row["decisions"]
         first = total - row["completed"]
-        if social := row.get("social"):
-            for decision in social["retrieval"]:
-                for offer in decision["offers"]:
-                    if not offer["selected"] or offer["nativeOverlap"]:
-                        continue
-                    trial = entry_trials.setdefault(offer["catalogueId"], {"firstEpisode": index, "lastEpisode": index,
-                        "firstAutonomousDecision": decision.get("autonomousIndex"),
-                        "intrinsic": 0, "random": 0, "laterEpisodeTrials": 0, "contextModes": set(), "workspaceCells": set(),
-                        "acceptedTransformationTrials": 0})
-                    trial["lastEpisode"] = index
-                    trial["laterEpisodeTrials"] += index > trial["firstEpisode"]
-                    trial["random" if decision["randomExploration"] else "intrinsic"] += 1
-                    trial["contextModes"].add(decision["context"]["mode"])
-                    trial["workspaceCells"].add(tuple(math.floor(position * 12) for position in decision["context"]["motor"]))
-                    trial["acceptedTransformationTrials"] += bool((decision.get("outcome") or {}).get("acceptedTransformation"))
         paths = artifact_paths(root, row)
         marks = set(milestones) | set((row.get("diagnostic") or {}).get("milestones", []))
         reasons = selection(index, first, total, sorted(marks))
-        if row.get("social") and not row["social"]["gestures"] and first % 10_000 == 0:
+        social = row.get("social", {})
+        if "specimenSelection" in social:
+            reasons = social["specimenSelection"]
+        elif social and not social["gestures"] and first % 10_000 == 0:
             reasons.append(f"socialHumanFree:{first}")
         if reasons:
             files = {name: str(path.relative_to(root)) for name in (*SPECIMEN_FILES, "manifest.json")
@@ -513,6 +559,18 @@ def collect(db, root, size, inputs=None):
         if slots or total <= current.end:
             trajectory = inputs.available(paths, "episode.json.gz")
             projection = inputs.available(paths, "experience.json.gz")
+            if evidence := social.get("evidence"):
+                relative = evidence["directory"]
+                if trajectory is None:
+                    trajectory = inputs.read(f"{relative}/episode.json.gz")
+                if projection is None and social.get("sourceCounts", {}).get("human"):
+                    verified = inputs.read(f"{relative}/experience-verified.json.gz")
+                    source_log = inputs.read(f"{relative}/sources.json.gz")
+                    if verified is not None and source_log is not None:
+                        projection = {**verified, "sources": source_log["sources"]}
+                if projection is not None and social.get("schema") == 1 and not projection.get("choices"):
+                    if choices := inputs.read(f"{relative}/worldmodel.json.gz"):
+                        projection["choices"] = choices["decisions"]
             for slot in slots:
                 matched.consider(slot, row, trajectory, projection)
         if total <= current.end:
@@ -535,14 +593,6 @@ def collect(db, root, size, inputs=None):
                 earlier = past["sequences"][grid]["nGrams"][n]["top"]
                 a, b = {row["pattern"] for row in earlier}, {row["pattern"] for row in stats["top"]}
                 stats["topPatternOverlapWithPreviousWindow"] = ratio(len(a & b), len(a | b))
-    if has_social(db):
-        for identity, trial in entry_trials.items():
-            request, ordinal = identity.rsplit(":", 1)
-            recorded = db.execute("SELECT evidence FROM social_primitives WHERE request_id=? AND ordinal=?",
-                                  (request, int(ordinal))).fetchone()
-            if recorded and trial["firstAutonomousDecision"] is not None:
-                trial["autonomousDecisionsToFirstTrial"] = (
-                    trial["firstAutonomousDecision"] - json.loads(recorded[0])["autonomousIndex"])
     return {"version": 2, "committedDecisions": total, "committedGeneration": index,
             "journalRows": rows, "windowSize": size,
             "windows": windows, "matchedBehavior": matched.result(total),
@@ -550,9 +600,6 @@ def collect(db, root, size, inputs=None):
             "originalConfiguration": original, "configurationView": config, "inputFingerprints": status.get("inputs"),
             "extensions": extension_records, "anchorRecovery": recovery_history(db),
             "lineage": lineage, "pinnedSocialEvidence": verification_files(db),
-            "exclusiveTrials": {identity: {**trial, "contextModes": sorted(trial["contextModes"]),
-                                           "workspaceCells": sorted(trial["workspaceCells"])}
-                                for identity, trial in entry_trials.items()},
             "resources": {**inventory(root),
                 "statusGeneration": status.get("checkpointGeneration"),
                 "runtimePeakResidentBytes": status.get("workerPeakResidentBytes"), "runtimeDiskView": status.get("disk")},
@@ -564,7 +611,8 @@ def collect(db, root, size, inputs=None):
                         "retained": "These windows use all available evidence. Diversity, entropy and recurrence from uneven surviving trajectories are descriptive and do not establish developmental change.",
                         "matched": "The passages at 20,000 and 80,000 decisions in every 100,000-decision interval use two complete episodes at the original decision budget. Both canonical motor and projected records must survive in both slots. A missing slot excludes that interval, with no substitutions. Configuration richness uses expected distinct signatures at the minimum accepted-transformation count across eligible intervals. This controls observation count and leaves retention and context differences possible.",
                         "material": "Observable configuration diversity counts coarse transformed facet-centroid, ordering, crease-count and paper-side signatures from accepted transformations in canonical replays.",
-                        "patterns": "Sequences do not span episode boundaries. Successful triplets end with a verified manipulation or grip event on the projected trajectory. Recurrence measures do not demonstrate reliable control or skill."}}
+                        "socialRetrieval": "Query and offer counters describe choices. Distinct exclusive entries are counted within each episode and reported as a distribution. A native overlap does not identify a retrieval-driven choice.",
+                        "patterns": "Autonomous sequences do not span episode boundaries or human interventions. Retained coverage gives the denominators. Zero observed episodes means the trajectory measure is unavailable. Successful triplets end with a verified manipulation or grip event on the projected trajectory. Recurrence measures do not demonstrate reliable control or skill."}}
 
 
 def links(files, prefix):
@@ -653,7 +701,7 @@ label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 <h2>Independent diagnostic batteries</h2>{"".join(diagnostics) or "<p>No committed diagnostic reports are available.</p>"}
 <h2>Developmental specimens</h2><ul>{"".join(specimens)}</ul>
 {("<h2>Shared-play specimens</h2><ul>" + "".join(encounter_examples) + "</ul>") if encounter_examples else ""}
-<h2>Social lineage</h2><pre>{render({"lineage": report["lineage"], "exclusiveTrials": report["exclusiveTrials"]})}</pre>
+<h2>Social lineage</h2><pre>{render({"lineage": report["lineage"], "retrievalByWindow": [{"range": w["range"], **w["sourceStrata"].get("retrieval", {})} for w in report["windows"] if w["sourceStrata"].get("retrieval")]})}</pre>
 <h2>Configuration and extension history</h2><pre>{render({k: report[k] for k in (
     "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery")})}</pre>
 <h2>Computational costs and storage</h2><pre>{render(report["resources"])}</pre>
