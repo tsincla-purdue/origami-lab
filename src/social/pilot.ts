@@ -14,6 +14,7 @@ type State = {
   episode: number; revision?: string; inviteRevision?: string; leaseRevision?: string; lease?: string;
   phase: 'human' | 'clydie' | 'unavailable'; turn: 'human' | 'read-only'; canInvite: boolean;
   invitationMessage?: string;
+  sheet?: {age: number; decisions: number};
   pending: boolean; deferred: boolean; busy: boolean; remainingGestures?: number; csrf: string;
   motorCursor?: number; motor?: Point; response?: {gesture: number; start: number; end?: number} | null;
   lastEnd?: {encounter: string; reason: string};
@@ -36,7 +37,7 @@ let trace: readonly Point[] = [], responseMessage = '', notice = '', lastEnd: st
 let style: PaperStyle | undefined, lastPaper: PaperState | undefined, lastStyle: PaperStyle | undefined;
 let lastCrease = false;
 const endMessages: Record<string, string> = {'idle-timeout': 'Your turn expired.', 'hard-timeout': 'The encounter time expired.',
-  quota: 'You used all ten moves.', 'episode-boundary': 'Clydie moved to a new sheet.', relinquished: 'The encounter ended.',
+  quota: 'You used all ten moves.', 'episode-boundary': 'The play interval ended.', relinquished: 'The encounter ended.',
   'worker-stop': 'The playground stopped.', 'operator-disabled': 'The operator closed invitations.', error: 'This sheet could not be restored.'};
 
 async function request<T>(path: string, body?: object): Promise<T> {
@@ -135,10 +136,13 @@ function render() {
   const playable = Boolean(controlsReady());
   const watching = playingResponse();
   byId<HTMLOutputElement>('status').value = state.phase === 'unavailable' ? 'Saving the sheet' :
-    state.pending ? state.deferred ? 'Invitation pending · next sheet' : 'Invitation pending' :
+    state.pending ? state.deferred ? 'Invitation pending · next play interval' : 'Invitation pending' :
     watching ? 'Watching Clydie respond' : state.turn === 'human' ? playable || creaseView ? 'Your turn' : 'Synchronizing the sheet' :
     state.phase === 'human' ? 'Human turn · viewing' : state.invitationMessage ?? 'Clydie’s turn';
   byId<HTMLButtonElement>('invite').disabled = !state.canInvite || busy;
+  const age = byId('sheet-age');
+  age.hidden = !state.sheet;
+  if (state.sheet) age.textContent = `Sheet age ${state.sheet.age.toLocaleString()} / ${state.sheet.decisions.toLocaleString()} decisions`;
   byId('leave').hidden = !state.lease;
   byId('skip-response').hidden = !watching;
   byId('quota').hidden = state.remainingGestures === undefined;

@@ -24,6 +24,7 @@ from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent,
                                   behavior, merge_metrics, replay_cache, selected_gain_histogram, summary_metrics,
                                   verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
+from .lifetime_paper import DEFAULT as DEFAULT_PAPER_DECISIONS, PaperLifetime
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
                               detailed_selection, observations, retrieval_specimen)
@@ -95,6 +96,8 @@ def input_identities(args):
 class Lifetime:
     def __init__(self, args, store, configuration, inputs):
         self.args, self.store, self.configuration = args, store, configuration
+        self.paper = store.paper_policy
+        self.committed_paper = store.active.get("paper") if store.active else None
         self.base = load_foundation(args.foundation)
         self.saved = checkpoint.load(args.temporal, TEMPORAL_KIND)
         self.data = load_cache(args.cache, args.foundation)
@@ -150,7 +153,8 @@ class Lifetime:
                 "configuration": self.configuration, "policy": self.agent.policy_state(),
                 "adaptive": self.adaptive.dynamics.state_dict(), "optimizer": self.optimizer.state_dict(),
                 "trainingRng": self.training_rng.get_state(), "optimizerSteps": self.steps,
-                "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations}
+                "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations,
+                **({"paper": self.committed_paper} if self.committed_paper else {})}
 
     def evaluation(self, index, decisions):
         if self.args.skip_diagnostics:
@@ -184,7 +188,8 @@ class Lifetime:
         if baseline is not None:
             self.evaluations.append(baseline)
         self.store.publish(self.state(0), {"type": "baseline", "decisions": 0, "episode": 0,
-            "target": self.args.run_target, "diagnostic": baseline, "elapsedSeconds": perf_counter() - before})
+            "target": self.args.run_target, "diagnostic": baseline, "elapsedSeconds": perf_counter() - before,
+            **({"paperDecisions": self.paper.configured} if self.paper.configured != DEFAULT_PAPER_DECISIONS else {})})
         self.pending_baseline = False
 
     def train(self, replay, index):
@@ -263,7 +268,8 @@ class Lifetime:
         if [scene is not None for scene in scenes] != frames.available.tolist() or len(transforms) != n:
             raise ValueError("Host evaluator metadata has misaligned decision boundaries.")
         public = {"initial": info["initial"], "transitions": rows}
-        data = replay_cache(self.base, f"self-{index:08}", public, frames, scenes, transforms) if n else None
+        data = replay_cache(self.base, f"self-{index:08}", public, frames, scenes, transforms,
+                            continued=bool(host.get("material", {}).get("origin"))) if n else None
         if data is not None:
             verify_online(self.agent, data)
         return host, log, raw, retina, public, data
@@ -349,6 +355,7 @@ class Lifetime:
         mixed = "human" in sources or any(row.get("source") == "human" for row in log["decisions"])
         if mixed and not n:
             raise RuntimeError("A human-only capture cannot advance the lifetime. Its interaction evidence remains in the journal.")
+        self.committed_paper, paper_record = self.paper.verify(directory, host, self.agent.start_count, self.agent.executed)
         available = data["available"].tolist() if data is not None else []
         transforms = data["transform"].tolist() if data is not None else []
         own = [source != "human" for source in sources]
@@ -428,7 +435,8 @@ class Lifetime:
         else:
             contact_categories = host["worldmodelBehavior"]["contactCategories"]
             accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
-        behavior_view = behavior(rows, log["decisions"], sources if mixed else None, public["initial"] if mixed else None)
+        behavior_view = behavior(rows, log["decisions"], sources if mixed else None,
+                                 public["initial"] if mixed or host.get("material") else None)
         record = {"type": "episode", "episode": index, "decisions": self.agent.executed, "completed": n,
                   "ending": host["ending"], "partialDecisions": len(own_logs) - n,
                   "motorCommands": len(host["trajectory"]["entries"]), "retinalScheduleSeed": retinal["seed"],
@@ -444,7 +452,8 @@ class Lifetime:
                                         [row for row in own_logs if row.get("complete")] if mixed else own_logs[:n]),
                                     **({"motor": motor} if not mixed else {})},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
-                  "trace": trace, "specimen": specimen, **({"social": social} if social else {})}
+                  "trace": trace, "specimen": specimen, **({"social": social} if social else {}),
+                  **({"paper": paper_record} if paper_record else {})}
         if not mixed:
             self.store.check_budget(8 * MIB)
         self.store.publish(self.state(index), record)
@@ -468,9 +477,10 @@ class Lifetime:
             imminent = any(self.agent.executed < m <= self.agent.executed + self.args.episode_decisions
                            for m in self.args.milestones)
             self.store.check_budget((256 if imminent and not self.args.skip_diagnostics else 128) * MIB)
-            return {"status": self.report("ready")}
+            return {"status": self.report("ready"), "paper": self.paper.next()}
         fields(request, (*common, "directory"))
-        return {"status": self.commit(Path(request["directory"]).resolve())}
+        status = self.commit(Path(request["directory"]).resolve())
+        return {"status": status, "paper": self.paper.next()}
 
 
 def options():
@@ -482,6 +492,7 @@ def options():
                            ("trace-every", 40), ("retain-traces", 20), ("retain-diagnostics", 10),
                            ("storage-mib", 4096), ("min-free-mib", 1024), ("social-storage-mib", POLICY["defaultSocialMiB"])):
         parser.add_argument("--" + name, type=int, default=fallback)
+    parser.add_argument("--paper-decisions", type=int, default=DEFAULT_PAPER_DECISIONS)
     parser.add_argument("--learning-rate", type=float, default=.0001)
     parser.add_argument("--self-weight", type=float, default=.5)
     parser.add_argument("--milestones", default="10000,50000,100000")
@@ -496,14 +507,20 @@ def options():
     administrative.add_argument("--check-extension", action="store_true")
     administrative.add_argument("--validate-plan", action="store_true")
     administrative.add_argument("--authorize-social-storage", action="store_true")
+    administrative.add_argument("--authorize-paper-lifetime", action="store_true")
     parser.add_argument("--from-decisions", type=int)
     args = parser.parse_args()
     schedule = [int(value) for value in args.milestones.split(",")]
     args.milestones = sorted(set(schedule))
-    if (args.authorize_extension or args.check_extension) != (args.from_decisions is not None):
-        parser.error("An extension proposal or authorization requires --from-decisions.")
-    if args.from_decisions is not None and args.milestones != schedule:
+    extension = args.authorize_extension or args.check_extension
+    if (extension or args.authorize_paper_lifetime) != (args.from_decisions is not None):
+        parser.error("Extension and paper authorization commands require --from-decisions.")
+    if extension and args.milestones != schedule:
         parser.error("Supply extension milestones in strictly increasing order.")
+    if (args.paper_decisions < DEFAULT_PAPER_DECISIONS or args.paper_decisions % DEFAULT_PAPER_DECISIONS
+            or (args.paper_decisions != DEFAULT_PAPER_DECISIONS and args.episode_decisions != DEFAULT_PAPER_DECISIONS)
+            or args.paper_decisions > 2 ** 53 - 1):
+        parser.error("Paper lifetime must be a positive multiple of 250 decisions with 250-decision episodes.")
     if isinstance(args.run_target, int) and args.run_target < 1:
         parser.error("Provide a positive lifetime decision total.")
     if (min(args.threads, args.episode_decisions, args.max_commands, args.train_every, args.optimizer_steps,
@@ -524,7 +541,8 @@ def options():
 def main():
     args, config = options()
     torch.set_num_threads(args.threads)
-    admin = args.authorize_extension or args.validate_plan or args.check_extension or args.authorize_social_storage
+    admin = (args.authorize_extension or args.validate_plan or args.check_extension
+             or args.authorize_social_storage or args.authorize_paper_lifetime)
     if admin and not (args.output / "lifetime.sqlite3").is_file():
         raise ValueError("An administrative operation requires an existing lifetime ledger.")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -535,7 +553,9 @@ def main():
             if store.active is not None and any(
                     state["inputs"] != inputs for state in (store.active, store.previous) if state is not None):
                 raise ValueError("Lifetime input fingerprints differ. Use the original artifacts.")
-            records, proposal = check_plan(store, args.run_target, args.from_decisions)
+            records, proposal = check_plan(store, args.run_target, None if args.authorize_paper_lifetime else args.from_decisions)
+            store.paper_policy = PaperLifetime(store, args.paper_decisions,
+                                               args.from_decisions if args.authorize_paper_lifetime else None)
             if admin:
                 if store.active is None:
                     raise ValueError("An administrative operation requires a committed lifetime.")
@@ -556,6 +576,9 @@ def main():
                                   "configuration": config, "target": args.run_target,
                                   "extensions": records, "anchorRecovery": recovery_history(store.db), "proposal": proposal,
                                   **({"socialStoragePolicy": storage_policy} if storage_policy else {}),
+                                  **({"paperPolicies": store.paper_policy.records,
+                                      "paperDecisions": args.paper_decisions} if store.paper_policy.records
+                                     or args.paper_decisions != DEFAULT_PAPER_DECISIONS else {}),
                                   "authorizationWritten": args.authorize_extension and proposal is not None}).decode(), end="")
                 return
             if args.social != (store.lineage is not None) or (args.retrieval_off and not args.social):

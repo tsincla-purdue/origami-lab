@@ -7,3 +7,4 @@ export {auditEpisode, explorationMetrics} from './research';
 export {developmentalController} from './developmental';
 export {diagnosticController} from './diagnostic';
 export {camera, centeredRetina, rasterize, surfaces, retinalFrame, retinalSchedule} from './retina';
+export {compactExperiment} from '../lab/experiment';

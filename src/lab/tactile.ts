@@ -1,5 +1,5 @@
 import { distance, lerp, scale, type Mat, type Vec } from '../../vendor/origamio/src/geometry';
-import { createGestureInterpreter, type ConstraintIssue, type Draft } from '../playground/gestures';
+import { createGestureInterpreter, type ConstraintIssue, type Draft, type GripState } from '../playground/gestures';
 import type { Landmark, SurfaceContact } from '../playground/geometry';
 import { commitInterpretation, interpretGesture, uniqueAccepted } from '../playground/intent';
 import type { Validation } from './engine';
@@ -53,12 +53,23 @@ export interface TactileTrajectory {
 
 export const TACTILE_VERSION = 3;
 
+export interface TactileCheckpoint {
+  readonly motor: Vec;
+  readonly mode?: 'trace' | 'drag';
+  readonly grip?: {readonly at: Vec; readonly state: GripState};
+  readonly draft?: Draft;
+  readonly issue?: ConstraintIssue;
+  readonly lock?: string;
+  readonly verdict?: Validation;
+}
+
 export interface TactileOptions {
   readonly sensoryVersion?: TactileTrajectory['version'];
   /** Similarity transform used for the shared screen-space gesture thresholds. */
   readonly pixelsPerUnit?: number;
   /** Retain this many commands in a separate replayable log, up to 2048. Defaults to zero. */
   readonly trajectoryLimit?: number;
+  readonly checkpoint?: TactileCheckpoint;
 }
 
 type SurfaceSample = NonNullable<ReturnType<ReturnType<typeof createGestureInterpreter>['surfaceAt']>>;
@@ -100,6 +111,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   const transform: Mat = {a: pixelsPerUnit, b: 0, c: 0, d: pixelsPerUnit, e: 0, f: 0};
   let position: Vec = {x: 0, y: 0};
   let mode: 'drag' | 'trace' | undefined;
+  let grippedAt: Vec | undefined;
   let surface: SurfaceSample = {proximity: 0};
   let lock: string | undefined;
   let draft: Draft | undefined;
@@ -206,6 +218,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     lock = undefined;
     surface = {proximity: 0};
     mode = undefined;
+    grippedAt = undefined;
     gestures.cancel();
   }
 
@@ -254,7 +267,10 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         if (action.kind === 'trace') {
           mode = 'trace';
           trace(position);
-        } else if (gestures.press(input(position))) mode = 'drag';
+        } else if (gestures.press(input(position))) {
+          mode = 'drag';
+          grippedAt = position;
+        }
         else verdict = rejected('no-grab', 'There is no accessible grab here.');
         break;
       case 'move': {
@@ -332,6 +348,21 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     return structuredClone(feedback);
   }
 
+  if (options.checkpoint) {
+    const saved = options.checkpoint;
+    checkPosition(saved.motor);
+    position = structuredClone(saved.motor);
+    mode = saved.mode;
+    if (mode === 'trace') trace(position);
+    if (mode === 'drag') {
+      if (!saved.grip) throw new Error('Missing active tactile grip.');
+      checkPosition(saved.grip.at);
+      grippedAt = structuredClone(saved.grip.at);
+      gestures.restoreGrip(input(grippedAt), saved.grip.state);
+    }
+    ({draft, issue, lock, verdict} = saved);
+  }
+
   const hand: TactileHand = {
     beginDrag: at => command({kind: 'drag', at: {x: at.x, y: at.y}}),
     beginTrace: at => command({kind: 'trace', at: {x: at.x, y: at.y}}),
@@ -344,6 +375,11 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   return {
     hand,
     noOpReason,
+    checkpoint(): TactileCheckpoint {
+      const state = gestures.gripState();
+      return structuredClone({motor: position, mode, ...(state && grippedAt && {grip: {at: grippedAt, state}}),
+        draft, issue, lock, verdict});
+    },
     experiment: () => experiment,
     grips: () => ({corners: gestures.corners(), lines: gestures.grabLines().map(({line}) => line)}),
     /** Presentation uses the same interpretation as the physical grip. */
@@ -356,11 +392,11 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         validation: verdict ?? (draft && (accepted?.result.validation ?? draftVerdict(options[0]?.result.validation)))};
     },
     preview<T>(inspect: () => T): T {
-      const saved = {experiment, position, mode, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing};
+      const saved = {experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing};
       previewing = true;
       try { return gestures.preview(inspect); }
       finally {
-        ({experiment, position, mode, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing} = saved);
+        ({experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing} = saved);
       }
     },
     // Host-only. The gesture model represents an accepted preview as a flat endpoint.

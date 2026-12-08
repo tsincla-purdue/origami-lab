@@ -51,13 +51,15 @@ export interface Experiment {
   readonly appearance: { readonly paperStyle: PaperStyle };
   readonly initial: PaperState;
   readonly attempts: readonly Attempt[];
+  readonly historyLimit?: 4096;
   readonly final: PaperState;
 }
 
 const MAX_ATTEMPTS = 256;
+const PERSISTENT_HISTORY_LIMIT = 4096;
 export const MAX_EXPERIMENT_LENGTH = 32_000_000;
 
-export function createExperiment(paperStyle: PaperStyle = DEFAULT_PAPER_STYLE): Experiment {
+export function createExperiment(paperStyle: PaperStyle = DEFAULT_PAPER_STYLE, persistent = false): Experiment {
   const state = initialState();
   return deepFreeze({
     format: 'origami-lab',
@@ -68,6 +70,7 @@ export function createExperiment(paperStyle: PaperStyle = DEFAULT_PAPER_STYLE): 
     initial: state,
     attempts: [],
     final: state,
+    ...(persistent && {historyLimit: PERSISTENT_HISTORY_LIMIT}),
   });
 }
 
@@ -106,8 +109,9 @@ function requireGeometry(report: GeometryReport, attempt: number) {
 }
 
 function requireHistorySpace(experiment: Experiment) {
-  if (experiment.attempts.length >= MAX_ATTEMPTS) {
-    throw new Error(`An experiment can contain up to ${MAX_ATTEMPTS} attempts.`);
+  const limit = experiment.historyLimit ?? MAX_ATTEMPTS;
+  if (!canFlip(experiment)) {
+    throw new Error(`An experiment can contain up to ${limit} attempts.`);
   }
 }
 
@@ -143,7 +147,7 @@ function unfoldSource(experiment: Experiment) {
 }
 
 export function canUnfold(experiment: Experiment): boolean {
-  return experiment.attempts.length < MAX_ATTEMPTS && unfoldSource(experiment) !== undefined;
+  return canFlip(experiment) && unfoldSource(experiment) !== undefined;
 }
 
 /** A prior flap can be recognized only while the entire moved packet still has its folded material geometry. */
@@ -169,7 +173,7 @@ const unfoldedValidation = deepFreeze({
 
 /** The same reversal and retained material annotations power previews and recorded openings. */
 export function previewUnfold(experiment: Experiment, foldAttempt: number): {state: PaperState; validation: Validation} {
-  if (experiment.attempts.length >= MAX_ATTEMPTS) return {state: experiment.final, validation: {
+  if (!canFlip(experiment)) return {state: experiment.final, validation: {
     status: 'unverified', code: 'history-limit', reason: 'The experiment has reached its history limit.',
   }};
   const plan = unfoldSource(experiment);
@@ -192,7 +196,7 @@ export function recordUnfold(experiment: Experiment, expectedFold?: number): Exp
 }
 
 export function canFlip(experiment: Experiment): boolean {
-  return experiment.attempts.length < MAX_ATTEMPTS;
+  return experiment.attempts.length < (experiment.historyLimit ?? MAX_ATTEMPTS);
 }
 
 export function recordFlip(experiment: Experiment): Experiment {
@@ -260,6 +264,21 @@ export function stateAt(experiment: Experiment, cursor: number): PaperState {
   return cursor === 0 ? experiment.initial : experiment.attempts[cursor - 1].state;
 }
 
+export type CompactExperiment = Omit<Experiment, 'attempts'> & {
+  readonly compactHistory: number;
+  readonly attempts: readonly (Omit<Attempt, 'state'> | Attempt)[];
+};
+export type ExperimentRecord = Experiment | CompactExperiment;
+
+/** Replay reconstructs intermediate states from the original ordered material operations. */
+export function compactExperiment(experiment: Experiment, prefix = experiment.attempts.length): CompactExperiment {
+  return {...experiment, compactHistory: prefix, attempts: experiment.attempts.map((attempt, index) => {
+    if (index >= prefix) return attempt;
+    const {state, ...recipe} = attempt;
+    return recipe;
+  })};
+}
+
 export function serializeExperiment(experiment: Experiment): string {
   return JSON.stringify(experiment, null, 2);
 }
@@ -288,19 +307,27 @@ function validDiagnostic(value: unknown): value is GeometryDiagnostic {
 /** Replay and verify every attempt. Saved snapshots are assertions, never input to the engine. */
 export function importExperiment(text: string, proofOptions?: GeometryCheckOptions): Experiment {
   if (text.length > MAX_EXPERIMENT_LENGTH) throw new Error('The experiment file is too large.');
-  const file = JSON.parse(text) as Partial<Experiment> | null;
+  const file = JSON.parse(text) as Partial<ExperimentRecord> | null;
   if (!file || file.format !== 'origami-lab' || file.version !== 1) {
     throw new Error('Expected an Origami Lab v1 experiment.');
   }
+  const compactPrefix = 'compactHistory' in file ? file.compactHistory : 0;
+  if (typeof compactPrefix !== 'number' || !Number.isSafeInteger(compactPrefix) ||
+      compactPrefix < 0 || compactPrefix > (file.attempts?.length ?? 0)) {
+    throw new Error('Invalid compact material history.');
+  }
   const paperStyle = file.appearance === undefined ? DEFAULT_PAPER_STYLE : file.appearance?.paperStyle;
   if (!isPaperStyle(paperStyle)) throw new Error('Unknown paper style.');
-  let replay = createExperiment(paperStyle);
+  if (file.historyLimit !== undefined && file.historyLimit !== PERSISTENT_HISTORY_LIMIT) {
+    throw new Error('Unsupported experiment history limit.');
+  }
+  let replay = createExperiment(paperStyle, file.historyLimit !== undefined);
   const legacy = matches({ ...NUMERICS, validatorVersion: 1 }, file.numerics);
   if (!matches(replay.engine, file.engine) || (!legacy && !matches(replay.numerics, file.numerics))) {
     throw new Error('The engine revision or numerical policy differs from this build.');
   }
   if (!matches(replay.initial, file.initial) || !Array.isArray(file.attempts) ||
-      file.attempts.length > MAX_ATTEMPTS) {
+      file.attempts.length > (replay.historyLimit ?? MAX_ATTEMPTS)) {
     throw new Error('Invalid initial state or attempt history.');
   }
   for (const [index, entry] of file.attempts.entries()) {
@@ -335,7 +362,8 @@ export function importExperiment(text: string, proofOptions?: GeometryCheckOptio
     }
     const actual = replay.attempts[index];
     if ((entry.operation && !matches(actual.move, entry.move)) ||
-        !matches(actual.validation, entry.validation) || !matches(actual.state, entry.state)) {
+        !matches(actual.validation, entry.validation) ||
+        (index < compactPrefix ? 'state' in entry : !('state' in entry) || !matches(actual.state, entry.state))) {
       throw new Error(`Validation or state mismatch at attempt ${index + 1}.`);
     }
   }

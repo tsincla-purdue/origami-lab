@@ -32,8 +32,8 @@ function delta(previous: Reading | undefined, reading: Reading) {
 }
 
 // The controller receives only a detached snapshot. The two stores have separate writers.
-export function createMemory(limits: Limits) {
-  let handMode: View['handMode'] = 'idle', motor = {x: 0, y: 0};
+export function createMemory(limits: Limits, origin?: Pick<View, 'motor' | 'handMode'>) {
+  let handMode: View['handMode'] = origin?.handMode ?? 'idle', motor = origin?.motor ?? {x: 0, y: 0};
   let nextMotorIndex = 0, noteCount = 0;
   const recent: SensoryStep[] = [], sensoryMemory: SensoryFact[] = [], inquiryNotebook: View['inquiryNotebook'] = [];
   function record(action: Action, sense: Sense) {

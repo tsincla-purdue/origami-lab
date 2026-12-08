@@ -39,6 +39,7 @@ def publish(runtime, phase):
         "evaluations": list(active["evaluations"]),
         "target": runtime.args.run_target,
     }
+    status["paper"] = runtime.paper.status(current)
     if getattr(store, "social_deployment", None):
         status["socialStoragePolicy"] = store.social_deployment
     if store.pending_anchors:
@@ -77,6 +78,7 @@ th,td{{padding:.45rem;border-bottom:1px solid #d1d7cc;text-align:left}} pre{{whi
 </style>
 <main><h1>Clydie lifetime</h1>
 <p>{status["decisions"]:,} decisions · {status["episodes"]:,} episodes · {status["optimizerSteps"]:,} optimizer steps · {html.escape(phase)}</p>
+<p>Committed sheet age {status["paper"]["age"]:,} of {status["paper"]["lifetimeDecisions"]:,} decisions</p>
 <p>Replay usage {status["replay"]["decisions"]:,} of {status["replay"]["capacity"]:,} decisions</p>
 <p><a href="status.json">Status JSON</a> · <a href="metrics.jsonl">Committed episode ledger</a></p>
 <h2>Prospective predictions over the last ten episodes</h2>

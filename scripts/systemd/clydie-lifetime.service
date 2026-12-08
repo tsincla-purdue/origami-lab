@@ -6,9 +6,10 @@ StartLimitBurst=3
 [Service]
 Type=simple
 WorkingDirectory=%h/origami-lab
+Environment=CLYDIE_PAPER_DECISIONS=250
 EnvironmentFile=%h/.config/clydie/lifetime.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/env node scripts/continual-lifetime.mjs --output ${CLYDIE_RUN} --foundation ${CLYDIE_FOUNDATION} --bayes ${CLYDIE_BAYES} --temporal ${CLYDIE_TEMPORAL} --cache ${CLYDIE_CACHE} --stage15-cases ${CLYDIE_CASES} --python ${CLYDIE_PYTHON} --threads ${CLYDIE_THREADS} --decisions ${CLYDIE_DECISIONS} --milestones ${CLYDIE_MILESTONES} --storage-mib ${CLYDIE_STORAGE_MIB} --min-free-mib ${CLYDIE_MIN_FREE_MIB}
+ExecStart=/usr/bin/env node scripts/continual-lifetime.mjs --output ${CLYDIE_RUN} --foundation ${CLYDIE_FOUNDATION} --bayes ${CLYDIE_BAYES} --temporal ${CLYDIE_TEMPORAL} --cache ${CLYDIE_CACHE} --stage15-cases ${CLYDIE_CASES} --python ${CLYDIE_PYTHON} --threads ${CLYDIE_THREADS} --decisions ${CLYDIE_DECISIONS} --milestones ${CLYDIE_MILESTONES} --paper-decisions ${CLYDIE_PAPER_DECISIONS} --storage-mib ${CLYDIE_STORAGE_MIB} --min-free-mib ${CLYDIE_MIN_FREE_MIB}
 Restart=on-abnormal
 RestartSec=30
 KillMode=mixed

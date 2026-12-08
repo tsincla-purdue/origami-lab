@@ -59,7 +59,7 @@ export class SocialTurns {
     this.db.exec('PRAGMA synchronous=FULL; PRAGMA busy_timeout=3000');
   }
 
-  begin(index, start, disk) {
+  begin(index, start, disk, paper) {
     this.closeEncounter('episode-boundary');
     this.episode = {index, start, nonce: randomUUID(), gestures: 0, encounters: []};
     this.snapshot = undefined;
@@ -67,6 +67,7 @@ export class SocialTurns {
     this.response = undefined;
     this.revision = undefined;
     this.disk = disk;
+    this.paper = paper && {age:start-paper.start, decisions:start-paper.start+paper.remaining};
     this.capacityMessage = capacityMessages[disk?.social?.bindingConstraint];
     this.phase = 'clydie';
   }
@@ -80,6 +81,7 @@ export class SocialTurns {
       inviteRevision:this.episode?.nonce ?? null, phase:this.phase, pending:Boolean(this.pending), deferred:Boolean(pending && this.pending.deferred),
       busy:Boolean(this.lease), canInvite:this.enabled && this.phase === 'clydie' && !this.pending && !this.lease && !this.capacityMessage,
       invitationMessage:this.capacityMessage ?? null,
+      ...(this.paper && {sheet:{age:this.paper.age + (this.snapshot?.autonomous ?? 0), decisions:this.paper.decisions}}),
       ...(owner ? {lease:owner.secret, leaseRevision:owner.id, remainingGestures:this.rules.gestures-owner.gestures, encounter:owner.id} : {}),
       turn:owner && this.phase === 'human' && !this.active ? 'human' : 'read-only',
       lastEnd:this.lastEnd ?? null, response:this.response ?? null, ...details};
@@ -92,7 +94,7 @@ export class SocialTurns {
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > scene.end) throw new ClientError(400,'Invalid motor cursor.');
     const next = Math.min(offset + 1024, scene.end);
     return {episode, revision:this.revision, offset, next, end:scene.end, entries:scene.entries.slice(offset,next),
-      ...(offset === 0 && {initial:scene.initial, step:scene.step, pixelsPerUnit:scene.pixelsPerUnit,
+      ...(offset === 0 && {initial:scene.initial, origin:scene.origin, step:scene.step, pixelsPerUnit:scene.pixelsPerUnit,
         sensoryVersion:scene.sensoryVersion}),
       ...(next === scene.end && {material:scene.material, motor:boundary.motor, handMode:boundary.handMode})};
   }
