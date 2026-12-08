@@ -1,0 +1,31 @@
+:root {
+  color-scheme: light;
+  --ink: #23352e;
+  --accent: #235843;
+  font: 16px system-ui, sans-serif;
+  color: var(--ink);
+  background: #f6f6ed;
+}
+body { margin: 0; }
+main { max-width: 1040px; padding: clamp(1rem, 4vw, 3rem); margin: auto; }
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+h1 { font: 500 clamp(2rem, 5vw, 4rem) Georgia, serif; margin: 0 0 1.3rem; }
+output { color: var(--accent); font-weight: 650; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 17rem; gap: 1.25rem; align-items: start; }
+canvas { width: 100%; display: block; touch-action: none; border-radius: .7rem; background: #e2e7d9; }
+canvas[data-turn="human"] { cursor: crosshair; }
+aside { padding: 1rem; border: 1px solid #ccd4c7; border-radius: .7rem; }
+button, input { font: inherit; }
+button { background: var(--accent); color: white; border: 0; border-radius: .35rem; padding: .5rem .7rem; cursor: pointer; }
+button:disabled { opacity: .48; cursor: auto; }
+dl { margin: 1rem 0; }
+dl div { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem 0; }
+dd { margin: 0; font-weight: 600; }
+fieldset { margin: 0; border: 1px solid #ccd4c7; }
+fieldset label { display: inline-block; padding: .25rem; }
+.primitives { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: .5rem; }
+#feedback { margin-bottom: 0; overflow-wrap: anywhere; }
+#login input { margin: .5rem; }
+@media (max-width: 720px) { .workspace { grid-template-columns: minmax(0, 1fr); } }
+
+.crease-toggle { display: block; margin-bottom: .8rem; }

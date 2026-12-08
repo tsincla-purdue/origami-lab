@@ -17,7 +17,7 @@ const dotRadius = .008;
 const samples = 8;
 const surfaceCache = new WeakMap<PaperState, OpticalFace[]>();
 
-function surfaces(paper: PaperState): OpticalFace[] {
+export function surfaces(paper: PaperState): OpticalFace[] {
   const existing = surfaceCache.get(paper);
   if (existing) return existing;
   const state = paperInView(paper);

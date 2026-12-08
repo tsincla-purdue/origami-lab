@@ -1,6 +1,7 @@
 """A transactional Stage 2.5 worker using the existing visuotactile play protocol."""
 
 import argparse
+from collections import Counter
 from copy import deepcopy
 import gzip
 from hashlib import sha256
@@ -18,10 +19,13 @@ from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
 from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
-from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, behavior, merge_metrics,
-                                  replay_cache, selected_gain_histogram, summary_metrics, verify_online)
+from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, autonomous_contact_categories,
+                                  behavior, merge_metrics, replay_cache, selected_gain_histogram, summary_metrics,
+                                  verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
+from .lifetime_social import (EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence,
+                              intervention_log, observations, retrieval_specimen)
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -127,6 +131,10 @@ class Lifetime:
             if self.agent.executed != state["decisions"]:
                 raise ValueError("Bayesian and committed decision counts disagree.")
         store.prepare()
+        if args.social:
+            self.agent.social_catalogue = Catalogue(
+                store.db, store.lineage["lineageId"], not args.retrieval_off,
+                read_lineage=store.lineage["parentId"] if args.observational_probe else None)
         store.recover_captures()
         migrate(store)
 
@@ -187,8 +195,8 @@ class Lifetime:
                     record = checkpoint.load(self.store.root / row["directory"] / "cache.pt", EPISODE_KIND)
                     if record["source"] != "selfDirected" or record["index"] != key or record["inputs"] != self.inputs:
                         raise ValueError("Replay cache is incompatible with the current lifetime.")
-                    loaded[key] = record["episode"]
-                active.append(loaded[key])
+                    loaded[key] = record["segments"] if record.get("schema") == 2 else [record["episode"]]
+                active.extend(loaded[key])
             self.optimizer.zero_grad(set_to_none=True)
             own, own_terms = step_loss(self.adaptive, active, self.saved["variance"], self.weights, self.training_rng)
             historical, dev_terms = step_loss(self.adaptive, dev, self.saved["variance"], self.weights, self.training_rng)
@@ -226,8 +234,16 @@ class Lifetime:
                 or host["controller"]["lifetimeStart"] != self.agent.start_count
                 or host["controller"]["appearanceSeed"] != retina["seed"]
                 or log["motorReplay"] != "verified" or log["final"]["executed"] != self.agent.executed
-                or self.agent.executed - self.agent.start_count != n):
+                or self.agent.executed - self.agent.start_count != sum(source != "human" for source in self.agent.sources)):
             raise ValueError("The replay counters, host identity or retinal schedule disagree.")
+        completed = [row for row in log["decisions"] if row.get("complete")]
+        attributed = ["human" if row.get("source") == "human" else (
+            "autonomous-retrieved" if row.get("socialRetrieval", {}).get("exclusiveSelection") else "autonomous-native")
+            for row in completed]
+        if (attributed != self.agent.sources or any(
+                (row.get("source") == "human") != (decision.get("source") == "human")
+                for row, decision in zip(log["decisions"], host["decisions"], strict=True))):
+            raise ValueError("Canonical host and live worker disagree about action source.")
         raw = (directory / "retina.bin").read_bytes()
         identity = sha256(raw).hexdigest()
         if (retina["camera"] != CAMERA or retina["recordBytes"] != RECORD.itemsize or retina["count"] != n + 1
@@ -245,22 +261,30 @@ class Lifetime:
             verify_online(self.agent, data)
         return host, log, raw, retina, public, data
 
-    def archive(self, index, raw, retinal, public, data, log):
+    def archive(self, index, raw, retinal, public, data, log, segments=None):
         prefix = f"experiences/{index:08}"
         directory = self.store.root / prefix
         directory.mkdir()
-        choices = [{key: row[key] for key in ("decision", "selectedAction", "selectedScore", "selectionMechanism",
-                                               "randomExploration", "selectedCandidate")}
-                   for row in log["decisions"][:len(public["transitions"])]]
+        records = log["decisions"][:len(public["transitions"])]
+        if segments is None:
+            choices = [{key: row[key] for key in ("decision", "selectedAction", "selectedScore", "selectionMechanism",
+                                                  "randomExploration", "selectedCandidate")} for row in records]
+            targets = {"episode": {key: data[key] for key in LEARN_FIELDS}}
+        else:
+            choices = [{key: row[key] for key in ("decision", "selectedAction", "selectedScore", "selectionMechanism",
+                                                  "randomExploration", "selectedCandidate") if key in row}
+                       for row in records]
+            targets = {"schema": 2, "segments": [{key: part[key] for key in LEARN_FIELDS} for part in segments]}
         freeze_record(directory / "experience.json.gz", json_bytes({**public, "episode": index,
             "lifetimeStart": self.agent.start_count, "retina": retinal, "choices": choices,
-            "prequential": self.agent.prequential_trace}))
+            "prequential": self.agent.prequential_trace, **({"sources": self.agent.sources} if segments is not None else {})}))
         freeze_record(directory / "retina.bin.gz", raw)
         save_checkpoint(directory / "cache.pt", {"kind": EPISODE_KIND, "version": 1, "source": "selfDirected",
-                        "index": index, "inputs": self.inputs, "episode": {key: data[key] for key in LEARN_FIELDS}})
+                        "index": index, "inputs": self.inputs, **targets})
         sync_directory(directory)
         sync_directory(directory.parent)
-        entry = {"index": index, "count": len(data["actions"]), "directory": prefix,
+        entry = {"index": index, "count": len(data["actions"]) if segments is None else sum(len(part["actions"]) for part in segments),
+                 "directory": prefix,
                  "fingerprints": {file.name: fingerprint(file) for file in sorted(directory.iterdir())}}
         self.store.verify_experience(entry)
         return entry
@@ -285,20 +309,80 @@ class Lifetime:
         sync_directory(directory.parent)
         return link
 
+    def social_evidence(self, directory, nonce, public, log):
+        names = ("episode.json", "worldmodel.json", "experiment.json", "retina.json", "retina.bin",
+                 "experience-verified.json", "projected.json")
+        encoded = sum((directory / name).stat().st_size for name in names) + 16 * MIB
+        inventory = self.store.usage()
+        used = inventory["usedBytesBySocialEvidence"] + (self.store.root / "lifetime.sqlite3").stat().st_size
+        if used + encoded > EVIDENCE_LIMIT:
+            raise RuntimeError("Social evidence budget reached. Acknowledged human records remain in the private journal.")
+        self.store.check_budget(encoded)
+        relative = f"social-evidence/{nonce}"
+        target = self.store.root / relative
+        target.mkdir(parents=True)
+        for name in names:
+            raw = json_bytes(intervention_log(log)) if name == "worldmodel.json" else (directory / name).read_bytes()
+            freeze_record(target / (name + ".gz"), raw)
+        freeze_record(target / "sources.json.gz", json_bytes({
+            "sources": self.agent.sources, "prequential": self.agent.prequential_trace, "transitions": len(public["transitions"])}))
+        save_checkpoint(target / "predictions.pt", {"kind": "clydie-wm-paired-prequential", "version": 1,
+                                                    "predictions": self.agent.sealed})
+        sync_directory(target)
+        sync_directory(target.parent)
+        return {"directory": relative, "sha256": {file.name: fingerprint(file) for file in sorted(target.iterdir())}}
+
     def commit(self, directory):
         started = perf_counter()
         index = self.store.index + 1
         self.report("verifying")
         host, log, raw, retinal, public, data = self.verify_capture(directory, index)
         rows = public["transitions"]
-        n = len(rows)
-        episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], data["transform"].tolist(),
-                                          data["available"].tolist()) if n else {})
+        n = self.agent.executed - self.agent.start_count
+        sources = self.agent.sources
+        mixed = "human" in sources or any(row.get("source") == "human" for row in log["decisions"])
+        if mixed and not n:
+            raise RuntimeError("A human-only capture cannot advance the lifetime. Its interaction evidence remains in the journal.")
+        available = data["available"].tolist() if data is not None else []
+        transforms = data["transform"].tolist() if data is not None else []
+        own = [source != "human" for source in sources]
+        episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], transforms, available,
+                                          own if mixed else None) if n else {})
+        segments = autonomous_segments(data, sources, data) if mixed and n else None
+        social = None
+        if self.args.social:
+            import re
+            marker = log.get("social", {})
+            nonce = marker.get("episodeNonce")
+            if not isinstance(nonce, str) or not re.fullmatch(r"[a-f0-9-]{36}", nonce):
+                raise ValueError("Social captures require a unique host episode ID.")
+            lineage = self.store.lineage["lineageId"]
+            if mixed:
+                checked_human_evidence(self.store.db, lineage, nonce, index, log["decisions"])
+            social = {"schema": 2, "episodeNonce": nonce, "lineage": lineage, "index": INDEX,
+                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0)),
+                      "catalogueReloadMilliseconds": self.agent.social_catalogue.reload_ms,
+                      "encounters": marker.get("encounters", []),
+                      "physicalExecuted": sum(decision["motorCount"] > 0 for decision in host["decisions"])}
+            social["prospectiveBySource"] = {source: summary_metrics(
+                self.agent.errors, rows, data["scene"], transforms, available, [s == source for s in sources])
+                for source in sorted(set(sources))}
+            social["autonomousSegments"] = [len(part["actions"]) for part in segments] if segments else ([n] if n else [])
+            if mixed:
+                social["evidence"] = self.social_evidence(directory, nonce, public, log)
         due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
         reasons = selection(index, self.agent.start_count, self.agent.executed, due)
+        if self.args.social and not mixed and n == self.args.episode_decisions and self.agent.start_count % 10_000 == 0:
+            reasons.append(f"socialHumanFree:{self.agent.start_count}")
+        if social:
+            if not mixed and social["retrieval"]["queriesWithOffers"]:
+                sample = retrieval_specimen(self.store.lineage["anchor"]["decisions"], self.agent.start_count, self.agent.executed)
+                if sample:
+                    reasons.append(sample)
+            social["specimenSelection"] = reasons
         retained = index == 1 or index % self.args.trace_every == 0 or bool(due) or host["ending"] not in (
             "decision-limit", "motor-limit") or not n
-        entry = self.archive(index, raw, retinal, public, data, log) if n else None
+        entry = self.archive(index, raw, retinal, public, data, log, segments) if n else None
         trace = self.retain_trace(directory, index, entry) if retained or reasons else None
         specimen = preserve(self.store, index, reasons, trace, entry)
         if trace and not retained:
@@ -309,7 +393,7 @@ class Lifetime:
             with torch.no_grad():
                 if self.fitted is None:
                     self.fitted = train_summary(self.development)
-                retrospective = {name: horizon_report(model, self.development, [data], fitted=self.fitted)["horizons"]
+                retrospective = {name: horizon_report(model, self.development, segments or [data], fitted=self.fitted)["horizons"]
                                  for name, model in zip(("adaptive", "frozen"), self.agent.temporal_models, strict=True)}
                 retrospective["checkpointBeforeEpisode"] = fingerprint(self.store.generation(index - 1))
                 retrospective["conditioning"] = "recorded actions, no intervening outcomes"
@@ -325,8 +409,20 @@ class Lifetime:
             self.evaluations.append(diagnostic)
         self.cumulative = merge_metrics(deepcopy(self.cumulative), episode_counts)
         self.replay = replay
+        own_logs = [row for row in log["decisions"] if row.get("source") != "human"] if mixed else log["decisions"]
+        motor = ({} if mixed else {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS})
+        if mixed:
+            contact_categories = autonomous_contact_categories(rows, sources)
+            accepted_transformations = Counter()
+            for source, outcomes in social["acceptedTransformations"].items():
+                if source != "human":
+                    accepted_transformations.update(outcomes)
+        else:
+            contact_categories = host["worldmodelBehavior"]["contactCategories"]
+            accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
+        behavior_view = behavior(rows, log["decisions"], sources if mixed else None, public["initial"] if mixed else None)
         record = {"type": "episode", "episode": index, "decisions": self.agent.executed, "completed": n,
-                  "ending": host["ending"], "partialDecisions": len(host["decisions"]) - n,
+                  "ending": host["ending"], "partialDecisions": len(own_logs) - n,
                   "motorCommands": len(host["trajectory"]["entries"]), "retinalScheduleSeed": retinal["seed"],
                   "motorSha256": sha256(json_bytes([r["action"] for r in rows])).hexdigest(),
                   "tactileSha256": sha256(json_bytes(rows)).hexdigest(), "retinalSha256": retinal["sha256"],
@@ -334,13 +430,13 @@ class Lifetime:
                   "prospective": episode_counts, "training": training, "retrospective": retrospective,
                   "trainingSkipped": ("no completed episodes in this interval"
                                       if index % self.args.train_every == 0 and training is None else None),
-                  "diagnostic": diagnostic, "behavior": {**behavior(rows, log["decisions"]),
-                      "contactCategories": host["worldmodelBehavior"]["contactCategories"],
-                      "acceptedMaterialTransformations": host["worldmodelBehavior"]["acceptedMaterialTransformations"]},
-                  "observational": {"selectedGainHistogram": selected_gain_histogram(log["decisions"][:n]),
-                                    "motor": {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS}},
+                  "diagnostic": diagnostic, "behavior": {**behavior_view,
+                      "contactCategories": contact_categories, "acceptedMaterialTransformations": accepted_transformations},
+                  "observational": {"selectedGainHistogram": selected_gain_histogram(
+                                        [row for row in own_logs if row.get("complete")] if mixed else own_logs[:n]),
+                                    **({"motor": motor} if not mixed else {})},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
-                  "trace": trace, "specimen": specimen}
+                  "trace": trace, "specimen": specimen, **({"social": social} if social else {})}
         self.store.check_budget(8 * MIB)
         self.store.publish(self.state(index), record)
         self.agent.online = None
@@ -377,6 +473,9 @@ def options():
     parser.add_argument("--self-weight", type=float, default=.5)
     parser.add_argument("--milestones", default="10000,50000,100000")
     parser.add_argument("--skip-diagnostics", action="store_true")
+    parser.add_argument("--social", action="store_true")
+    parser.add_argument("--retrieval-off", action="store_true")
+    parser.add_argument("--observational-probe", action="store_true")
     parser.add_argument("--node", default="node")
     parser.add_argument("--run-target", type=lambda value: value if value == "indefinite" else int(value), required=True)
     administrative = parser.add_mutually_exclusive_group()
@@ -439,6 +538,12 @@ def main():
                                   "extensions": records, "anchorRecovery": recovery_history(store.db), "proposal": proposal,
                                   "authorizationWritten": args.authorize_extension and proposal is not None}).decode(), end="")
                 return
+            if args.social != (store.lineage is not None) or (args.retrieval_off and not args.social):
+                raise ValueError("Social play requires an independent fork and an explicit social worker.")
+            if args.social and args.observational_probe != store.lineage.get("diagnosticCopy", False):
+                raise ValueError("Observation probes require a fork marked as a diagnostic copy.")
+            if args.social and (not records or args.run_target <= store.lineage["anchor"]["decisions"]):
+                raise ValueError("Authorize the fork's finite experimental plan before starting its worker.")
             runner = Lifetime(args, store, config, inputs)
             try:
                 serve(runner.agent, runner.extend)

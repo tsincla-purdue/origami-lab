@@ -4,7 +4,7 @@ import {createInterface} from 'node:readline';
 import {mkdir, mkdtemp, open, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
 import {TACTILE_VERSION, camera, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
-  retinalSchedule, runEpisode,
+  retinalSchedule, runEpisode, surfaces,
   serializeExperiment, version}
   from '../.worldmodel-build/index.js';
 import {digest, packFrame, recordBytes, retinalSeed, visualEpisode} from './retinal-replay.mjs';
@@ -63,11 +63,16 @@ function connect(python, args, module = 'worldmodel.agent') {
 }
 
 export async function writeEpisode(directory, episode, logMode = 'full') {
-  const status = replayEpisode(episode).status;
+  const mixed = episode.decisions.some(decision => decision.source === 'human');
+  const materialAttemptsAfter = [];
+  const status = replayEpisode(episode, mixed ? (index, experiment) => {
+    materialAttemptsAfter[index] = experiment.attempts.length;
+  } : undefined).status;
   let record = episode;
   if (status === 'verified') {
     const {decisionDetails, ...metrics} = explorationMetrics(episode);
-    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails};
+    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails,
+      ...(mixed ? {materialAttemptsAfter} : {})};
   }
   await writeFile(join(directory, 'episode.json'), JSON.stringify(record, null, logMode === 'compact' ? 0 : 2));
   await writeFile(join(directory, 'experiment.json'), serializeExperiment(episode.experiment));
@@ -142,30 +147,50 @@ export async function createPlayer(options) {
     const logs = [], projected = [], retinal = [];
     const appearanceSeed = (seed ^ retinalSeed ^ 0x2b745c ^ (boundary.episodeIndex ?? episodeNumber++)) >>> 0;
     const visual = i => ({visual: retinal[i].toString('base64')});
-    let episode, final, error, awaiting;
+    let episode, final, error, awaiting, socialRecord;
+    const social = lifetime?.social;
+    let resetDone = false;
     async function pushFeedback(signal) {
       if (!awaiting) return;
-      const {decisionIndex, action, readings, complete} = awaiting;
+      const {decisionIndex, action, readings, complete, motorEvidence} = awaiting;
       awaiting = undefined;
       const last = readings.at(-1);
       const observation = {motor: last.sense.motor, handMode: last.handMode, readings};
+      const before = projected.at(-1)?.next ?? initialObservation();
       if (spatial || recordProjection || motorModel) projected.push({decision: decisionIndex, action, complete, next: observation});
       const {log} = await bridge.request('observe', {action, complete, observation,
         ...(visuotactile && complete && visual(decisionIndex + 1))}, signal);
-      Object.assign(logs[decisionIndex], log);
+      const choice = logs[decisionIndex];
+      Object.assign(choice, log);
+      if (social && choice.source === 'human') {
+        choice.motorExecuted = true;
+        social.primitive({physicalIndex:decisionIndex, autonomousIndex:boundary.start+social.boundaryState.autonomous,
+          action, complete, motor:motorEvidence, priorObservation:before, observation, context:choice.context,
+          postContext:log.postContext ?? null, learningBoundary:log.learningBoundary, forecastSha256:choice.forecastSha256, forecast:choice.forecast,
+          retinalBefore:visual(decisionIndex).visual, retinalAfter:complete ? visual(decisionIndex+1).visual : null,
+          visionAvailableBefore:Boolean(retinal[decisionIndex][0]),
+          visionAvailableAfter:complete ? Boolean(retinal[decisionIndex+1][0]) : null,
+          outcome:readings.map(r => r.sense.outcome).filter(Boolean).at(-1) ?? null});
+      }
     }
     try {
       const reset = () => bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode,
         ...(visuotactile && visual(0))}, signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
       if (!visuotactile) await reset();
+      async function feedback(request) {
+        if (visuotactile && !resetDone) {
+          await reset();
+          resetDone = true;
+        }
+        await pushFeedback(request);
+      }
       episode = await runEpisode({
         metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore,
           ...(motorModel && {motorRepertoire: 'learned', maxBout}), ...(spatial && {spatial: true}),
           ...(visuotactile && {visuotactile, appearanceSeed}),
           ...(lifetime && {lifetimeEpisode: boundary.episodeIndex, lifetimeStart: boundary.start})},
         async decide(_view, request) {
-          if (visuotactile && !logs.length) await reset();
-          await pushFeedback(request);
+          if (!social) await feedback(request);
           const {action, log} = await bridge.request('choose', {}, request);
           const raw = JSON.stringify(action);
           const choice = parseChoice(raw);
@@ -185,11 +210,22 @@ export async function createPlayer(options) {
         const i = result ? result.decisionIndex + 1 : 0;
         if (i !== retinal.length) throw new Error('Noncontiguous live retinal observations.');
         retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i))));
-      } : undefined);
+      } : undefined, social && {
+        async before(state, request) {
+          await feedback();
+          return social.before({...state, paper:state.paper ? surfaces(state.paper) : undefined}, request);
+        },
+        async forecast(action, request) {
+          const {log} = await bridge.request('human', {action}, request);
+          logs.push({decision:logs.length, ...log});
+        },
+      });
       await pushFeedback();
+      socialRecord = social?.end(episode.ending);
       final = await bridge.request('finish', {});
     } catch (failure) {
       error = failure;
+      socialRecord = social?.end('error');
     }
     const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
     if (visuotactile && motorReplay === 'verified') {
@@ -220,7 +256,7 @@ export async function createPlayer(options) {
       seed, control, continual, freshStart, model, resume: persistent && !durable ? resume : null,
       curiosityScore, ...(motorModel && {motorModel, maxBout}), ...(step !== undefined && {step, maxCommands}),
       ...(spatial && {spatial}), ...(visuotactile && {visuotactile}), logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
-      decisions: logs, final, error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
+      decisions: logs, final, ...(socialRecord && {social:socialRecord}), error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
     }, null, logMode === 'compact' ? 0 : 2));
     if (error || motorReplay !== 'verified' || episode.decisions.some(d => d.error)) {
       throw new Error(`Play failed. Inspect ${directory}.`, {cause: error});

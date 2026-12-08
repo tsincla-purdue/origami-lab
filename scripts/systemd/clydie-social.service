@@ -1,0 +1,19 @@
+[Unit]
+Description=Clydie private shared-paper lineage
+
+[Service]
+Type=simple
+WorkingDirectory=%h/clydie-code/social
+EnvironmentFile=%h/.config/clydie/social.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/env ${CLYDIE_NODE} scripts/continual-lifetime.mjs --output %h/clydie-runs/social --foundation ${CLYDIE_FOUNDATION} --bayes ${CLYDIE_BAYES} --temporal ${CLYDIE_TEMPORAL} --cache ${CLYDIE_CACHE} --stage15-cases ${CLYDIE_CASES} --python ${CLYDIE_PYTHON} --threads 2 --decisions ${CLYDIE_DECISIONS} --milestones ${CLYDIE_MILESTONES} --storage-mib ${CLYDIE_STORAGE_MIB} --social --pilot-secret-file ${CLYDIE_PILOT_SECRET} --pilot-port 8787
+KillMode=mixed
+TimeoutStopSec=15min
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/clydie-runs/social
+Environment=PYTHONDONTWRITEBYTECODE=1
+RestrictAddressFamilies=AF_UNIX AF_INET
+MemoryMax=4G
+CPUQuota=250%
