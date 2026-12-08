@@ -2,6 +2,8 @@
 
 This review build tests whether Clydie voluntarily revisits experiences encountered while sharing a live sheet with a human. A continues on its pinned solitary Stage 2.6 runner. D adds shared play and selective recall from the same verified checkpoint. The two lineages form an exploratory single-ancestor comparison. Matched autonomous budgets can contain different total amounts of sensory exposure.
 
+For the integrated tactile playground and the procedure for updating an existing D service, see [Stage 2.7.1](CLYDIE-SOCIAL-STAGE271.md).
+
 The proposed horizon is two million autonomous decisions. The four proposed new diagnostics are 1.25M, 1.5M, 1.75M and 2M. Handle each extension independently through [the Stage 2.6 authorization workflow](CLYDIE-EXTENDED-STAGE26.md). Installation, CI and the fork tool start no worker. Operator approval is required before any production operation or real play.
 
 ## Fork and restore

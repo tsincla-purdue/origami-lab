@@ -4,15 +4,16 @@ import {resolve} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {parseArgs} from 'node:util';
+import storagePolicy from './social-storage.json' with {type: 'json'};
 
 const numbers = {
   threads: '2', seed: '17', 'episode-decisions': '250', 'max-commands': '32768',
   'train-every': '4', 'optimizer-steps': '8', 'learning-rate': '0.0001', 'self-weight': '0.5',
   'replay-decisions': '50000', 'trace-every': '40', 'retain-traces': '20', 'retain-diagnostics': '10',
-  'storage-mib': '4096', 'min-free-mib': '1024',
+  'storage-mib': '4096', 'min-free-mib': '1024', 'social-storage-mib': String(storagePolicy.defaultSocialMiB),
 };
 const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions'];
-const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan'];
+const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
   ...Object.fromEntries(strings.map(name => [name, {type: 'string'}])),
@@ -83,7 +84,8 @@ try {
     const {SocialTurns} = await import('./social-turns.mjs');
     const {lineageId, anchor} = JSON.parse(await readFile(resolve(root,'lineage.json'),'utf8'));
     if (probe !== null && status.decisions !== anchor.decisions) throw new Error('A probe runs once from its recorded anchor.');
-    lifetime.social = new SocialTurns(root,lineageId,{enabled:Boolean(values['pilot-secret-file'] && !values['invitations-disabled'])});
+    lifetime.social = new SocialTurns(root,lineageId,{enabled:Boolean(values['pilot-secret-file'] && !values['invitations-disabled']),
+      presenting:Boolean(values['pilot-secret-file'])});
     if (values['pilot-secret-file']) {
       const {startPilot} = await import('./social-http.mjs');
       pilot = await startPilot(lifetime.social,{port:Number(values['pilot-port'] ?? 8787),secretFile:resolve(values['pilot-secret-file']),

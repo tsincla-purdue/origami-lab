@@ -1,7 +1,8 @@
 import {
   TACTILE_VERSION, createExperiment, createTactileSession, importExperiment, serializeExperiment,
-  type Experiment, type TactileCommand, type TactileFeedback, type TactileHand, type TactileNoOpReason, type TactileTrajectory,
+  type Experiment, type TactileCommand, type TactileNoOpReason, type TactileTrajectory,
 } from '../lab';
+import {executeTactileCommand as execute} from '../lab/tactile';
 import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
 import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
@@ -33,7 +34,7 @@ function settings(options: Partial<Settings>): Settings {
   return c;
 }
 
-function* path(choice: Choice, start: Point, config: Settings): Generator<TactileCommand> {
+export function* path(choice: Choice, start: Point, config: Pick<Settings, 'step' | 'pixelsPerUnit'>): Generator<TactileCommand> {
   switch (choice.action) {
     case 'stop': return;
     case 'beginTrace': yield {kind: 'trace', at: choice.at}; return;
@@ -49,14 +50,6 @@ function* path(choice: Choice, start: Point, config: Settings): Generator<Tactil
       return;
     }
     default: yield {kind: choice.action};
-  }
-}
-function execute(hand: TactileHand, command: TactileCommand): TactileFeedback {
-  switch (command.kind) {
-    case 'drag': return hand.beginDrag(command.at);
-    case 'trace': return hand.beginTrace(command.at);
-    case 'move': return hand.move(command.at);
-    default: return hand[command.kind]();
   }
 }
 function asAction(c: TactileCommand): Action {
@@ -123,10 +116,15 @@ export type SharedBoundary = {
   creases: {a: Point; b: Point}[];
   motor: Point; handMode: View['handMode']; remaining: number; commandBudget: number;
   physical: number; autonomous: number;
+  scene?: SharedScene;
 };
+export type SharedScene = {initial: Experiment; step: number; pixelsPerUnit: number;
+  sensoryVersion: TactileTrajectory['version']; entries: readonly Entry[]; end: number;
+  material: ReturnType<TactileSession['experiment']>['final']};
 export type SharedPlay = {
   before(boundary: SharedBoundary, signal: AbortSignal): Promise<Action | undefined>;
   forecast(action: Action, signal: AbortSignal): Promise<void>;
+  present?: (boundary: SharedBoundary) => void;
 };
 export type AppearanceObserver = (appearance: ReturnType<TactileSession['appearance']>, result?: DecisionReadings) => void;
 
@@ -173,12 +171,15 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
 
   let ending: Ending | undefined;
   let autonomous = 0;
+  const boundary = (): SharedBoundary => ({paper: session.appearance(),
+    creases: session.experiment().final.creases.map(({a,b}) => ({a,b})), motor: memory.motor, handMode: memory.handMode,
+    remaining: config.maxDecisions - autonomous, commandBudget: config.maxCommands - log.length,
+    physical: decisions.length, autonomous,
+    ...(shared?.present && {scene: {initial, step: config.step, pixelsPerUnit: config.pixelsPerUnit,
+      sensoryVersion: TACTILE_VERSION, entries: log, end: log.length, material: session.experiment().final}})});
   while (!(ending = hostLimit())) {
     if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
-    const human = shared && await shared.before({paper: session.appearance(),
-      creases: session.experiment().final.creases.map(({a,b}) => ({a,b})), motor: memory.motor, handMode: memory.handMode,
-      remaining: config.maxDecisions - autonomous, commandBudget: config.maxCommands - log.length,
-      physical: decisions.length, autonomous}, signal ? AbortSignal.any([duration, signal]) : duration);
+    const human = shared && await shared.before(boundary(), signal ? AbortSignal.any([duration, signal]) : duration);
     if ((ending = hostLimit())) break;
     const decision: Decision = {view: memory.view(correction), motorStart: log.length, motorCount: 0};
     decisions.push(decision);
@@ -260,6 +261,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     if (choice.action === 'stop' && stopStatus !== 'pending') { ending = 'agent-stop'; break; }
   }
+  shared?.present?.(boundary());
   const trajectory: TactileTrajectory = hostTrajectory ? {
     version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit,
     entries: log.slice(0, config.trajectoryLimit), truncated: log.length > config.trajectoryLimit,

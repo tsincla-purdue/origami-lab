@@ -6,6 +6,7 @@ from copy import deepcopy
 import gzip
 from hashlib import sha256
 from io import BytesIO
+import json
 from pathlib import Path
 import shutil
 from time import perf_counter
@@ -24,8 +25,9 @@ from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent,
                                   verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
-from .lifetime_social import (EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence,
-                              intervention_log, observations, retrieval_specimen)
+from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
+                              detailed_selection, observations, retrieval_specimen)
+from .lifetime_social_storage import POLICY, deployment
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -132,6 +134,11 @@ class Lifetime:
                 raise ValueError("Bayesian and committed decision counts disagree.")
         store.prepare()
         if args.social:
+            self.social_samples = {
+                reason for _, raw in store.journal(store.lineage["anchor"]["generation"] + 1)
+                for reason in json.loads(raw).get("social", {}).get("specimenSelection", ())
+                if reason.startswith("socialDetailed:")
+            }
             self.agent.social_catalogue = Catalogue(
                 store.db, store.lineage["lineageId"], not args.retrieval_off,
                 read_lineage=store.lineage["parentId"] if args.observational_probe else None)
@@ -309,28 +316,27 @@ class Lifetime:
         sync_directory(directory.parent)
         return link
 
-    def social_evidence(self, directory, nonce, public, log):
-        names = ("episode.json", "worldmodel.json", "experiment.json", "retina.json", "retina.bin",
-                 "experience-verified.json", "projected.json")
-        encoded = sum((directory / name).stat().st_size for name in names) + 16 * MIB
-        inventory = self.store.usage()
-        used = inventory["usedBytesBySocialEvidence"] + (self.store.root / "lifetime.sqlite3").stat().st_size
-        if used + encoded > EVIDENCE_LIMIT:
-            raise RuntimeError("Social evidence budget reached. Acknowledged human records remain in the private journal.")
-        self.store.check_budget(encoded)
+    def social_evidence(self, directory, nonce, host, log, encounters):
         relative = f"social-evidence/{nonce}"
         target = self.store.root / relative
         target.mkdir(parents=True)
-        for name in names:
-            raw = json_bytes(intervention_log(log)) if name == "worldmodel.json" else (directory / name).read_bytes()
-            freeze_record(target / (name + ".gz"), raw)
+        for name in ("episode.json", "retina.json", "experience-verified.json"):
+            freeze_record(target / (name + ".gz"), (directory / name).read_bytes())
+        retrieval = []
+        for row in log["decisions"]:
+            for offer in row.get("socialRetrieval", {}).get("offers", ()):
+                if offer["selected"]:
+                    retrieval.append({"decision": row["decision"], "indexVersion": INDEX["version"], **offer})
         freeze_record(target / "sources.json.gz", json_bytes({
-            "sources": self.agent.sources, "prequential": self.agent.prequential_trace, "transitions": len(public["transitions"])}))
-        save_checkpoint(target / "predictions.pt", {"kind": "clydie-wm-paired-prequential", "version": 1,
-                                                    "predictions": self.agent.sealed})
+            "version": 2, "sources": self.agent.sources, "prequential": self.agent.prequential_trace,
+            "autonomousRanges": list(autonomous_ranges(self.agent.sources)), "selectedOffers": retrieval,
+        }))
         sync_directory(target)
         sync_directory(target.parent)
-        return {"directory": relative, "sha256": {file.name: fingerprint(file) for file in sorted(target.iterdir())}}
+        return {"version": 2, "directory": relative, "encounterCount": len(encounters),
+                "materialSha256": {name: sha256(json_bytes(host["experiment"][name])).hexdigest()
+                                   for name in ("initial", "final")},
+                "sha256": {file.name: fingerprint(file) for file in sorted(target.iterdir())}}
 
     def commit(self, directory):
         started = perf_counter()
@@ -369,12 +375,14 @@ class Lifetime:
                 for source in sorted(set(sources))}
             social["autonomousSegments"] = [len(part["actions"]) for part in segments] if segments else ([n] if n else [])
             if mixed:
-                social["evidence"] = self.social_evidence(directory, nonce, public, log)
+                social["evidence"] = self.social_evidence(directory, nonce, host, log, social["encounters"])
         due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
         reasons = selection(index, self.agent.start_count, self.agent.executed, due)
         if self.args.social and not mixed and n == self.args.episode_decisions and self.agent.start_count % 10_000 == 0:
             reasons.append(f"socialHumanFree:{self.agent.start_count}")
         if social:
+            reasons.extend(detailed_selection(self.store.lineage["anchor"]["decisions"], self.agent.start_count,
+                                             sources, transforms, social["retrieval"], self.social_samples))
             if not mixed and social["retrieval"]["queriesWithOffers"]:
                 sample = retrieval_specimen(self.store.lineage["anchor"]["decisions"], self.agent.start_count, self.agent.executed)
                 if sample:
@@ -437,10 +445,15 @@ class Lifetime:
                                     **({"motor": motor} if not mixed else {})},
                   "captureSeconds": host["elapsedMs"] / 1000, "verificationTrainingSeconds": perf_counter() - started,
                   "trace": trace, "specimen": specimen, **({"social": social} if social else {})}
-        self.store.check_budget(8 * MIB)
+        if not mixed:
+            self.store.check_budget(8 * MIB)
         self.store.publish(self.state(index), record)
+        if social:
+            self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
+
         self.agent.online = None
         shutil.rmtree(directory)
+        self.store.usage()
         return self.report("ready")
 
     def report(self, phase):
@@ -467,7 +480,7 @@ def options():
     for name, fallback in (("threads", 2), ("seed", 17), ("episode-decisions", 250), ("max-commands", 32768),
                            ("train-every", 4), ("optimizer-steps", 8), ("replay-decisions", 50_000),
                            ("trace-every", 40), ("retain-traces", 20), ("retain-diagnostics", 10),
-                           ("storage-mib", 4096), ("min-free-mib", 1024)):
+                           ("storage-mib", 4096), ("min-free-mib", 1024), ("social-storage-mib", POLICY["defaultSocialMiB"])):
         parser.add_argument("--" + name, type=int, default=fallback)
     parser.add_argument("--learning-rate", type=float, default=.0001)
     parser.add_argument("--self-weight", type=float, default=.5)
@@ -482,6 +495,7 @@ def options():
     administrative.add_argument("--authorize-extension", action="store_true")
     administrative.add_argument("--check-extension", action="store_true")
     administrative.add_argument("--validate-plan", action="store_true")
+    administrative.add_argument("--authorize-social-storage", action="store_true")
     parser.add_argument("--from-decisions", type=int)
     args = parser.parse_args()
     schedule = [int(value) for value in args.milestones.split(",")]
@@ -493,7 +507,7 @@ def options():
     if isinstance(args.run_target, int) and args.run_target < 1:
         parser.error("Provide a positive lifetime decision total.")
     if (min(args.threads, args.episode_decisions, args.max_commands, args.train_every, args.optimizer_steps,
-            args.trace_every, args.retain_traces, args.retain_diagnostics, args.storage_mib, *args.milestones) < 1
+            args.trace_every, args.retain_traces, args.retain_diagnostics, args.storage_mib, args.social_storage_mib, *args.milestones) < 1
             or not 0 <= args.seed <= 0x7fffffff or not 0 <= args.self_weight <= 1 or not 0 < args.learning_rate < 1
             or args.min_free_mib < 0 or args.replay_decisions < args.episode_decisions
             or args.episode_decisions > 2048 or args.max_commands > 32768
@@ -510,12 +524,12 @@ def options():
 def main():
     args, config = options()
     torch.set_num_threads(args.threads)
-    admin = args.authorize_extension or args.validate_plan or args.check_extension
+    admin = args.authorize_extension or args.validate_plan or args.check_extension or args.authorize_social_storage
     if admin and not (args.output / "lifetime.sqlite3").is_file():
         raise ValueError("An administrative operation requires an existing lifetime ledger.")
     args.output.mkdir(parents=True, exist_ok=True)
     with writer_lock(args.output / ".writer.lock"):
-        store = Store(args.output, config, existing=admin)
+        store = Store(args.output, config, existing=admin, social_limit=args.social_storage_mib * MIB)
         try:
             inputs = input_identities(args)
             if store.active is not None and any(
@@ -527,6 +541,11 @@ def main():
                     raise ValueError("An administrative operation requires a committed lifetime.")
                 if args.authorize_extension:
                     authorize(store, proposal)
+                storage_policy = None
+                if args.authorize_social_storage:
+                    if not store.lineage or not records:
+                        raise ValueError("A social storage policy requires an authorized social lineage.")
+                    storage_policy = deployment(store, store.social_limit, authorize=True)
                 replay = store.active["replay"]
                 print(json_bytes({"generation": store.index, "decisions": store.active["decisions"],
                                   "verifiedCheckpointGenerations": [s["index"] for s in (store.active, store.previous)
@@ -536,6 +555,7 @@ def main():
                                   "recoveryRequired": store.recovery_required, "inputs": inputs,
                                   "configuration": config, "target": args.run_target,
                                   "extensions": records, "anchorRecovery": recovery_history(store.db), "proposal": proposal,
+                                  **({"socialStoragePolicy": storage_policy} if storage_policy else {}),
                                   "authorizationWritten": args.authorize_extension and proposal is not None}).decode(), end="")
                 return
             if args.social != (store.lineage is not None) or (args.retrieval_off and not args.social):
@@ -544,6 +564,7 @@ def main():
                 raise ValueError("Observation probes require a fork marked as a diagnostic copy.")
             if args.social and (not records or args.run_target <= store.lineage["anchor"]["decisions"]):
                 raise ValueError("Authorize the fork's finite experimental plan before starting its worker.")
+            store.social_deployment = deployment(store, store.social_limit) if args.social else None
             runner = Lifetime(args, store, config, inputs)
             try:
                 serve(runner.agent, runner.extend)

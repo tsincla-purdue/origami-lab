@@ -39,6 +39,8 @@ def publish(runtime, phase):
         "evaluations": list(active["evaluations"]),
         "target": runtime.args.run_target,
     }
+    if getattr(store, "social_deployment", None):
+        status["socialStoragePolicy"] = store.social_deployment
     if store.pending_anchors:
         expected = store.pending_anchors[0]["expectedEpisode"]
         if expected["ending"] == "decision-limit":

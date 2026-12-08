@@ -11,8 +11,8 @@ import torch
 from .continual_lifetime import Lifetime
 from .lifetime_experience import behavior
 from .lifetime_longitudinal import Window
-from .lifetime_social import (INDEX, Catalogue, SOCIAL_SCHEMA, action_key, autonomous_segments, distance,
-                              intervention_log, publish_social, reconcile, retrieval_specimen, retrieval_statistics)
+from .lifetime_social import (INDEX, Catalogue, SOCIAL_SCHEMA, action_key, autonomous_segments, detailed_selection, distance,
+                              publish_social, reconcile, retrieval_specimen, retrieval_statistics)
 from .train_temporal import pack_batch, short_paths
 
 
@@ -116,14 +116,22 @@ class SocialLearningTests(unittest.TestCase):
         self.assertEqual(result, {"queries": 4, "queriesWithOffers": 3, "overlappingOffers": 3, "exclusiveOffers": 3,
                                   "randomExclusiveSelections": 1, "informationGainExclusiveSelections": 1,
                                   "overlappingSelections": 0, "milliseconds": 0, "distinctExclusiveEntries": 1})
-        human = {"source": "human", "context": {"mode": "dragging"}, "forecast": "retained"}
-        log = {"decisions": [{"decision": 0, "socialRetrieval": offers}, human]}
-        self.assertEqual(intervention_log(log), {"decisions": [{"decision": 0}, human]})
-        self.assertEqual(log["decisions"][0]["socialRetrieval"], offers)
         anchor = 1_000_000
         samples = [value for start in range(anchor, anchor + 1_100_000, 250)
                    if (value := retrieval_specimen(anchor, start, start + 250))]
         self.assertEqual(samples, [f"socialRetrieval:{mark}" for mark in range(1_050_000, 2_000_000, 100_000)])
+
+    def test_detailed_specimen_strata_are_bounded_and_selected_once(self):
+        anchor = 1_000_000
+        sources = ["autonomous-native", "human", "autonomous-retrieved"]
+        transforms = [True, True, True]
+        retrieval = {"informationGainExclusiveSelections": 1, "randomExclusiveSelections": 0, "overlappingSelections": 0}
+        selected = detailed_selection(anchor, anchor, sources, transforms, retrieval, set())
+        self.assertEqual(set(selected), {f"socialDetailed:0:{stratum}" for stratum in (
+            "encounter", "humanTransformation", "retrieval", "exclusiveInformationGain", "autonomousTransformationAfterHuman")})
+        self.assertEqual(detailed_selection(anchor, anchor + 250, sources, transforms, retrieval, set(selected)), [])
+        self.assertEqual(len(detailed_selection(anchor, anchor + 100_000, sources, transforms, retrieval, set(selected))), 5)
+        self.assertEqual(detailed_selection(anchor, anchor + 1_000_000, sources, transforms, retrieval, set()), [])
 
 
 class MixedBehaviorTests(unittest.TestCase):

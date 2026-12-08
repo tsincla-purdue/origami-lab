@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "defaultSocialMiB": 4096,
+  "encounterMiB": 64,
+  "workingMiB": 192,
+  "journalObjects": ["social_requests", "social_primitives", "social_request_episode", "sqlite_autoindex_social_requests_1", "sqlite_autoindex_social_primitives_1"],
+  "catalogueObjects": ["social_episodes", "social_configuration", "social_eligible", "social_storage_policies", "sqlite_autoindex_social_episodes_1", "sqlite_autoindex_social_configuration_1"]
+}

@@ -1,7 +1,6 @@
-import {copyFile,mkdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
+import {build} from 'vite';
 const root = new URL('../',import.meta.url);
-const directory = new URL('.social-build/',root);
-await mkdir(directory,{recursive:true});
-await Promise.all(['index.html','pilot.css','pilot.js'].map(name =>
-  copyFile(new URL('src/social/'+name,root),fileURLToPath(new URL(name,directory)))));
+await build({root:fileURLToPath(new URL('src/social/',root)), configFile:fileURLToPath(new URL('vite.config.mjs',root)),
+  base:'/', build:{outDir:fileURLToPath(new URL('.social-build/',root)),emptyOutDir:true,cssCodeSplit:false,
+    rolldownOptions:{output:{entryFileNames:'pilot.js', assetFileNames:'pilot.[ext]'}}}});

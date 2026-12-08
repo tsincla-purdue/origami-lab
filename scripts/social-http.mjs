@@ -110,6 +110,11 @@ export async function startPilot(turns, {port, secretFile, assetsDirectory, now 
         reply(200,{...turns.publicState(id),csrf:session.csrf});
         return;
       }
+      const motorPage = req.method === 'GET' && /^\/api\/scene\/([a-f0-9-]{36})\/(\d{1,5})$/.exec(path);
+      if (motorPage) {
+        reply(200,turns.scene(motorPage[1], Number(motorPage[2])));
+        return;
+      }
       if (req.method === 'GET' && /^\/api\/result\/[a-f0-9-]{36}$/.test(path)) {
         const result = turns.result(path.split('/').at(-1));
         reply(result ? 200 : 404,result ?? {error:'Unknown or unresolved request.'});

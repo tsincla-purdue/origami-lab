@@ -21,12 +21,14 @@ test('pilot binds loopback and enforces session, origin, CSRF, routes and rate l
   for (const name of ['index.html','pilot.js','pilot.css']) await writeFile(join(root,name),'fixture');
   // The HTTP boundary is the subject of this test. No worker or simulation is started.
   let gestures=0;
-  const turns={publicState:()=>({phase:'human'}),submit:()=>{gestures++;return {status:'pending'};}};
+  const turns={publicState:()=>({phase:'human'}),scene:(episode,offset)=>({episode,offset}),submit:()=>{gestures++;return {status:'pending'};}};
   const pilot=await startPilot(turns,{port,secretFile:path,assetsDirectory:root});
   try {
     assert.equal(pilot.address.address,'127.0.0.1');
     const unauth=await fetch(origin+'/api/state');
     assert.equal(unauth.status,401);
+    const scene='/api/scene/aaaa1111-1111-1111-1111-111111111111/12';
+    assert.equal((await fetch(origin+scene)).status,401);
     assert.equal(unauth.headers.get('access-control-allow-origin'),null);
     const foreign=await new Promise((resolve,reject)=>{
       const client=request(origin+'/api/state',{headers:{Host:'other.invalid'}},response=>{
@@ -49,6 +51,8 @@ test('pilot binds loopback and enforces session, origin, CSRF, routes and rate l
     const state=await (await fetch(origin+'/api/state',{headers:{cookie}})).json();
     const authorized={cookie,'x-clydie-csrf':state.csrf};
     assert.equal((await fetch(origin+'/.git/config',{headers:{cookie}})).status,404);
+    const page=await (await fetch(origin+scene,{headers:{cookie}})).json();
+    assert.equal(page.offset,12);
     assert.equal((await post('/api/admin',{},authorized)).status,404);
     assert.equal((await post('/api/gesture',{text:'x'.repeat(20_000)},authorized)).status,413);
     assert.equal((await post('/api/gesture',{},authorized)).status,202);

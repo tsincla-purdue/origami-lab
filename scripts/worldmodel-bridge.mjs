@@ -149,6 +149,8 @@ export async function createPlayer(options) {
     const visual = i => ({visual: retinal[i].toString('base64')});
     let episode, final, error, awaiting, socialRecord;
     const social = lifetime?.social;
+    const displayBoundary = state => ({...state, paper:state.paper ? surfaces(state.paper) : undefined});
+    let lastBoundary;
     let resetDone = false;
     async function pushFeedback(signal) {
       if (!awaiting) return;
@@ -166,7 +168,7 @@ export async function createPlayer(options) {
         choice.motorExecuted = true;
         social.primitive({physicalIndex:decisionIndex, autonomousIndex:boundary.start+social.boundaryState.autonomous,
           action, complete, motor:motorEvidence, priorObservation:before, observation, context:choice.context,
-          postContext:log.postContext ?? null, learningBoundary:log.learningBoundary, forecastSha256:choice.forecastSha256, forecast:choice.forecast,
+          postContext:log.postContext ?? null, learningBoundary:log.learningBoundary, forecastSha256:choice.forecastSha256,
           retinalBefore:visual(decisionIndex).visual, retinalAfter:complete ? visual(decisionIndex+1).visual : null,
           visionAvailableBefore:Boolean(retinal[decisionIndex][0]),
           visionAvailableAfter:complete ? Boolean(retinal[decisionIndex+1][0]) : null,
@@ -213,14 +215,16 @@ export async function createPlayer(options) {
       } : undefined, social && {
         async before(state, request) {
           await feedback();
-          return social.before({...state, paper:state.paper ? surfaces(state.paper) : undefined}, request);
+          return social.before(displayBoundary(state), request);
         },
+        ...(social.presenting && {present:state => { lastBoundary = state; }}),
         async forecast(action, request) {
           const {log} = await bridge.request('human', {action}, request);
           logs.push({decision:logs.length, ...log});
         },
       });
       await pushFeedback();
+      if (lastBoundary) social.publishBoundary(displayBoundary(lastBoundary));
       socialRecord = social?.end(episode.ending);
       final = await bridge.request('finish', {});
     } catch (failure) {

@@ -12,7 +12,6 @@ from .observation import action_tensor
 
 
 INDEX = {"version": 1, "maxRecords": 4096, "maxOffers": 4, "maxDistance": .40}
-EVIDENCE_LIMIT = 1024 ** 3
 RETRIEVAL_SPECIMEN_INTERVAL = 100_000
 RETRIEVAL_SPECIMEN_COUNT = 10
 RETRIEVAL_SPECIMEN_OFFSET = 50_000
@@ -26,6 +25,27 @@ def retrieval_specimen(anchor, first, last):
         if first < target <= last:
             return f"socialRetrieval:{target}"
     return None
+
+
+def detailed_selection(anchor, start, sources, transforms, retrieval, selected):
+    """First qualifying episode per stratum in each of ten fixed 100k-decision windows."""
+    slot = (start - anchor) // RETRIEVAL_SPECIMEN_INTERVAL
+    if not 0 <= slot < RETRIEVAL_SPECIMEN_COUNT:
+        return []
+    human_seen = False
+    human_transform = autonomous_after_human = False
+    for source, transformed in zip(sources, transforms, strict=True):
+        if source == "human":
+            human_seen = True
+            human_transform |= transformed
+        elif human_seen:
+            autonomous_after_human |= transformed
+    exclusive_gain = retrieval["informationGainExclusiveSelections"]
+    strata = {"encounter": human_seen, "humanTransformation": human_transform,
+              "retrieval": exclusive_gain or retrieval["randomExclusiveSelections"] or retrieval["overlappingSelections"],
+              "exclusiveInformationGain": exclusive_gain, "autonomousTransformationAfterHuman": autonomous_after_human}
+    candidates = [f"socialDetailed:{slot}:{name}" for name, eligible in strata.items() if eligible]
+    return [reason for reason in candidates if reason not in selected]
 
 
 SOCIAL_SCHEMA = """
@@ -313,12 +333,6 @@ def observations(sources, rows, transformations, logs, gestures):
         "retrieval": retrieval_statistics((row["socialRetrieval"], row["randomExploration"], row.get("complete", False))
                                           for row in logs if "socialRetrieval" in row),
     }
-
-
-def intervention_log(log):
-    """Keep the intervention evidence without pinning autonomous retrieval details."""
-    return {**log, "decisions": [{key: value for key, value in row.items() if key != "socialRetrieval"}
-                                 for row in log["decisions"]]}
 
 
 def verification_files(db):

@@ -130,7 +130,7 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
   let explicit = false;
   let offeredMarks: readonly MarkOption[] = [];
   let ghost: MarkOption | undefined;
-  const packetOptions = new Map<Vec, readonly MaterialPacket[]>();
+  let packetOptions = new Map<Vec, readonly MaterialPacket[]>();
 
   function chooseCorner(corner: Vec | undefined) {
     if (selection?.corner === corner) return;
@@ -636,8 +636,22 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     }
   }
 
+  // A synchronous presentation trial. Geometry is immutable and the active drag
+  // and its snap hysteresis belong to the copy for the duration of the trial.
+  function preview<T>(inspect: () => T): T {
+    const saved = {state, tool, geometry, targets, drag, held, pin, confirmPin, issue,
+      observation, selection, lastTap, wholeStack, explicit, offeredMarks, ghost, packetOptions};
+    drag = drag && {...drag};
+    packetOptions = new Map(packetOptions);
+    try { return inspect(); }
+    finally {
+      ({state, tool, geometry, targets, drag, held, pin, confirmPin, issue,
+        observation, selection, lastTap, wholeStack, explicit, offeredMarks, ghost, packetOptions} = saved);
+    }
+  }
+
   return {
-    press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer,
+    press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer, preview,
     tracking: () => drag,
     snapObservation: () => observation,
     surfaceAt: (probe: Vec, reach: number, contactRadius: number, sensoryVersion: 1 | 2 = 2) =>

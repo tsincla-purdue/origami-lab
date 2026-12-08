@@ -1,7 +1,5 @@
 import './style.css';
 import type { Vec } from '../vendor/origamio/src/geometry';
-import { foldedPoints } from '../vendor/origamio/src/paper';
-import { cameraViewBox, fitCamera, viewBox } from '../vendor/origamio/src/render';
 import {
   DEFAULT_PAPER_STYLE, PAPER_STYLES, PRESETS, canFlip, canUnfold, createExperiment, exportFold, importExperiment,
   isPaperStyle, paperInView, propose, recordFlip, recordMark, recordMove, recordRemoveMark, recordUnfold,
@@ -15,7 +13,7 @@ import { connectGestures } from './playground/pointer-gestures';
 import { commitInterpretation, interpretGesture, uniqueAccepted, type Interpretation } from './playground/intent';
 import {
   constraintMarkup, cornerHandles, faceColor, lineHandles, markHandles, markMarkup, markSelection,
-  packetMarkup, paperMarkup, previewMarkup, styleSwatch,
+  packetMarkup, paperMarkup, paperPixelUnit, paperViewBox, previewMarkup, styleSwatch,
 } from './playground/paper-view';
 
 const get = <T extends HTMLElement | SVGElement = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -101,8 +99,7 @@ function seek(position: number) {
 }
 
 function pixelUnit() {
-  const matrix = paper.getScreenCTM();
-  return matrix ? 1 / (Math.hypot(matrix.a, matrix.b) || 1) : 1;
+  return paperPixelUnit(paper);
 }
 
 function drawHandles() {
@@ -294,11 +291,7 @@ function displayDrawing() {
   flipButton.setAttribute('aria-pressed', String(Boolean(model.pose?.reversed)));
   get('sheet-caption').textContent = `${state.facets.length} ${state.facets.length === 1 ? 'facet' : 'facets'} · ${state.foldCount} ${state.foldCount === 1 ? 'fold' : 'folds'}`;
   paper.setAttribute('aria-label', creaseView ? 'Unfolded paper and crease pattern' : 'Current folded paper');
-  // Keep the original square in the frame so a flap can open back into it.
-  paper.setAttribute('viewBox', creaseView ? viewBox(state.width, state.height) :
-    cameraViewBox(state.size, fitCamera(state.size, [
-      {x: 0, y: 0}, {x: state.width, y: state.height}, ...foldedPoints(state),
-    ])));
+  paper.setAttribute('viewBox', paperViewBox(state, creaseView));
   get<SVGGElement>('paper-scene').setAttribute('transform', `translate(0 ${state.size}) scale(1 -1)`);
   get<SVGGElement>('paper-art').innerHTML = paperMarkup(state, style, creaseView);
   gestures.setContext(editable() ? state : undefined, tool);
