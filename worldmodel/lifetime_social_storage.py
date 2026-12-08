@@ -93,8 +93,9 @@ def deployment(store, social_limit, *, authorize=False):
               "sourceRevision": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True,
                                                        cwd=checkout).strip(),
               "authorizedAt": datetime.now(timezone.utc).isoformat()}
+    raw = json.dumps(record, sort_keys=True)
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
         store.db.execute("CREATE TABLE IF NOT EXISTS social_storage_policies (seq INTEGER PRIMARY KEY, record TEXT NOT NULL)")
-        store.db.execute("INSERT INTO social_storage_policies (record) VALUES (?)", (json.dumps(record, sort_keys=True),))
-    return record
+        store.db.execute("INSERT INTO social_storage_policies (record) VALUES (?)", (raw,))
+    return json.loads(raw)

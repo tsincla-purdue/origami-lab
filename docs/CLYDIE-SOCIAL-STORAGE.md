@@ -101,3 +101,30 @@ node scripts/verify-social-evidence.mjs "$smoke/sustained"
 ```
 
 The harness interrupts the first attempt after one primitive is durable and then restarts from the committed checkpoint. It samples total and temporary storage every 100 ms during the completed workload. The summary distinguishes compact evidence, social database growth, detailed specimens and total growth. Projections scale the measured permanent social growth and exclude the ordinary history and rolling working set. Use the production-shaped 250-decision browser fold fixture separately to calibrate archive sizes for longer encounters.
+
+### Measured disposable results
+
+| Measurement | Result |
+| --- | ---: |
+| Initial SQLite file | 629,903,360 bytes |
+| Committed human-containing episodes and encounters | 100 episodes, 200 encounters |
+| Human primitives and gestures | 900 primitives, 300 gestures |
+| Workload | 100 traces, 84 accepted drag releases, 50 unsuccessful drags and 16 unverified drag releases, 4 accepted human unfolds, 6 human drag primitives on layered paper |
+| Follow-up behavior | 423 autonomous transformations, 16 random exclusive selections, 49 exclusive information-gain selections, 203 overlapping selections |
+| Interrupted journal | 1 orphaned partial request, excluded from the 900 eligible primitives |
+| Pinned compact evidence | 5,469,322 bytes, averaging 54,693 bytes per episode and 27,347 per encounter |
+| Social journal and catalogue allocation growth | 11,788,288 bytes, averaging 117,883 bytes per episode |
+| Added detailed specimens | 3,441,157 bytes across two directories |
+| Total lifetime growth | 70,968,431 bytes |
+| Sampled peak temporary and transactional footprint | 3,103,218 bytes |
+| Sampled peak total footprint | 730,786,702 bytes |
+| Mean retrieval latency | 1.91 ms per query |
+| Autonomous capture throughput | 29.38 decisions per second, including fixture gestures and journal writes |
+| Peak resident memory | 678 MiB Python, 262 MiB Node, measured separately |
+| Projected permanent social growth from 1,000 and 10,000 similar episodes | 165 MiB and 1.61 GiB, plus sampled specimens and existing history |
+
+The production-shaped Chromium fixture repeated the same 250-autonomous-decision mixed episode under both retention formats. The canonical, tactile and retinal histories matched. Its nine legacy files used 8,740,476 bytes, and its four compact files used 632,295 bytes, a 13.8-fold reduction in pinned evidence. This single longer encounter also allocated about 420 KiB of journal pages. The two workloads illustrate the range that gesture count, decision budget and material history length can introduce in retention costs.
+
+The no-visitor comparison ran Stage 2.6 revision `fa62aab2e8627fe074a32d55a5249c634c7a7ecb` from its own checkout and virtual environment, with imported world-model module paths verified. Four episodes matched from decisions 1,000 to 2,000, including motor, tactile, retinal and forecast fingerprints, replay, behavioral and prediction observations, and the complete final scientific checkpoint. The browser fold retained 50 human primitives while excluding all 50 from neural targets and Bayesian updates. The mixed-format deployment copy preserved all nine original file digests and passed the research export checks after authorizing a larger budget at the same decision target.
+
+A separate fixture retained one rolling trace and one 250-decision replay episode. After the mixed fifth episode and two subsequent autonomous episodes, both rolling directories for episode five were retired, and canonical replay and journal verification still passed. In a browser fixture with an intentionally low social allowance, the invitation was disabled with the archive explanation while the worker finished another 250 autonomous decisions.

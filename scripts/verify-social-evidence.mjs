@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {gunzipSync} from 'node:zlib';
 import {initialObservation} from '../.worldmodel-build/index.js';
-import {digest, packFrame, visualEpisode} from './retinal-replay.mjs';
+import {digest, packFrame, recordBytes, visualEpisode} from './retinal-replay.mjs';
 
 export function readEvidence(root, evidence) {
   assert.match(evidence.directory, /^social-evidence\/[a-f0-9-]{36}$/);
@@ -31,6 +31,13 @@ export function readEvidence(root, evidence) {
   assert.deepEqual(projected.scenes, scenes);
   assert.deepEqual(projected.transforms, replay.transformations);
   assert.equal(replay.count, retinal.count);
+  assert.equal(retinal.recordBytes, recordBytes);
+  assert.equal(sourceLog.sources.length, transitions.length);
+  assert.equal(sourceLog.prequential.length, transitions.length);
+  for (const [index, source] of sourceLog.sources.entries()) {
+    assert.equal(source === 'human', episode.decisions[index].source === 'human');
+    assert.equal(sourceLog.prequential[index].decision, index);
+  }
   const retina = Buffer.concat(frames);
   assert.equal(digest(retina), retinal.sha256);
   if (evidence.version === 2) {
@@ -125,8 +132,12 @@ function verifyLifetime(root) {
       const row = JSON.parse(Buffer.from(db.prepare('SELECT record FROM ledger WHERE idx=?').get(generation).record));
       assert.deepEqual(row.social.evidence, evidence);
       assert.equal(row.retinalSha256, retinal.sha256);
+      const hashes = sourceLog.prequential.flatMap(({forecastSha256}) =>
+        ['adaptive','frozen'].map(predictor => Buffer.from(forecastSha256[predictor], 'hex')));
+      assert.equal(row.forecastSha256, digest(Buffer.concat(hashes)));
       assert.equal(row.completed, sourceLog.sources.filter(source => source !== 'human').length);
       if (evidence.version === 2) {
+        if (evidence.encounterCount !== undefined) assert.equal(evidence.encounterCount, row.social.encounters.length);
         assert.deepEqual(sourceLog.autonomousRanges.map(([start,end]) => end-start), row.social.autonomousSegments);
         for (const offer of sourceLog.selectedOffers) {
           const [id, ordinal] = offer.catalogueId.split(':');
