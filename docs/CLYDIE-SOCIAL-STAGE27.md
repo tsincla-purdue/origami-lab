@@ -28,7 +28,8 @@ inputs=(
 cd "$d_checkout"
 "$D_PYTHON" -m worldmodel.fork_lifetime dry-run \
   --source "$source_run" --destination "$d_run" --backup "$backup" \
-  --parent-checkout "$a_checkout" --parent-environment "$parent_env" "${inputs[@]}"
+  --parent-checkout "$a_checkout" --parent-environment "$parent_env" \
+  --parent-python "$CLYDIE_PYTHON" --parent-node "$(command -v node)" "${inputs[@]}"
 ```
 
 Review the plan's counters and hashes. Use `execute` with the same flags only once the fork has been authorized. The Linux tool acquires the source lock and locks both output paths, verifies the SQLite database, both checkpoint generations and all original inputs, checks capacity, and copies files to independent inodes. It verifies every copied file, restore-tests the backup before forking, fsyncs artifacts, and publishes through a no-replace atomic directory rename. It writes the authoritative anchor checkpoint hash, parent and lineage IDs, both code revisions, input fingerprints, counts, science configuration, package record and the private service environment locally. The default anchor is generation 4,000 at 1,000,000 decisions. The anchor flags support explicit disposable fixtures.

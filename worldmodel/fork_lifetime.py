@@ -25,6 +25,19 @@ def revision(repo):
     return subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
 
 
+def parent_environment(python, node):
+    result = {"node": subprocess.check_output([node or "node", "--version"], text=True).strip()}
+    if python:
+        code = """
+from importlib.metadata import distributions
+import json, platform, torch
+print(json.dumps({"python": platform.python_version(), "torch": torch.__version__,
+    "pythonPackages": dict(sorted((item.metadata["Name"], item.version) for item in distributions()))}))
+"""
+        result.update(json.loads(subprocess.check_output([str(python), "-c", code], text=True)))
+    return result
+
+
 def inspect(root, args, inputs):
     store = Store(root, {}, existing=True)
     try:
@@ -124,6 +137,8 @@ def main():
     parser.add_argument("--stage15-cases", type=lambda p: Path(p).resolve())
     parser.add_argument("--parent-environment", type=lambda p: Path(p).resolve(),
                         help="Copy the private parent systemd environment into the backup.")
+    parser.add_argument("--parent-python", type=Path, help="Record the parent interpreter and installed package versions.")
+    parser.add_argument("--parent-node", help="Record the parent Node version from its configured executable.")
     parser.add_argument("--probe-copy", action="store_true", help="Mark the fork as a disposable human-free diagnostic copy.")
     parser.add_argument("--anchor-generation", type=int, default=4000)
     parser.add_argument("--anchor-decisions", type=int, default=1_000_000)
@@ -173,7 +188,8 @@ def main():
                                     "node": subprocess.check_output(["node", "--version"], text=True).strip(),
                                     "parentPackageLockSha256": fingerprint(args.parent_checkout / "package-lock.json"),
                                     "pythonPackages": dict(sorted((item.metadata["Name"], item.version) for item in distributions())),
-                                    "platform": platform.platform()}}
+                                    "platform": platform.platform(),
+                                    "parentRuntime": parent_environment(args.parent_python, args.parent_node)}}
         if args.parent_environment:
             metadata["environment"]["serviceEnvironmentSha256"] = fingerprint(args.parent_environment)
         if args.operation == "execute":
