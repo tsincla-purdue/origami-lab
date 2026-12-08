@@ -53,16 +53,24 @@ policy_args=("$CLYDIE_NODE" scripts/continual-lifetime.mjs --output "$run"
   --milestones "$CLYDIE_MILESTONES" --storage-mib 12288 --social-storage-mib 4096 --min-free-mib 1024
   --foundation "$CLYDIE_FOUNDATION" --bayes "$CLYDIE_BAYES" --temporal "$CLYDIE_TEMPORAL"
   --cache "$CLYDIE_CACHE" --stage15-cases "$CLYDIE_CASES")
-(cd "$new_checkout" && "${policy_args[@]}" --check-extension --from-decisions "$CLYDIE_DECISIONS")
+(cd "$new_checkout" && "${policy_args[@]}" --check-extension --from-decisions "$CLYDIE_DECISIONS") || exit 1
 (cd "$new_checkout" && "${policy_args[@]}" --authorize-extension --from-decisions "$CLYDIE_DECISIONS") \
-  > "$boundary/storage-plan.json"
+  > "$boundary/storage-plan.json" || exit 1
 (cd "$new_checkout" && "${policy_args[@]}" --authorize-social-storage) \
-  > "$boundary/social-storage-policy.json"
+  > "$boundary/social-storage-policy.json" || exit 1
 ```
 
 The same-target plan authorization requires a larger total budget and identical milestones. It appends to the existing plan journal. The separate social storage authorization records the lineage, decision count, generation, checkpoint SHA-256, source revision, policy revision and allowances in an append-only SQLite table. It leaves the existing lineage manifest, journal evidence and fingerprints intact. Running the same authorization twice uses the existing record.
 
-Set `CLYDIE_STORAGE_MIB=12288`, `CLYDIE_SOCIAL_STORAGE_MIB=4096`, and `CLYDIE_MIN_FREE_MIB=1024` in the private social environment file. Install the reviewed [social systemd unit](../scripts/systemd/clydie-social.service) in the user unit directory and select the new checkout with the deployment guide's working-directory drop-in. Reload the unit and start it when ready for the already authorized lifetime to continue. Check `status.json` for the new policy and its recorded deployment boundary. An interface-only rollback can serve the previous static interface while retaining the storage-aware worker and format verifiers.
+Set `CLYDIE_STORAGE_MIB=12288`, `CLYDIE_SOCIAL_STORAGE_MIB=4096`, and `CLYDIE_MIN_FREE_MIB=1024` in the private social environment file. Install the reviewed [social systemd unit](../scripts/systemd/clydie-social.service) in the user unit directory, then [activate the reviewed checkout](CLYDIE-SOCIAL-STAGE271.md#activate-the-reviewed-checkout). Check `status.json` for the new policy and its recorded deployment boundary.
+
+## Rollback and disaster recovery
+
+Follow the shared [rollback procedures](CLYDIE-SOCIAL-STAGE271.md#rollback-and-disaster-recovery).
+
+- [Interface-only rollback](CLYDIE-SOCIAL-STAGE271.md#interface-only-rollback) swaps only the pilot assets and restarts the Stage 2.7.1 worker on the latest committed lifetime with the current storage policy and evidence formats.
+- [Worker rollback](CLYDIE-SOCIAL-STAGE271.md#worker-rollback) requires a successful resume rehearsal on a disposable copy under the current authorized plan, including the checkpoint, journal and all evidence formats. The previous Stage 2.7 worker rejects same-target storage authorization.
+- [Disaster recovery](CLYDIE-SOCIAL-STAGE271.md#disaster-recovery) restores the independently verified pre-deployment backup into a fresh directory. The earlier boundary excludes subsequent experience. Preserve the newer lifetime separately.
 
 ## Verify and export
 
