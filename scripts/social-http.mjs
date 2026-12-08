@@ -132,7 +132,7 @@ export async function startPilot(turns, {port, secretFile, assetsDirectory, now 
         return;
       }
       const state = turns.publicState(id);
-      const expectedRevision = path === '/api/invite' ? state.inviteRevision : state.revision;
+      const expectedRevision = path === '/api/invite' ? state.inviteRevision : state.leaseRevision;
       if (!expectedRevision || data.episode !== state.episode || data.revision !== expectedRevision) {
         throw new ClientError(409,'The sheet revision has changed.');
       }

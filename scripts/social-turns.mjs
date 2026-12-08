@@ -72,7 +72,7 @@ export class SocialTurns {
     return {lineage:this.lineage, episode:this.episode?.index ?? null, revision:this.revision,
       inviteRevision:this.episode?.nonce ?? null, phase:this.phase, pending:Boolean(this.pending), deferred:Boolean(pending && this.pending.deferred),
       busy:Boolean(this.lease), canInvite:this.enabled && this.phase === 'clydie' && !this.pending && !this.lease,
-      ...(owner ? {lease:owner.secret, remainingGestures:this.rules.gestures-owner.gestures, encounter:owner.id} : {}),
+      ...(owner ? {lease:owner.secret, leaseRevision:owner.id, remainingGestures:this.rules.gestures-owner.gestures, encounter:owner.id} : {}),
       turn:owner && this.phase === 'human' && !this.active ? 'human' : 'read-only',
       lastEnd:this.lastEnd ?? null, ...details};
   }
@@ -97,9 +97,9 @@ export class SocialTurns {
       free - this.rules.evidenceReserve >= this.disk.minFreeBytes);
   }
 
-  checkLease(owner, value) {
+  checkLease(owner, value, moving = true) {
     if (!this.lease || this.lease.owner !== owner || this.lease.secret !== value.lease ||
-        value.episode !== this.episode.index || value.revision !== this.revision) {
+        value.episode !== this.episode.index || value.revision !== (moving ? this.revision : this.lease.id)) {
       throw new ClientError(409,'This turn or sheet revision has expired.');
     }
   }
@@ -137,7 +137,7 @@ export class SocialTurns {
 
   relinquish(owner, value) {
     exact(value,['lease','episode','revision']);
-    this.checkLease(owner,value);
+    this.checkLease(owner,value,false);
     this.lease.closing = 'relinquished';
     this.wake?.();
   }

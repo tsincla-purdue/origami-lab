@@ -73,6 +73,7 @@ function render() {
     state.pending ? state.deferred ? 'Invitation pending · next sheet' : 'Invitation pending' :
     state.turn === 'human' ? 'Your turn' : state.phase === 'human' ? 'Human turn · viewing' :
     state.busy && !state.lease ? 'Clydie’s turn · encounter in progress' : 'Clydie’s turn';
+  if (!state.faces && displayedFaces.length) byId('status').value += ' · preview unavailable';
   if (state.lastEnd && state.lastEnd.encounter !== displayedEnd) {
     displayedEnd = state.lastEnd.encounter;
     byId('feedback').textContent = labels[state.lastEnd.reason] ?? 'The encounter ended.';
@@ -116,7 +117,7 @@ byId('login').addEventListener('submit',async event => {
 });
 byId('crease').addEventListener('change',draw);
 byId('invite').addEventListener('click',() => mutate('invite',{episode:state.episode,revision:state.inviteRevision,id:crypto.randomUUID()}));
-byId('leave').addEventListener('click',() => mutate('relinquish',{...sheetKey(),id:crypto.randomUUID()}));
+byId('leave').addEventListener('click',() => mutate('relinquish',{episode:state.episode,revision:state.leaseRevision,lease:state.lease,id:crypto.randomUUID()}));
 for (const button of document.querySelectorAll('[data-action]')) {
   button.addEventListener('click',() => submit({kind:button.dataset.action}));
 }

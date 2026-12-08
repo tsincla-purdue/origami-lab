@@ -30,7 +30,7 @@ try {
   assert.equal((await fetch(origin+'/api/invite',{method:'POST',headers:{origin:'https://wrong.invalid'}})).status,403);
   const before = await get(first);
   await first.getByRole('button',{name:'Invite Clydie to play'}).click();
-  await first.waitForFunction(() => document.querySelector('#status').value === 'Your turn', undefined, {timeout:90_000});
+  await first.waitForFunction(() => document.querySelector('#status').value.startsWith('Your turn'), undefined, {timeout:90_000});
   const invited = await get(first);
   assert.equal(invited.turn,'human');
   assert(invited.episode === before.episode || invited.episode === before.episode + 1);
@@ -50,7 +50,7 @@ try {
   await first.mouse.move(...at(.65,.01),{steps:40});
   await first.mouse.up();
   for (let i=1;i<10;i++) {
-    await first.waitForFunction(expected => document.querySelector('#status').value === 'Your turn' &&
+    await first.waitForFunction(expected => document.querySelector('#status').value.startsWith('Your turn') &&
       Number(document.querySelector('#moves').textContent) === expected,10-i);
     const state = await get(first);
     assert.equal(state.episode,invited.episode);

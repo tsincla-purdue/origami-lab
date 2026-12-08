@@ -19,7 +19,7 @@ from urllib.parse import quote
 from .lifetime_experience import GAIN_EDGES, MOTOR_OBSERVATIONS, selected_gain_histogram
 from .lifetime_export import package, source_revision, write_json
 from .lifetime_extension import history, recovery_history
-from .lifetime_social import verification_files
+from .lifetime_social import has_social, verification_files
 from .lifetime_specimens import PERIODIC, PERIODIC_INTERVAL, PERIODIC_OFFSETS, SPECIMEN_FILES, selection, verify_specimens
 
 
@@ -150,6 +150,7 @@ class Window:
         self.max_decisions = start
         self.source_counts, self.uptake, self.source_pairs = Counter(), Counter(), {}
         self.sources_material = defaultdict(Counter)
+        self.sources_motor = defaultdict(Counter)
         self.social_examples = {}
         self.try_ids = set()
 
@@ -226,6 +227,8 @@ class Window:
             merge_pairs(self.source_pairs.setdefault(source, {}), pair)
         for source, events in social["acceptedTransformations"].items():
             self.sources_material[source].update(events)
+        for source, events in social.get("sensorimotorBySource", {}).items():
+            self.sources_motor[source].update(events)
         for decision in social["retrieval"]:
             self.uptake["retrievalQueries"] += 1
             self.uptake["eligibleRecords"] += decision["eligibleRecords"]
@@ -340,6 +343,7 @@ class Window:
                 "sourceStrata": {"completed": dict(self.source_counts),
                     "prospective": {source: predictions(pair) for source, pair in self.source_pairs.items()},
                     "acceptedTransformations": {s: dict(events) for s, events in self.sources_material.items()},
+                    "sensorimotor": {s: dict(events) for s, events in self.sources_motor.items()},
                     "observations": dict(self.uptake), "uniqueExclusiveEntriesTried": len(self.try_ids),
                     "prespecifiedExamples": self.social_examples}}
 
@@ -479,11 +483,14 @@ def collect(db, root, size, inputs=None):
                         continue
                     trial = entry_trials.setdefault(offer["catalogueId"], {"firstEpisode": index, "lastEpisode": index,
                         "firstAutonomousDecision": decision.get("autonomousIndex"),
-                        "intrinsic": 0, "random": 0, "laterEpisodeTrials": 0, "contextModes": set()})
+                        "intrinsic": 0, "random": 0, "laterEpisodeTrials": 0, "contextModes": set(), "workspaceCells": set(),
+                        "acceptedTransformationTrials": 0})
                     trial["lastEpisode"] = index
                     trial["laterEpisodeTrials"] += index > trial["firstEpisode"]
                     trial["random" if decision["randomExploration"] else "intrinsic"] += 1
                     trial["contextModes"].add(decision["context"]["mode"])
+                    trial["workspaceCells"].add(tuple(math.floor(position * 12) for position in decision["context"]["motor"]))
+                    trial["acceptedTransformationTrials"] += bool((decision.get("outcome") or {}).get("acceptedTransformation"))
         paths = artifact_paths(root, row)
         marks = set(milestones) | set((row.get("diagnostic") or {}).get("milestones", []))
         reasons = selection(index, first, total, sorted(marks))
@@ -528,6 +535,14 @@ def collect(db, root, size, inputs=None):
                 earlier = past["sequences"][grid]["nGrams"][n]["top"]
                 a, b = {row["pattern"] for row in earlier}, {row["pattern"] for row in stats["top"]}
                 stats["topPatternOverlapWithPreviousWindow"] = ratio(len(a & b), len(a | b))
+    if has_social(db):
+        for identity, trial in entry_trials.items():
+            request, ordinal = identity.rsplit(":", 1)
+            recorded = db.execute("SELECT evidence FROM social_primitives WHERE request_id=? AND ordinal=?",
+                                  (request, int(ordinal))).fetchone()
+            if recorded and trial["firstAutonomousDecision"] is not None:
+                trial["autonomousDecisionsToFirstTrial"] = (
+                    trial["firstAutonomousDecision"] - json.loads(recorded[0])["autonomousIndex"])
     return {"version": 2, "committedDecisions": total, "committedGeneration": index,
             "journalRows": rows, "windowSize": size,
             "windows": windows, "matchedBehavior": matched.result(total),
@@ -535,7 +550,8 @@ def collect(db, root, size, inputs=None):
             "originalConfiguration": original, "configurationView": config, "inputFingerprints": status.get("inputs"),
             "extensions": extension_records, "anchorRecovery": recovery_history(db),
             "lineage": lineage, "pinnedSocialEvidence": verification_files(db),
-            "exclusiveTrials": {identity: {**trial, "contextModes": sorted(trial["contextModes"])}
+            "exclusiveTrials": {identity: {**trial, "contextModes": sorted(trial["contextModes"]),
+                                           "workspaceCells": sorted(trial["workspaceCells"])}
                                 for identity, trial in entry_trials.items()},
             "resources": {**inventory(root),
                 "statusGeneration": status.get("checkpointGeneration"),

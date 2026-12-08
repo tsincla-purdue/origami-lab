@@ -176,35 +176,54 @@ class Catalogue:
                         "offers": offers, "context": context}
 
 
-def autonomous_segments(data, sources, fields):
-    """Slice target paths at human actions, retaining the actual causal observation at each start."""
-    observations = {"h", "field", "visual", "tactile", "motor", "available", "previous", "local", "scene", "grounded"}
-    segments, start = [], 0
+def autonomous_ranges(sources):
+    start = 0
     for end, source in enumerate([*sources, "human"]):
         if source != "human":
             continue
         if start < end:
-            segments.append({key: (f"{data['id']}:{start}-{end}" if key == "id" else
-                                  data[key][start:end + (key in observations)]) for key in fields})
+            yield start, end
         start = end + 1
-    return segments
+
+
+def autonomous_segments(data, sources, fields):
+    """Slice target paths at human actions, retaining the actual causal observation at each start."""
+    observations = {"h", "field", "visual", "tactile", "motor", "available", "previous", "local", "scene", "grounded"}
+    return [{key: (f"{data['id']}:{start}-{end}" if key == "id" else data[key][start:end + (key in observations)])
+             for key in fields} for start, end in autonomous_ranges(sources)]
 
 
 def observations(sources, rows, transformations, logs, gestures, start):
-    outcomes = {}
-    for source, row, transformed in zip(sources, rows, transformations, strict=True):
-        if transformed:
+    outcomes, sensorimotor, trials = {}, {}, []
+    autonomous = start
+    for i, log in enumerate(logs):
+        if i < len(rows):
+            source, row = sources[i], rows[i]
             action = row["action"]["action"]
-            outcomes.setdefault(source, Counter())["fold" if action == "release" else action] += 1
+            senses = [reading["sense"] for reading in row["next"]["readings"]]
+            events = {event["kind"] for sense in senses for event in sense["events"]}
+            flags = sensorimotor.setdefault(source, Counter())
+            flags["gripAttempts"] += action == "beginDrag"
+            flags["gripAcquisitions"] += "grip-acquired" in events
+            flags["snapAcquisitions"] += "snap-acquired" in events
+            flags["contactDecisions"] += "contact" in events or any(s["contact"] for s in senses)
+            if transformations[i]:
+                outcomes.setdefault(source, Counter())["fold" if action == "release" else action] += 1
+            outcome = {"acceptedTransformation": transformations[i],
+                       "outcome": next((s["outcome"] for s in reversed(senses) if s["outcome"]), None),
+                       "events": sorted(events)}
+        else:
+            source, outcome = None, None
+        if retrieval := log.get("socialRetrieval"):
+            trials.append({**retrieval, "physicalIndex": log["decision"], "autonomousIndex": autonomous,
+                           "randomExploration": log["randomExploration"], "outcome": outcome})
+        autonomous += source not in (None, "human")
     return {
         "sourceCounts": dict(Counter(sources)), "physicalCompleted": len(sources), "gestures": gestures,
         "acceptedTransformations": {key: dict(value) for key, value in outcomes.items()},
-        "retrieval": [{**row["socialRetrieval"], "physicalIndex": row["decision"],
-                       "autonomousIndex": start + sum(source != "human" for source in sources[:row["decision"]]),
-                       "randomExploration": row["randomExploration"]}
-                      for row in logs if "socialRetrieval" in row],
+        "sensorimotorBySource": {key: dict(value) for key, value in sensorimotor.items()},
+        "retrieval": trials,
     }
-
 
 
 def verification_files(db):

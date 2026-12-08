@@ -27,7 +27,9 @@ for (let i=0;i<100;i++) {
 }
 assert.equal(state?.turn,'human');
 const id=crypto.randomUUID();
-const data={id,episode:state.episode,revision:state.revision,lease:state.lease,gesture:{kind:'flip'}};
+const gesture = process.env.CLYDIE_TEST_GESTURE === 'trace'
+  ? {kind:'trace',points:[{x:.1,y:.01},{x:.2,y:.01},{x:.3,y:.01}]} : {kind:'flip'};
+const data={id,episode:state.episode,revision:state.revision,lease:state.lease,gesture};
 assert.equal((await get('/api/gesture',data,state.csrf))[0],202);
 let result;
 for (let i=0;i<50;i++) {

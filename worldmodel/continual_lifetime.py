@@ -23,7 +23,7 @@ from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent,
                                   replay_cache, selected_gain_histogram, summary_metrics, verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
-from .lifetime_social import EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence, observations
+from .lifetime_social import EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence, observations
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -411,6 +411,13 @@ class Lifetime:
         else:
             contact_categories = host["worldmodelBehavior"]["contactCategories"]
             accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
+        behavior_view = behavior(own_rows, own_logs)
+        if mixed:
+            isolated = [behavior(rows[a:b], log["decisions"][a:b]) for a, b in autonomous_ranges(sources)]
+            behavior_view["consecutiveFailedActions"] = sum(row["consecutiveFailedActions"] for row in isolated)
+            behavior_view["actionsFollowingSnap"] = dict(sum((Counter(row["actionsFollowingSnap"]) for row in isolated), Counter()))
+            for key in ("traceBoutLengths", "gripContinuationMoves"):
+                behavior_view[key] = [value for part in isolated for value in part[key]]
         record = {"type": "episode", "episode": index, "decisions": self.agent.executed, "completed": n,
                   "ending": host["ending"], "partialDecisions": len(own_logs) - n,
                   "motorCommands": len(host["trajectory"]["entries"]), "retinalScheduleSeed": retinal["seed"],
@@ -420,7 +427,7 @@ class Lifetime:
                   "prospective": episode_counts, "training": training, "retrospective": retrospective,
                   "trainingSkipped": ("no completed episodes in this interval"
                                       if index % self.args.train_every == 0 and training is None else None),
-                  "diagnostic": diagnostic, "behavior": {**behavior(own_rows, own_logs),
+                  "diagnostic": diagnostic, "behavior": {**behavior_view,
                       "contactCategories": contact_categories, "acceptedMaterialTransformations": accepted_transformations},
                   "observational": {"selectedGainHistogram": selected_gain_histogram(own_logs[:n]),
                                     **({"motor": motor} if not mixed else {})},
