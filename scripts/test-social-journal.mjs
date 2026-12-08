@@ -40,3 +40,8 @@ for (let i=0;i<50;i++) {
 assert.equal(result?.status,'executed');
 assert.equal(result?.primitives,1);
 console.log(JSON.stringify({episode:state.episode,id,acknowledged:true}));
+if (process.env.CLYDIE_TEST_RELINQUISH === '1') {
+  const [,current] = await get('/api/state');
+  assert.equal((await get('/api/relinquish',{id:crypto.randomUUID(),episode:current.episode,
+    revision:current.leaseRevision,lease:current.lease},current.csrf))[0],202);
+}

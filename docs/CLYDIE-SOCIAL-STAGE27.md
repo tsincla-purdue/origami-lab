@@ -28,7 +28,7 @@ inputs=(
 cd "$d_checkout"
 "$D_PYTHON" -m worldmodel.fork_lifetime dry-run \
   --source "$source_run" --destination "$d_run" --backup "$backup" \
-  --parent-checkout "$a_checkout" --parent-environment "$parent_env" "${inputs[`]}"
+  --parent-checkout "$a_checkout" --parent-environment "$parent_env" "${inputs[@]}"
 ```
 
 Review the plan's counters and hashes. Use `execute` with the same flags only once the fork has been authorized. The Linux tool acquires the source lock and locks both output paths, verifies the SQLite database, both checkpoint generations and all original inputs, checks capacity, and copies files to independent inodes. It verifies every copied file, restore-tests the backup before forking, fsyncs artifacts, and publishes through a no-replace atomic directory rename. It writes the authoritative anchor checkpoint hash, parent and lineage IDs, both code revisions, input fingerprints, counts, science configuration, package record and the private service environment locally. The default anchor is generation 4,000 at 1,000,000 decisions. The anchor flags support explicit disposable fixtures.
@@ -38,7 +38,7 @@ Restore a verified backup to a **new** path before changing any service configur
 ```bash
 cd "$d_checkout"
 "$D_PYTHON" -m worldmodel.fork_lifetime restore \
-  --backup "$backup" --destination "$HOME/clydie-runs/restored-ancestor" "${inputs[`]}"
+  --backup "$backup" --destination "$HOME/clydie-runs/restored-ancestor" "${inputs[@]}"
 ```
 
 Generation 3,999 is preserved as evidence, along with generation 4,000. D refuses to recover below its recorded fork anchor. Restore from the backup if D's last usable checkpoint predates the fork. Later rollback reconciles the social index to the surviving ledger generation and leaves orphan evidence in the audit journal. An ordinary descendant fork has an empty index even if its source had private social evidence.
@@ -118,7 +118,36 @@ For an isolated standardized probe, stop at the matched checkpoint boundary, for
 
 ## Disposable verification
 
-The smoke setup uses the verified Stage 1.5 and Stage 2 inputs and an existing 1,000-decision Stage 2.6 fixture. Use `--anchor-generation 4 --anchor-decisions 1000` to create the disposable fork, authorize its finite target separately, and use `--skip-diagnostics` only when inherited from that fixture. With Chromium already installed, drive the opted-in local pilot using the same secret file.
+The commands below use a stopped four-episode fixture originally run with diagnostics skipped, a 250-decision episode cap and the default milestones. Set `smoke_source` to its verified disposable backup or restored lifetime. It needs both retained generations, an existing writer lock file and the original four inputs.
+
+```bash
+smoke=$(mktemp -d "$HOME/clydie-social-smoke.XXXXXX")
+test_secret="$smoke/pilot.secret"
+test_port=8787
+umask 077
+openssl rand -hex 32 > "$test_secret"
+fixture_inputs=(
+  --foundation "$CLYDIE_FOUNDATION" --bayes "$CLYDIE_BAYES"
+  --temporal "$CLYDIE_TEMPORAL" --cache "$CLYDIE_CACHE"
+)
+"$D_PYTHON" -m worldmodel.fork_lifetime execute \
+  --source "$smoke_source" --destination "$smoke/run" --backup "$smoke/backup" \
+  --parent-checkout "$a_checkout" --anchor-generation 4 --anchor-decisions 1000 \
+  "${fixture_inputs[@]}"
+common=(--output "$smoke/run" --python "$D_PYTHON" --skip-diagnostics --decisions 1500 "${fixture_inputs[@]}")
+node scripts/continual-lifetime.mjs "${common[@]}" --authorize-extension --from-decisions 1000
+node scripts/continual-lifetime.mjs "${common[@]}" --validate-plan
+```
+
+From the Stage 2.7 checkout, run the disposable private fixture in the foreground.
+
+```bash
+node scripts/continual-lifetime.mjs "${common[@]}" --social \
+  --pilot-secret-file "$test_secret" --pilot-port "$test_port"
+```
+
+Run the browser or journal test from another shell while the fixture is playing. Recreate the fork for each test so the fold case begins on the same material. For request-journal fault tests, set `CLYDIE_TEST_SOCIAL_EXIT` to `before-intent`, `after-intent` or `after-primitive` on the disposable worker, use `CLYDIE_TEST_GESTURE=trace` on the journal client, then restart without either variable. The manifest and SQLite journal retain the evidence for inspection. After the acknowledgement case, stop the disposable process before the episode commit to exercise orphaning.
+
 
 ```bash
 npm test
