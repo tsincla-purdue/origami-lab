@@ -37,7 +37,7 @@ let trace: readonly Point[] = [], responseMessage = '', notice = '', lastEnd: st
 let style: PaperStyle | undefined, lastPaper: PaperState | undefined, lastStyle: PaperStyle | undefined;
 let lastCrease = false;
 const endMessages: Record<string, string> = {'idle-timeout': 'Your turn expired.', 'hard-timeout': 'The encounter time expired.',
-  quota: 'You used all ten moves.', 'episode-boundary': 'The play interval ended.', relinquished: 'The encounter ended.',
+  quota: 'You used all ten moves.', 'episode-boundary': 'Clydie moved to a new sheet.', relinquished: 'The encounter ended.',
   'worker-stop': 'The playground stopped.', 'operator-disabled': 'The operator closed invitations.', error: 'This sheet could not be restored.'};
 
 async function request<T>(path: string, body?: object): Promise<T> {
@@ -135,8 +135,9 @@ function render() {
   if (!state) return;
   const playable = Boolean(controlsReady());
   const watching = playingResponse();
+  const deferred = state.sheet ? 'Invitation pending · next play interval' : 'Invitation pending · next sheet';
   byId<HTMLOutputElement>('status').value = state.phase === 'unavailable' ? 'Saving the sheet' :
-    state.pending ? state.deferred ? 'Invitation pending · next play interval' : 'Invitation pending' :
+    state.pending ? state.deferred ? deferred : 'Invitation pending' :
     watching ? 'Watching Clydie respond' : state.turn === 'human' ? playable || creaseView ? 'Your turn' : 'Synchronizing the sheet' :
     state.phase === 'human' ? 'Human turn · viewing' : state.invitationMessage ?? 'Clydie’s turn';
   byId<HTMLButtonElement>('invite').disabled = !state.canInvite || busy;
@@ -273,7 +274,8 @@ async function poll() {
     }
     if (state.lastEnd && state.lastEnd.encounter !== lastEnd) {
       lastEnd = state.lastEnd.encounter;
-      if (!pending) notice = endMessages[state.lastEnd.reason] ?? 'The encounter ended.';
+      if (!pending) notice = state.sheet && state.lastEnd.reason === 'episode-boundary'
+        ? 'The play interval ended.' : endMessages[state.lastEnd.reason] ?? 'The encounter ended.';
     }
     try { await refreshScene(state); }
     catch (error) {
