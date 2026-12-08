@@ -7,6 +7,7 @@ import unittest
 
 import torch
 
+from .continual_lifetime import Lifetime
 from .lifetime_social import Catalogue, SOCIAL_SCHEMA, autonomous_segments, distance, publish_social, reconcile
 from .train_temporal import pack_batch, short_paths
 
@@ -28,6 +29,17 @@ class SocialLearningTests(unittest.TestCase):
         self.assertEqual(lengths.tolist(), [2])
         self.assertEqual([row for row in batch["spans"] if row[2]], [(0,2,True)])
         self.assertEqual(autonomous_segments(data, ["human"] * n, data), [])
+
+    def test_human_only_capture_cannot_publish_or_enter_training(self):
+        runner = Lifetime.__new__(Lifetime)
+        runner.store = SimpleNamespace(index=3)
+        runner.agent = SimpleNamespace(executed=750, start_count=750, sources=["human"])
+        runner.report = lambda _: None
+        runner.verify_capture = lambda *_: ({}, {"decisions": [{"source": "human"}]}, b"", {},
+                                            {"transitions": [{"action": {"action": "flip"}}]}, None)
+        with self.assertRaisesRegex(RuntimeError, "human-only"):
+            runner.commit(None)
+        self.assertEqual(runner.store.index, 3)
 
     def test_retrieval_matches_public_modalities_and_deduplicates(self):
         with sqlite3.connect(":memory:") as db:

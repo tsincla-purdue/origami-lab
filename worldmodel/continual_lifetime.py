@@ -338,6 +338,8 @@ class Lifetime:
         n = self.agent.executed - self.agent.start_count
         sources = self.agent.sources
         mixed = "human" in sources or any(row.get("source") == "human" for row in log["decisions"])
+        if mixed and not n:
+            raise RuntimeError("A human-only capture cannot advance the lifetime. Its interaction evidence remains in the journal.")
         available = data["available"].tolist() if data is not None else []
         transforms = data["transform"].tolist() if data is not None else []
         own = [source != "human" for source in sources]
