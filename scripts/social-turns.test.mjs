@@ -48,3 +48,26 @@ test('a late invitation defers, claims only the next sheet and expires without a
     assert.equal(turns.publicState('owner').revision,owned.revision);
   } finally { turns.db.close(); rmSync(scratch,{recursive:true,force:true}); }
 });
+
+test('scene pages are epoch-scoped and stop at the published motor boundary', () => {
+  const scratch = mkdtempSync(join(tmpdir(),'social-scene-'));
+  const turns = new SocialTurns(scratch,'fixture',{presenting:true});
+  try {
+    turns.begin(1,0,{});
+    const entries = Array.from({length:1030},(_,i) => i);
+    turns.publishBoundary({physical:4,autonomous:4,motor:{x:0,y:0},handMode:'dragging',
+      scene:{initial:{},entries,end:1029,material:{layers:2},step:.01,pixelsPerUnit:400,sensoryVersion:3}});
+    const epoch = turns.publicState('viewer').inviteRevision;
+    const head = turns.scene(epoch,0);
+    assert.equal(head.entries.length,1024);
+    assert.deepEqual(head.initial,{});
+    assert.equal(head.material,undefined);
+    const tail = turns.scene(epoch,1024);
+    assert.deepEqual(tail.entries,[1024,1025,1026,1027,1028]);
+    assert.deepEqual(tail.material,{layers:2});
+    assert.equal(tail.handMode,'dragging');
+    assert.throws(() => turns.scene(epoch,1030),{status:400});
+    turns.begin(2,250,{});
+    assert.throws(() => turns.scene(epoch,0),{status:409});
+  } finally { turns.db.close(); rmSync(scratch,{recursive:true,force:true}); }
+});

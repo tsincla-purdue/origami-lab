@@ -72,7 +72,7 @@ const rejected = (code: string, reason: string): Validation => ({status: 'reject
 const unverified = (code: string, reason: string): Validation => ({status: 'unverified', code, reason});
 const historyFull = () => unverified('history-limit', 'The experiment has reached its history limit.');
 
-function run(hand: TactileHand, command: TactileCommand): TactileFeedback {
+export function executeTactileCommand(hand: TactileHand, command: TactileCommand): TactileFeedback {
   switch (command.kind) {
     case 'drag': return hand.beginDrag(command.at);
     case 'trace': return hand.beginTrace(command.at);
@@ -111,6 +111,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   const entries: TactileTrajectory['entries'][number][] = [];
   let truncated = false;
   let loggedEvents = 0;
+  let previewing = false;
 
   const gestures = createGestureInterpreter({
     transform: () => transform,
@@ -320,7 +321,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     if (verdict && verdict.status !== 'accepted') resistance(verdict);
     const feedback = {motor: position, proximity: mode === 'trace' ? surface.proximity : gestures.snapObservation().proximity,
       ...(surface.landmark && {landmark: surface.landmark}), contact: surface.contact, snapped: lock !== undefined, events, validation: verdict};
-    if (logLimit && !truncated) {
+    if (!previewing && logLimit && !truncated) {
       if (entries.length >= logLimit || loggedEvents + events.length > MAX_LOG_EVENTS) truncated = true;
       else {
         entries.push(structuredClone({command: action, feedback}));
@@ -344,6 +345,24 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     hand,
     noOpReason,
     experiment: () => experiment,
+    grips: () => ({corners: gestures.corners(), lines: gestures.grabLines().map(({line}) => line)}),
+    /** Presentation uses the same interpretation as the physical grip. */
+    presentation() {
+      const options = draft ? currentInterpretations(draft) : [];
+      const accepted = draft && uniqueAccepted(draft, options);
+      return {experiment, motor: position, handMode: mode === 'drag' ? 'dragging' : mode === 'trace' ? 'tracing' : 'idle',
+        draft: accepted?.draft ?? draft, endpoint: accepted?.result.state, selection: gestures.selection(), issue,
+        intersection: mode === 'trace' ? surface.intersection : undefined,
+        validation: verdict ?? (draft && (accepted?.result.validation ?? draftVerdict(options[0]?.result.validation)))};
+    },
+    preview<T>(inspect: () => T): T {
+      const saved = {experiment, position, mode, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing};
+      previewing = true;
+      try { return gestures.preview(inspect); }
+      finally {
+        ({experiment, position, mode, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing} = saved);
+      }
+    },
     // Host-only. The gesture model represents an accepted preview as a flat endpoint.
     appearance() {
       const grip = gestures.tracking();
@@ -362,6 +381,6 @@ export function replayTactileTrajectory(initial: Experiment, trajectory: Tactile
     throw new Error('Unsupported tactile trajectory.');
   }
   const session = createTactileSession(initial, {pixelsPerUnit: trajectory.pixelsPerUnit, sensoryVersion: trajectory.version});
-  const feedback = trajectory.entries.map(({command}) => run(session.hand, command));
+  const feedback = trajectory.entries.map(({command}) => executeTactileCommand(session.hand, command));
   return {experiment: session.experiment(), feedback};
 }

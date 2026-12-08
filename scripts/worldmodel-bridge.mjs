@@ -149,6 +149,8 @@ export async function createPlayer(options) {
     const visual = i => ({visual: retinal[i].toString('base64')});
     let episode, final, error, awaiting, socialRecord;
     const social = lifetime?.social;
+    const displayBoundary = state => ({...state, paper:state.paper ? surfaces(state.paper) : undefined});
+    let lastBoundary;
     let resetDone = false;
     async function pushFeedback(signal) {
       if (!awaiting) return;
@@ -213,14 +215,16 @@ export async function createPlayer(options) {
       } : undefined, social && {
         async before(state, request) {
           await feedback();
-          return social.before({...state, paper:state.paper ? surfaces(state.paper) : undefined}, request);
+          return social.before(displayBoundary(state), request);
         },
+        ...(social.presenting && {present:state => { lastBoundary = state; }}),
         async forecast(action, request) {
           const {log} = await bridge.request('human', {action}, request);
           logs.push({decision:logs.length, ...log});
         },
       });
       await pushFeedback();
+      if (lastBoundary) social.publishBoundary(displayBoundary(lastBoundary));
       socialRecord = social?.end(episode.ending);
       final = await bridge.request('finish', {});
     } catch (failure) {

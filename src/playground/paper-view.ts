@@ -1,5 +1,6 @@
 import { add, clipPolygon, lineDirection, scale, type Line, type Polygon, type Vec } from '../../vendor/origamio/src/geometry';
-import { currentPolygon, isFlipped } from '../../vendor/origamio/src/paper';
+import { currentPolygon, foldedPoints, isFlipped } from '../../vendor/origamio/src/paper';
+import { cameraViewBox, fitCamera, viewBox } from '../../vendor/origamio/src/render';
 import { visibleMaterialMarks, type MaterialPacket, type PaperState, type PaperStyle } from '../lab';
 import { facetCreases } from '../lab/crease-references';
 import { CORNER_HIT_RADIUS, LINE_GRAB_RADIUS, type MarkOption } from './geometry';
@@ -61,6 +62,18 @@ export function styleSwatch(style: PaperStyle): string {
 
 export const faceColor = (style: PaperStyle, face: Face) => palette[style][face][0];
 const points = (poly: Polygon) => poly.map(({x, y}) => `${x},${y}`).join(' ');
+
+export function paperViewBox(state: PaperState, unfolded: boolean) {
+  // Keep the original square in the frame so a flap can open back into it.
+  return unfolded ? viewBox(state.width, state.height) : cameraViewBox(state.size, fitCamera(state.size, [
+    {x: 0, y: 0}, {x: state.width, y: state.height}, ...foldedPoints(state),
+  ]));
+}
+
+export function paperPixelUnit(svg: SVGSVGElement) {
+  const matrix = svg.getScreenCTM();
+  return matrix ? 1 / (Math.hypot(matrix.a, matrix.b) || 1) : 1;
+}
 
 /** Both the polygon and its fill are authored in the same original sheet coordinates. */
 export function foldedFacets(state: PaperState, showCreases = false): string {
@@ -131,6 +144,10 @@ export function markSelection(option: MarkOption | undefined, unit: number, ghos
   return `<g data-facet-id="${option.facetId}" data-layer="${option.rank}">` +
     option.references.map(({a, b}) => segment(a, b, 'intersection-reference')).join('') +
     circle(option.position, 8 * unit, ghost ? 'intersection-ghost' : 'intersection-selection') + '</g>';
+}
+
+export function intersectionIndicator(point: Vec | undefined, unit: number) {
+  return point ? circle(point, 8 * unit, 'intersection-ghost') : '';
 }
 
 export type FoldGuide = Pick<Draft, 'line' | 'side'> & Partial<Pick<Draft, 'anchor' | 'destination' | 'snapped' | 'creaseSnapped'>>;

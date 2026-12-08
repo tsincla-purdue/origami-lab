@@ -83,7 +83,8 @@ try {
     const {SocialTurns} = await import('./social-turns.mjs');
     const {lineageId, anchor} = JSON.parse(await readFile(resolve(root,'lineage.json'),'utf8'));
     if (probe !== null && status.decisions !== anchor.decisions) throw new Error('A probe runs once from its recorded anchor.');
-    lifetime.social = new SocialTurns(root,lineageId,{enabled:Boolean(values['pilot-secret-file'] && !values['invitations-disabled'])});
+    lifetime.social = new SocialTurns(root,lineageId,{enabled:Boolean(values['pilot-secret-file'] && !values['invitations-disabled']),
+      presenting:Boolean(values['pilot-secret-file'])});
     if (values['pilot-secret-file']) {
       const {startPilot} = await import('./social-http.mjs');
       pilot = await startPilot(lifetime.social,{port:Number(values['pilot-port'] ?? 8787),secretFile:resolve(values['pilot-secret-file']),

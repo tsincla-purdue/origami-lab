@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
+import {onPaper, waitHuman} from './pilot-browser.mjs';
 
 const [port, secretFile, screenshot] = process.argv.slice(2);
 if (!port || !secretFile) throw new Error('Provide port and the disposable secret file.');
@@ -30,7 +31,7 @@ try {
   assert.equal((await fetch(origin+'/api/invite',{method:'POST',headers:{origin:'https://wrong.invalid'}})).status,403);
   const before = await get(first);
   await first.getByRole('button',{name:'Invite Clydie to play'}).click();
-  await first.waitForFunction(() => document.querySelector('#status').value.startsWith('Your turn'), undefined, {timeout:90_000});
+  await waitHuman(first,10);
   const invited = await get(first);
   assert.equal(invited.turn,'human');
   assert(invited.episode === before.episode || invited.episode === before.episode + 1);
@@ -43,15 +44,12 @@ try {
     revision:invited.revision,gesture:{kind:'move',at:{x:9,y:0}}},invited.csrf)).status,400);
   if (screenshot) await first.screenshot({path:screenshot});
   await first.getByLabel('Trace',{exact:true}).check();
-  const canvas = await first.locator('canvas').boundingBox();
-  const at = (x,y) => [canvas.x+(x+1)*canvas.width/3,canvas.y+(2-y)*canvas.height/3];
-  await first.mouse.move(...at(.1,.01));
+  await first.mouse.move(...await onPaper(first,.1,.01));
   await first.mouse.down();
-  await first.mouse.move(...at(.65,.01),{steps:40});
+  await first.mouse.move(...await onPaper(first,.65,.01),{steps:40});
   await first.mouse.up();
   for (let i=1;i<10;i++) {
-    await first.waitForFunction(expected => document.querySelector('#status').value.startsWith('Your turn') &&
-      Number(document.querySelector('#moves').textContent) === expected,10-i);
+    await waitHuman(first,10-i);
     const state = await get(first);
     assert.equal(state.episode,invited.episode);
     assert.equal(state.autonomous,invited.autonomous+5*i);
@@ -64,7 +62,7 @@ try {
       assert.equal((await send(first,'/api/gesture',{...request,id:crypto.randomUUID()},state.csrf)).status,409);
     }
   }
-  await first.waitForFunction(() => document.querySelector('#feedback').textContent.includes('completed'));
+  await first.waitForFunction(() => document.querySelector('#feedback').textContent.includes('all ten moves'));
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({browserGestures:10,verifiedExclusiveLease:true,verifiedMalformedAndDuplicate:true,
     autonomousBetweenGestures:5,episode:invited.episode}));

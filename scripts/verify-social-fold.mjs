@@ -8,7 +8,7 @@ import {replayEpisode, surfaces} from '../.worldmodel-build/index.js';
 import {digest, packFrame, visualEpisode} from './retinal-replay.mjs';
 
 const [root, browserEvidence] = process.argv.slice(2);
-const {interior, fold} = JSON.parse(readFileSync(browserEvidence));
+const {interior, fold, layerGrip, previewFacets} = JSON.parse(readFileSync(browserEvidence));
 const db = new DatabaseSync(join(root, 'lifetime.sqlite3'), {readOnly: true});
 try {
   const row = JSON.parse(Buffer.from(db.prepare('SELECT record FROM ledger WHERE idx=?').get(fold.episode).record));
@@ -85,6 +85,23 @@ try {
   assert(after.final.facets.length > before.final.facets.length);
   assert(after.final.creases.length > before.final.creases.length);
   assert.notDeepEqual(faces[index + 1], faces[fold.physical]);
+  if (previewFacets) {
+    const actual = faces[index + 1].map(face => face.polygon);
+    assert.equal(actual.length, previewFacets.length);
+    for (const [i, polygon] of actual.entries()) {
+      assert.equal(polygon.length, previewFacets[i].length);
+      for (const [j, point] of polygon.entries()) {
+        for (const axis of ['x','y']) assert(Math.abs(point[axis] - previewFacets[i][j][axis]) < 1e-6);
+      }
+    }
+  }
+  if (layerGrip) {
+    assert(configurations[layerGrip.physical].final.facets.length > 1);
+    const held = gesture(layerGrip);
+    assert.equal(held.length,1);
+    assert.equal(held[0].observation.handMode,'dragging');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM social_requests WHERE nonce=?').get(row.social.episodeNonce).n,3);
+  }
 
   const frames = [];
   visualEpisode(episode, retinal.seed, frame => frames.push(packFrame(frame)));

@@ -3,43 +3,88 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Shared paper · Clydie</title>
-  <link rel="stylesheet" href="/pilot.css">
-  <script type="module" src="/pilot.js"></script>
+  <title>Origami Lab · Shared folding playground</title>
+  <script type="module" src="./pilot.ts"></script>
 </head>
-<body>
+<body class="shared-play">
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="wordmark">
+        <svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#4e39cd"/>
+          <path d="M6 23 13 9l5 6 8-4-5 12Z" fill="#eeeaff"/>
+          <path d="m13 9 1 14h-8Z" fill="#a89bf5"/>
+          <path d="m18 15 3 8h-7Z" fill="#c8bfff"/>
+        </svg>
+        Origami Lab
+      </div>
+    </div>
+  </header>
   <main>
-    <header><h1>Shared paper</h1><output id="status" aria-live="polite">Connecting</output></header>
-    <form id="login" hidden>
+    <div class="page-heading"><h1>Shared folding playground</h1></div>
+    <form id="login" class="card login-panel" hidden>
       <label for="secret">Pilot access key</label>
       <input id="secret" type="password" autocomplete="off" required>
-      <button>Sign in</button>
+      <button class="button primary">Sign in</button>
     </form>
-    <section aria-label="Live paper" id="play" hidden>
-      <div class="workspace">
-        <canvas id="sheet" width="720" height="720" aria-label="Live sheet and hand"></canvas>
-        <aside>
-          <div id="turn">
-            <button id="invite">Invite Clydie to play</button>
-            <button id="leave" hidden>Leave turn</button>
-          </div>
-          <dl><div><dt>Hand</dt><dd id="hand">—</dd></div><div><dt>Human moves left</dt><dd id="moves">—</dd></div></dl>
-          <label class="crease-toggle"><input id="crease" type="checkbox"> Crease pattern</label>
-          <fieldset id="actions" disabled>
-            <legend>Gesture</legend>
-            <label><input name="mode" type="radio" value="drag" checked> Drag</label>
-            <label><input name="mode" type="radio" value="trace"> Trace</label>
-            <div class="primitives">
-              <button type="button" data-action="release">Release</button>
-              <button type="button" data-action="mark">Mark</button>
-              <button type="button" data-action="flip">Flip</button>
-              <button type="button" data-action="unfold">Unfold</button>
-            </div>
-          </fieldset>
-          <p id="feedback" aria-live="polite"></p>
-        </aside>
+    <div class="encounter-bar" aria-label="Shared play controls">
+      <output id="status" aria-live="polite">Connecting</output>
+      <div id="turn" hidden>
+        <button id="invite" class="button primary">Invite Clydie to play</button>
+        <button id="skip-response" class="button outlined" hidden>Skip response</button>
+        <button id="leave" class="button quiet" hidden>Leave turn</button>
       </div>
-    </section>
+    </div>
+    <div class="workspace" id="play" hidden>
+      <section class="card sheet-card" aria-labelledby="paper-title">
+        <div class="sheet-header">
+          <div><h2 id="paper-title">Folding table</h2><span class="sheet-caption" id="sheet-caption"></span></div>
+          <div class="view-switch" role="group" aria-label="Paper view">
+            <button type="button" id="folded-view" aria-pressed="true">Folded</button>
+            <button type="button" id="crease-view" aria-pressed="false">Crease pattern</button>
+          </div>
+        </div>
+        <fieldset id="actions" class="paper-toolbar" disabled aria-label="Paper actions">
+          <div class="paper-actions">
+            <button type="button" class="button outlined" data-action="release">Release</button>
+            <button type="button" class="button outlined" data-action="mark">Mark point</button>
+            <button type="button" class="button outlined" data-action="unfold">Unfold</button>
+            <button type="button" class="button outlined" data-action="flip">Flip over</button>
+          </div>
+          <div class="pointer-mode" role="group" aria-label="Gesture">
+            <label><input type="radio" name="mode" value="drag" checked> Drag</label>
+            <label><input type="radio" name="mode" value="trace"> Trace</label>
+            <label id="move-mode" hidden><input type="radio" name="mode" value="move"> Continue grip</label>
+          </div>
+        </fieldset>
+        <div class="gesture-controls">
+          <div class="gesture-status">
+            <span id="gesture-status" class="status-pill" hidden></span>
+            <p id="feedback" role="status"></p>
+          </div>
+          <button id="cancel-gesture" class="button quiet" type="button" hidden>Cancel</button>
+        </div>
+        <div class="drawing">
+          <svg id="paper" role="img" aria-label="Live folded paper and hand" aria-describedby="feedback">
+            <g id="paper-scene">
+              <g id="paper-art"></g>
+              <g id="paper-marks" aria-hidden="true"></g>
+              <g id="paper-handles" aria-hidden="true"></g>
+              <g id="paper-preview" aria-hidden="true"></g>
+              <g id="motor-overlay" aria-hidden="true"></g>
+            </g>
+          </svg>
+        </div>
+        <div class="sheet-footer"><div class="legend" id="legend"></div><span id="quota" hidden><output id="moves">—</output> moves left</span></div>
+      </section>
+      <aside class="sidebar" aria-label="Paper appearance">
+        <section class="card paper-styles" aria-labelledby="style-title">
+          <div class="ledger-header"><h2 id="style-title">Paper style</h2><span id="style-name"></span></div>
+          <div id="paper-styles" role="group" aria-label="Choose a paper style"></div>
+            <label class="snap-toggle layer-toggle"><input id="show-layers" type="checkbox"> Show layer outlines</label>
+        </section>
+      </aside>
+    </div>
   </main>
 </body>
 </html>
