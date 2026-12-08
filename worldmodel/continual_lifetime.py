@@ -25,7 +25,7 @@ from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent,
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence,
-                              observations, retrieval_specimen)
+                              intervention_log, observations, retrieval_specimen)
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -309,7 +309,7 @@ class Lifetime:
         sync_directory(directory.parent)
         return link
 
-    def social_evidence(self, directory, nonce, public):
+    def social_evidence(self, directory, nonce, public, log):
         names = ("episode.json", "worldmodel.json", "experiment.json", "retina.json", "retina.bin",
                  "experience-verified.json", "projected.json")
         encoded = sum((directory / name).stat().st_size for name in names) + 16 * MIB
@@ -322,7 +322,8 @@ class Lifetime:
         target = self.store.root / relative
         target.mkdir(parents=True)
         for name in names:
-            freeze_record(target / (name + ".gz"), (directory / name).read_bytes())
+            raw = json_bytes(intervention_log(log)) if name == "worldmodel.json" else (directory / name).read_bytes()
+            freeze_record(target / (name + ".gz"), raw)
         freeze_record(target / "sources.json.gz", json_bytes({
             "sources": self.agent.sources, "prequential": self.agent.prequential_trace, "transitions": len(public["transitions"])}))
         save_checkpoint(target / "predictions.pt", {"kind": "clydie-wm-paired-prequential", "version": 1,
@@ -368,7 +369,7 @@ class Lifetime:
                 for source in sorted(set(sources))}
             social["autonomousSegments"] = [len(part["actions"]) for part in segments] if segments else ([n] if n else [])
             if mixed:
-                social["evidence"] = self.social_evidence(directory, nonce, public)
+                social["evidence"] = self.social_evidence(directory, nonce, public, log)
         due = [m for m in self.args.milestones if self.agent.start_count < m <= self.agent.executed]
         reasons = selection(index, self.agent.start_count, self.agent.executed, due)
         if self.args.social and not mixed and n == self.args.episode_decisions and self.agent.start_count % 10_000 == 0:

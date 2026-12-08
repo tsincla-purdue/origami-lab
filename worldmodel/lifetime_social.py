@@ -315,6 +315,12 @@ def observations(sources, rows, transformations, logs, gestures):
     }
 
 
+def intervention_log(log):
+    """Keep the intervention evidence without pinning autonomous retrieval details."""
+    return {**log, "decisions": [{key: value for key, value in row.items() if key != "socialRetrieval"}
+                                 for row in log["decisions"]]}
+
+
 def verification_files(db):
     """Verify durable journal hashes and collect the pinned evidence manifest for an export."""
     if not has_social(db):
