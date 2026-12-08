@@ -122,54 +122,139 @@ Create a research export from A with the same analyzer and window size. The comp
 
 For an isolated standardized probe, stop at the matched checkpoint boundary, fork to a new disposable directory with `--probe-copy` and the checkpoint's generation and decision total, then run the authorized operational plan there with `--social --probe-decisions 250` and no pilot secret or listener. If the copy is already at its plan cap, authorize a temporary extension on that copy only. A probe runs once from its recorded anchor; at a scheduled four-episode boundary the next episode has no optimizer update. Add `--retrieval-off` to a second disposable copy for the paired recall-off observation. Recall-on probes query the parent catalogue copied into the probe's SQLite snapshot. Probes and their Bayesian changes are isolated from production state and should be reported separately from ordinary trajectories.
 
-## Disposable verification
+## Disposable Linux preflight
 
-The commands below use a stopped four-episode fixture originally run with diagnostics skipped, a 250-decision episode cap and the default milestones. Set `smoke_source` to its verified disposable backup or restored lifetime. It needs both retained generations, an existing writer lock file and the original four inputs.
+Use freshly created paths and a reviewer checkout. The only shared artifacts in this preflight are the original four read-only model inputs. The production backup, fork, systemd installation, extended lifetime and remote pilot each require separate operator authorization.
+
+Build the pinned A motor bundle and D's motor and browser bundles. Run the following from the reviewed D checkout on the server. Set `a_checkout`, `D_PYTHON` and the four `CLYDIE_*` paths as above. The disposable source uses the ordinary default science settings and four episodes. The fixture skips diagnostics.
 
 ```bash
-smoke=$(mktemp -d "$HOME/clydie-social-smoke.XXXXXX")
-test_secret="$smoke/pilot.secret"
-test_port=8787
 umask 077
+(cd "$a_checkout" && npm ci && npm run worldmodel:build)
+npm ci
+npm run worldmodel:build
+npm run social:build
+smoke=$(mktemp -d "$HOME/clydie-social-smoke.XXXXXX")
+smoke_source="$smoke/ancestor"
+test_secret="$smoke/pilot.secret"
 openssl rand -hex 32 > "$test_secret"
 fixture_inputs=(
   --foundation "$CLYDIE_FOUNDATION" --bayes "$CLYDIE_BAYES"
   --temporal "$CLYDIE_TEMPORAL" --cache "$CLYDIE_CACHE"
 )
-"$D_PYTHON" -m worldmodel.fork_lifetime execute \
-  --source "$smoke_source" --destination "$smoke/run" --backup "$smoke/backup" \
-  --parent-checkout "$a_checkout" --anchor-generation 4 --anchor-decisions 1000 \
-  "${fixture_inputs[@]}"
-common=(--output "$smoke/run" --python "$D_PYTHON" --skip-diagnostics --decisions 1500 "${fixture_inputs[@]}")
-node scripts/continual-lifetime.mjs "${common[@]}" --authorize-extension --from-decisions 1000
-node scripts/continual-lifetime.mjs "${common[@]}" --validate-plan
+fixture=(--python "$D_PYTHON" --skip-diagnostics "${fixture_inputs[@]}")
+node "$a_checkout/scripts/continual-lifetime.mjs" "${fixture[@]}" \
+  --output "$smoke_source" --decisions 1000
+
+fork_fixture() {
+  "$D_PYTHON" -m worldmodel.fork_lifetime execute \
+    --source "$smoke_source" --destination "$smoke/$1" --backup "$smoke/$1-backup" \
+    --parent-checkout "$a_checkout" --anchor-generation 4 --anchor-decisions 1000 \
+    "${fixture_inputs[@]}" > "$smoke/$1-fork.json"
+}
+plan() {
+  common=("${fixture[@]}" --output "$smoke/$1" --decisions "$2")
+  node scripts/continual-lifetime.mjs "${common[@]}" --authorize-extension --from-decisions 1000
+  node scripts/continual-lifetime.mjs "${common[@]}" --validate-plan
+}
 ```
 
-From the Stage 2.7 checkout, run the disposable private fixture in the foreground.
+Run the authenticated fold on the live disposable sheet. Set `ORIGAMI_CHROMIUM_PATH` to the installed Chromium binary, or run `npx playwright install chromium` and use the Playwright-managed binary.
 
 ```bash
+fork_fixture fold
+plan fold 1250
 node scripts/continual-lifetime.mjs "${common[@]}" --social \
-  --pilot-secret-file "$test_secret" --pilot-port "$test_port"
+  --pilot-secret-file "$test_secret" --pilot-port 18877 > "$smoke/fold.log" 2>&1 &
+worker=$!
+until curl -fsS http://127.0.0.1:18877/ >/dev/null 2>&1; do kill -0 "$worker" || break; sleep .2; done
+node scripts/test-social-fold.mjs 18877 "$test_secret" "$smoke/browser-fold.json" "$smoke/fold.png"
+wait "$worker"
+node scripts/verify-social-fold.mjs "$smoke/fold" "$smoke/browser-fold.json"
+"$D_PYTHON" -m worldmodel.verify_social_fold "$smoke/fold" "$smoke/browser-fold.json"
 ```
 
-Run the browser or journal test from another shell while the fixture is playing. Recreate the fork for each test so the fold case begins on the same material. For request-journal fault tests, set `CLYDIE_TEST_SOCIAL_EXIT` to `before-intent`, `after-intent` or `after-primitive` on the disposable worker, use `CLYDIE_TEST_GESTURE=trace` on the journal client, then restart without either variable. The manifest and SQLite journal retain the evidence for inspection. After the acknowledgement case, stop the disposable process before the episode commit to exercise orphaning.
+The browser drives ordinary pointer gestures from the authenticated live canvas. The fixture tries an interior grasp, then folds a corner on the same live sheet. The verifiers compare the submitted revision and faces with canonical replay, validate primitive and solver evidence, and check the changed facets and creases. They compare the committed tactile, proprioceptive and retinal records, check the next autonomous input and Bayesian update, verify the neural target slices, and resolve the fold's committed primitives through the actual retrieval index query.
 
+For the two-browser lease check, recreate the fork as `leases`, plan to 1,250, and run the same loopback command on port 18878. Run `node scripts/test-social-pilot.mjs 18878 "$test_secret" "$smoke/leases.png"` against it. For a recovery check, recreate the fork as `crash` and start the disposable worker on port 18879. Run `node scripts/test-social-journal.mjs 18879 "$test_secret"` and send `kill -KILL "$worker"` immediately after the acknowledgement. Restart with `node scripts/continual-lifetime.mjs "${common[@]}" --social`. Inspect the acknowledged request in `social_requests` and its bytes and hash in `social_primitives`. Expect `executed` status with `orphaned` disposition. The regenerated episode has 250 autonomous decisions and zero eligible human entries. The existing `CLYDIE_TEST_SOCIAL_EXIT` fault points `before-intent`, `after-intent` and `after-primitive` exercise absent, aborted and partial requests on separate fresh forks.
+
+Run the throughput checks sequentially. `seed` uses the verified fold fixture to generate synthetic complete records with real evidence sizes, hand modes and embedding shapes. Its guard requires a fresh 1,000-decision disposable fork. The benchmark includes four new episodes and one optimizer update batch per run.
+
+```bash
+cp -a "$smoke_source" "$smoke/a"
+plan a 2000
+"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/a" "$smoke/a-benchmark.json" \
+  node "$a_checkout/scripts/continual-lifetime.mjs" "${common[@]}"
+fork_fixture d-empty
+plan d-empty 2000
+"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/d-empty" "$smoke/d-empty-benchmark.json" \
+  node scripts/continual-lifetime.mjs "${common[@]}" --social
+fork_fixture d-full
+plan d-full 2000
+"$D_PYTHON" -m worldmodel.benchmark_social seed "$smoke/d-full" "$smoke/fold" --records 4096
+"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/d-full" "$smoke/d-full-benchmark.json" \
+  node scripts/continual-lifetime.mjs "${common[@]}" --social
+```
+
+Check scientific parity between A and the empty-catalogue D using the post-fork scientific fingerprints, observables and complete checkpoint tensors.
+
+```bash
+"$D_PYTHON" - "$smoke/a" "$smoke/d-empty" <<'PYTHON'
+from pathlib import Path
+import sys
+from worldmodel import checkpoint
+from worldmodel.lifetime_store import KIND
+from worldmodel.verify_lifetime_resume import committed, compare
+
+runs = tuple(Path(path) for path in sys.argv[1:])
+keys = ("motorSha256", "tactileSha256", "retinalSha256", "forecastSha256", "experience",
+        "prospective", "behavior", "observational")
+left, right = (committed(run)[5:] for run in runs)
+assert len(left) == len(right) == 4
+for a, d in zip(left, right, strict=True):
+    compare({key: a[key] for key in keys}, {key: d[key] for key in keys})
+compare(*(checkpoint.load(run / "generations/00000008.pt", KIND) for run in runs))
+PYTHON
+```
+
+Verify checkpoint recovery, specimen manifests and the reproducible export using a clean, committed checkout.
 
 ```bash
 npm test
-npm run build
+npm run test:browser
 "$D_PYTHON" -m unittest discover -s worldmodel -t .
-python -B tests/audit/test_audit.py
-ORIGAMI_CHROMIUM_PATH=/usr/bin/chromium node scripts/test-social-pilot.mjs "$test_port" "$test_secret" "$screenshot"
-ORIGAMI_CHROMIUM_PATH=/usr/bin/chromium node scripts/test-social-fold.mjs "$test_port" "$test_secret" "$fold_screenshot"
-node scripts/test-social-journal.mjs "$test_port" "$test_secret"
+"$D_PYTHON" -B tests/audit/test_audit.py
+"$D_PYTHON" -m worldmodel.verify_lifetime_resume --output "$smoke/resume" "${fixture_inputs[@]}"
+"$D_PYTHON" -m worldmodel.lifetime_specimens --lifetime "$smoke/fold"
+"$D_PYTHON" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold" \
+  --output "$smoke/fold-research" --window 250 --export research
+(cd "$smoke/fold-research" && sha256sum -c SHA256SUMS)
+"$D_PYTHON" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold-research/lifetime" \
+  --output "$smoke/fold-rerun" --window 250
 ```
 
-- The no-visitor A/D comparison matched 2,000 post-fork choices, tactile, retinal and prospective forecast fingerprints, optimizer, RNG and posterior state across 16 optimizer updates.
-- Authenticated spectator polling and rejected mutations preserved native motor, tactile, retinal and forecast fingerprints on a disposable episode.
-- A separate no-visitor milestone reproduced the full diagnostic suite numerically on both paths, including independent retention and transfer. A mixed milestone also completed the sealed batteries and a segment-bounded retrospective evaluation.
-- A two-browser loopback smoke completed ten gestures with exactly five autonomous decisions between them. The episode committed 250 autonomous and 41 human primitives, with eleven eligible autonomous segments. The viewer could observe and could not execute. Stale, duplicate and malformed requests left the motor quota intact. The captured fixture included tracing, five human flips and unsuccessful unfold attempts. A separate browser fixture recorded an accepted corner fold and a rejected interior grasp in the canonical journal. Twelve later exclusive selections are evidence of trials in this fixture.
-- Forced interruptions before and after the request write and after the first primitive produced the expected absent, aborted and partial records. A real hard stop after acknowledgement preserved the completed gesture as orphan evidence on restart. The regenerated episode contained only autonomous experience and the orphan stayed ineligible for recall. Corrupting an already committed mixed checkpoint also reconciled the catalogue and retained its orphan evidence.
-- Independent research exports reproduced their scientific report and eight anchor-matched comparison windows. Paired recall probes ran one 250-decision episode each and left their parent SQLite file byte-identical.
-- Peak Python RSS was about 818 MiB and 837 MiB for the concurrent solitary and no-visitor disposable runs, and 840 MiB for the mixed worker. The mixed run used about 89 MiB and the no-visitor run about 52 MiB in logical file bytes. These Cloud measurements are fixture-specific.
-- Production fork, actual million-decision artifact verification, systemd service behavior under the target user's namespaces, simultaneous scheduling on the Ryzen, private remote-network verification, and real play remain operator-side checks. Browser touch and stylus behavior across devices and experimental adoption remain unverified. Run a disposable on-host fork and review these gaps before the scientific pilot.
+The rerun should reproduce the scientific windows and the separate matched-specimen analysis. Runtime resource measurements can vary. Use the reported `retainedCoverage` to check that the mixed window contributes 250 projected and 250 canonical autonomous decisions. The human fold should appear in `sourceStrata.acceptedTransformations.human`.
+
+## Verification results
+
+- The pinned A runner and empty D matched 1,000 post-fork choices, tactile, retinal and prospective forecast fingerprints, replay fingerprints, behavior observations and every final checkpoint tensor. The run exercised eight post-fork optimizer steps.
+- The browser fixture produced an accepted `simple-fold` through the normal drag and release workflow. The canonical sheet changed from one facet to two with a retained crease. The worker committed 250 autonomous and 36 human motor decisions. Bayesian updates and neural targets both numbered 250. All 18 corner-drag primitives entered the committed retrieval index, and the first autonomous decision after the release used its actual hand state and retinal availability. A continuation of a disposable copy produced 138 decisions with offers and one information-gain selection of an exclusive offer.
+- The two-browser fixture completed ten gestures with five autonomous decisions between them. The viewer's mutation, stale requests and malformed coordinates were rejected. Duplicate requests did not consume another gesture. An abrupt stop after acknowledgement and a separate corruption of a mixed checkpoint both preserved the human primitives as ineligible orphan evidence and regenerated 250 autonomous decisions.
+- Checksum-verified inspection and research exports reproduced the scientific report from saved observations. Four no-visitor A/D analysis windows matched the fork anchor and optimizer counts. Pinned evidence reproduced the mixed analysis after removal of the rolling replay copy. The research exporter rejected a modified pinned prediction artifact.
+- The build and material audit passed, along with 277 JavaScript tests, 66 browser tests and 64 Python tests. Separate replay recovery matched the uninterrupted run bit for bit after an interruption before checkpoint publication.
+
+### Scalability at 4,096 catalogue records
+
+The ranges below span two sequential CPU benchmark passes in the Cloud environment. Each row uses 1,000 new autonomous decisions with the same episode and optimizer schedule. Wall time includes startup, capture, verification and publication. Capture time covers the episode loop. Peak RSS is the Python learner's process high-water mark.
+
+| Runner | Decisions/s, wall | Decisions/s, capture | Python peak RSS | SQLite file growth | Pinned social evidence growth |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A solitary | 22.0–24.1 | 39.6–42.8 | 778 MiB | 48 KiB | 0 |
+| D empty catalogue | 23.2–25.1 | 41.3–42.2 | 773–785 MiB | 116 KiB | 0 |
+| D at 4,096 records | 18.4–20.7 | 26.7–30.4 | 797–813 MiB | 80 KiB | 0 |
+
+At maximum population, D ran at 84–86% of A's wall throughput. D issued 1,000 queries, 347 returned offers, and 4 decisions selected an exclusive offer in each pass. Public-context lookup and additional candidate scoring took 2.01–2.28 ms per query. Index loading and refresh checks took 7.5–9.7 seconds across the four resets, dominated by the initial load and hash verification. The synthetic seed used 543 MiB of SQLite before the benchmark. SQLite file growth reflects page allocation as well as ledger growth.
+
+For a further million autonomous decisions at a 250-decision episode budget, the maximum-catalogue pass projects about 154 MiB of ledger payload and its mirrored JSONL, 599 MiB of rolling replay at capacity, 117 MiB of rolling traces, and about 643 MiB for the 100 human-free and ten retrieval specimen slots if all qualify. This is about 1.5 GiB across those areas before inode sharing. The specimen estimate uses the observed 5.85 MiB specimen as a planning input. It does not size the existing lifetime, diagnostics, two checkpoints, temporary capture, SQLite overhead, or human visits. No routine autonomous retrieval was added to the permanent social-evidence directory. The browser fixture's 36 human primitives added 4.7 MiB of actual journal payload plus 7.5 MiB of pinned mixed artifacts. Human evidence grows with participation and gesture complexity, subject to the existing admission cap.
+
+The benchmark uses a short replay history. Before an operator pilot, measure the Ryzen host with the full replay buffer, check the user systemd limits and private Tailscale SSH tunnel, and verify touch and stylus behavior on the Surface Pro. The production million-decision checkpoint requires its own integrity verification. Fold acceptance and exclusive selections are fixture observations. The A/D developmental outcome remains to be studied.

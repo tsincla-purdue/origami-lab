@@ -394,7 +394,9 @@ class Window:
                              "meanTransformationsPerEpisode": ratio(sum(self.material[k] for k in TRANSFORMATIONS), self.episodes),
                              "observedConfigurationDiversity": len(self.configuration_counts) if self.raw_counts["canonicalMotorEpisodes"] else None},
                 "retainedCoverage": {"canonicalMotorEpisodes": self.raw_counts["canonicalMotorEpisodes"],
+                                     "canonicalMotorDecisions": self.raw_counts["canonicalMotorDecisions"],
                                      "projectedEpisodes": self.raw_counts["projectedEpisodes"],
+                                     "projectedDecisions": self.raw_counts["projectedDecisions"],
                                      **self.raw_counts},
                 "sequences": {str(size): seq.result() for size, seq in self.sequences.items()},
                 "costs": dict(self.costs),
@@ -563,7 +565,7 @@ def collect(db, root, size, inputs=None):
                 relative = evidence["directory"]
                 if trajectory is None:
                     trajectory = inputs.read(f"{relative}/episode.json.gz")
-                if projection is None and social.get("sourceCounts", {}).get("human"):
+                if projection is None and (social.get("sourceCounts", {}).get("human") or social.get("gestures")):
                     verified = inputs.read(f"{relative}/experience-verified.json.gz")
                     source_log = inputs.read(f"{relative}/sources.json.gz")
                     if verified is not None and source_log is not None:

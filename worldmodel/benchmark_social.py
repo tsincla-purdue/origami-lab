@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import sqlite3
 import subprocess
-from time import perf_counter, sleep
+from time import perf_counter
 
 from .lifetime_social import Catalogue, INDEX, RETRIEVAL_SPECIMEN_COUNT
 
@@ -63,17 +63,6 @@ def size(root):
     return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
 
 
-def resident_bytes(pid):
-    proc = Path("/proc") / str(pid)
-    try:
-        children = (proc / "task" / str(pid) / "children").read_text().split()
-        status = (proc / "status").read_text()
-    except (FileNotFoundError, ProcessLookupError):
-        return 0
-    current = next((int(line.split()[1]) * 1024 for line in status.splitlines() if line.startswith("VmRSS:")), 0)
-    return current + sum(resident_bytes(child) for child in children)
-
-
 def measure(root, argv):
     database = root / "lifetime.sqlite3"
     before = {"sqliteBytes": database.stat().st_size, "socialEvidenceBytes": size(root / "social-evidence"),
@@ -81,13 +70,7 @@ def measure(root, argv):
     with sqlite3.connect(database) as db:
         anchor = db.execute("SELECT max(idx) FROM ledger").fetchone()[0]
     started = perf_counter()
-    peak = 0
-    with subprocess.Popen(argv) as process:
-        while process.poll() is None:
-            peak = max(peak, resident_bytes(process.pid))
-            sleep(.2)
-        if process.returncode:
-            raise subprocess.CalledProcessError(process.returncode, argv)
+    subprocess.run(argv, check=True)
     wall = perf_counter() - started
     with sqlite3.connect(database) as db:
         rows = [json.loads(raw) for raw, in db.execute("SELECT record FROM ledger WHERE idx > ? ORDER BY idx", (anchor,))]
@@ -110,8 +93,7 @@ def measure(root, argv):
     config = status["configuration"]
     return {"autonomousDecisions": decisions, "episodes": len(rows), "catalogueRecords": populated,
             "wallSeconds": wall, "decisionsPerWallSecond": decisions / wall, "decisionsPerCaptureSecond": decisions / capture,
-            "pythonPeakResidentBytes": status["workerPeakResidentBytes"], "processTreeSampledPeakResidentBytes": peak,
-            "retrievalQueries": queries,
+            "pythonPeakResidentBytes": status["workerPeakResidentBytes"], "retrievalQueries": queries,
             "queriesWithOffers": sum(row["queriesWithOffers"] for row in retrieval),
             "exclusiveSelections": sum(row["randomExclusiveSelections"] + row["informationGainExclusiveSelections"] for row in retrieval),
             "retrievalMillisecondsPerQuery": sum(row["milliseconds"] for row in retrieval) / queries if queries else None,
