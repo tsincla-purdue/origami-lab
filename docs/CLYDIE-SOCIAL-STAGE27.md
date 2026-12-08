@@ -126,36 +126,96 @@ For an isolated standardized probe, stop at the matched checkpoint boundary, for
 
 Use freshly created paths and a reviewer checkout. The only shared artifacts in this preflight are the original four read-only model inputs. The production backup, fork, systemd installation, extended lifetime and remote pilot each require separate operator authorization.
 
-Build the pinned A motor bundle and D's motor and browser bundles. Run the following from the reviewed D checkout on the server. Set `a_checkout`, `D_PYTHON` and the four `CLYDIE_*` paths as above. The disposable source uses the ordinary default science settings and four episodes. The fixture skips diagnostics.
+Run the following from the reviewed D checkout on the server. Use the Stage 2.6 merge commit `fa62aab2e8627fe074a32d55a5249c634c7a7ecb` in the separate `a_checkout`. Set `A_PYTHON` and `D_PYTHON` to the absolute interpreters in their respective virtual environments and set the four `CLYDIE_*` input paths as above. The disposable source uses the ordinary default science settings and four episodes. The fixture skips diagnostics.
 
 ```bash
 umask 077
-(cd "$a_checkout" && npm ci && npm run worldmodel:build)
-npm ci
-npm run worldmodel:build
-npm run social:build
+d_checkout=$(pwd -P)
+a_revision=fa62aab2e8627fe074a32d55a5249c634c7a7ecb
+d_revision=$(git -C "$d_checkout" rev-parse HEAD)
+node_bin=$(command -v node)
+A_PYTHON=${A_PYTHON:-"$HOME/clydie-venvs/solitary/bin/python"}
 smoke=$(mktemp -d "$HOME/clydie-social-smoke.XXXXXX")
 smoke_source="$smoke/ancestor"
 test_secret="$smoke/pilot.secret"
 openssl rand -hex 32 > "$test_secret"
+
+clean_python=(env -u PYTHONPATH -u PYTHONHOME -u PYTHONSAFEPATH)
+a_env=("${clean_python[@]}" --chdir="$a_checkout" PYTHONNOUSERSITE=1)
+d_env=("${clean_python[@]}" --chdir="$d_checkout" PYTHONNOUSERSITE=1)
+a_node=("${a_env[@]}" "$node_bin" scripts/continual-lifetime.mjs --python "$A_PYTHON")
+d_node=("${d_env[@]}" "$node_bin" scripts/continual-lifetime.mjs --python "$D_PYTHON")
+d_python=("${d_env[@]}" "$D_PYTHON")
+
+test "$(git -C "$a_checkout" rev-parse HEAD)" = "$a_revision" || exit 1
+test "$(realpath "$(dirname "$A_PYTHON")/..")" != "$(realpath "$(dirname "$D_PYTHON")/..")" || exit 1
+(cd "$a_checkout" && npm ci && npm run worldmodel:build) || exit 1
+npm ci && npm run worldmodel:build && npm run social:build || exit 1
+
+verify_runtime() {
+  local expected_revision=$1
+  shift
+  "$@" - "$expected_revision" "$node_bin" <<'PYTHON'
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+checkout = Path.cwd()
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+if revision != sys.argv[1] or subprocess.run(["git", "diff", "--quiet", "HEAD"]).returncode:
+    raise SystemExit(f"Expected clean checkout {sys.argv[1]} at {checkout}, found {revision}")
+
+import worldmodel.continual_lifetime
+import torch
+
+modules = {name: str(Path(module.__file__).resolve()) for name, module in sys.modules.items()
+           if (name == "worldmodel" or name.startswith("worldmodel.")) and getattr(module, "__file__", None)}
+tracked = set(subprocess.check_output(["git", "ls-files", "-z", "--", "worldmodel"], text=True).split("\0"))
+if any(not Path(path).is_relative_to(checkout) or Path(path).relative_to(checkout).as_posix() not in tracked
+       for path in modules.values()):
+    raise SystemExit(f"World-model imports differ from the checked-out source: {modules}")
+prefix = Path(sys.prefix).resolve()
+torch_path = Path(torch.__file__).resolve()
+if (sys.prefix == sys.base_prefix or prefix != Path(sys.executable).parent.parent.resolve()
+        or not torch_path.is_relative_to(prefix)):
+    raise SystemExit(f"Expected PyTorch in the selected virtual environment: {sys.executable}, {torch_path}")
+
+runner = checkout / "scripts/continual-lifetime.mjs"
+bundle = checkout / ".worldmodel-build/index.js"
+if any(path.resolve() != path or not path.is_file() for path in (runner, bundle)):
+    raise SystemExit(f"Expected a runner and motor bundle built in {checkout}")
+print(json.dumps({"revision": revision, "checkout": str(checkout), "runner": str(runner),
+                  "motorBundle": str(bundle), "motorBundleSha256": sha256(bundle.read_bytes()).hexdigest(),
+                  "node": subprocess.check_output([sys.argv[2], "--version"], text=True).strip(),
+                  "python": sys.executable, "pythonVersion": sys.version.split()[0], "pythonPrefix": str(prefix),
+                  "torch": str(torch_path), "torchVersion": str(torch.__version__),
+                  "worldmodelModules": modules}, indent=2, sort_keys=True))
+PYTHON
+}
+verify_runtime "$a_revision" "${a_env[@]}" "$A_PYTHON" > "$smoke/a-runtime.json" || exit 1
+verify_runtime "$d_revision" "${d_python[@]}" > "$smoke/d-runtime.json" || exit 1
+
 fixture_inputs=(
   --foundation "$CLYDIE_FOUNDATION" --bayes "$CLYDIE_BAYES"
   --temporal "$CLYDIE_TEMPORAL" --cache "$CLYDIE_CACHE"
 )
-fixture=(--python "$D_PYTHON" --skip-diagnostics "${fixture_inputs[@]}")
-node "$a_checkout/scripts/continual-lifetime.mjs" "${fixture[@]}" \
+fixture=(--skip-diagnostics "${fixture_inputs[@]}")
+"${a_node[@]}" "${fixture[@]}" \
   --output "$smoke_source" --decisions 1000
 
 fork_fixture() {
-  "$D_PYTHON" -m worldmodel.fork_lifetime execute \
+  "${d_python[@]}" -m worldmodel.fork_lifetime execute \
     --source "$smoke_source" --destination "$smoke/$1" --backup "$smoke/$1-backup" \
-    --parent-checkout "$a_checkout" --anchor-generation 4 --anchor-decisions 1000 \
+    --parent-checkout "$a_checkout" --parent-python "$A_PYTHON" --parent-node "$node_bin" \
+    --anchor-generation 4 --anchor-decisions 1000 \
     "${fixture_inputs[@]}" > "$smoke/$1-fork.json"
 }
 plan() {
   common=("${fixture[@]}" --output "$smoke/$1" --decisions "$2")
-  node scripts/continual-lifetime.mjs "${common[@]}" --authorize-extension --from-decisions 1000
-  node scripts/continual-lifetime.mjs "${common[@]}" --validate-plan
+  "${d_node[@]}" "${common[@]}" --authorize-extension --from-decisions 1000
+  "${d_node[@]}" "${common[@]}" --validate-plan
 }
 wait_for_pilot() {
   until curl -fsS "http://127.0.0.1:$1/" >/dev/null 2>&1; do
@@ -165,12 +225,15 @@ wait_for_pilot() {
 }
 ```
 
+The runtime records list each revision, the in-checkout motor bundle and its SHA-256, the Python interpreter and virtual environment, and the resolved `worldmodel` imports. The run commands use the same checkout and import environment as their probes. The solitary Node script and its Python child inherit the Stage 2.6 working directory during ancestor creation, authorization, validation, and measurement. To audit imports inside the actual child, prefix a fixture creation or plan validation command with `PYTHONVERBOSE=1` and capture stderr. Run timed benchmarks with normal import logging.
+
 Run the authenticated fold on the live disposable sheet. Set `ORIGAMI_CHROMIUM_PATH` to the installed Chromium binary, or run `npx playwright install chromium` and use the Playwright-managed binary.
 
 ```bash
 fork_fixture fold
 plan fold 1250
-node --import ./scripts/hold-social-fold-fixture.mjs scripts/continual-lifetime.mjs "${common[@]}" --social \
+"${d_env[@]}" "$node_bin" --import ./scripts/hold-social-fold-fixture.mjs scripts/continual-lifetime.mjs \
+  --python "$D_PYTHON" "${common[@]}" --social \
   --pilot-secret-file "$test_secret" --pilot-port 18877 > "$smoke/fold.log" 2>&1 &
 worker=$!
 wait_for_pilot 18877
@@ -187,7 +250,7 @@ Check the two-browser lease, then interrupt an acknowledged gesture on a separat
 ```bash
 fork_fixture leases
 plan leases 1250
-node scripts/continual-lifetime.mjs "${common[@]}" --social \
+"${d_node[@]}" "${common[@]}" --social \
   --pilot-secret-file "$test_secret" --pilot-port 18878 > "$smoke/leases.log" 2>&1 &
 worker=$!
 wait_for_pilot 18878
@@ -196,13 +259,13 @@ wait "$worker"
 
 fork_fixture crash
 plan crash 1250
-node scripts/continual-lifetime.mjs "${common[@]}" --social \
+"${d_node[@]}" "${common[@]}" --social \
   --pilot-secret-file "$test_secret" --pilot-port 18879 > "$smoke/crash.log" 2>&1 &
 worker=$!
 wait_for_pilot 18879
 node scripts/test-social-journal.mjs 18879 "$test_secret" > "$smoke/crash-ack.json" && kill -KILL "$worker"
 wait "$worker" || true
-node scripts/continual-lifetime.mjs "${common[@]}" --social
+"${d_node[@]}" "${common[@]}" --social
 ```
 
 Inspect the acknowledged request in `social_requests` and its bytes and hash in `social_primitives`. Expect `executed` status with `orphaned` disposition. The regenerated episode has 250 autonomous decisions and zero eligible human entries. The existing `CLYDIE_TEST_SOCIAL_EXIT` fault points `before-intent`, `after-intent` and `after-primitive` exercise absent, aborted and partial requests on separate fresh forks.
@@ -211,36 +274,54 @@ Run the throughput checks sequentially. `seed` uses the verified fold fixture to
 
 ```bash
 cp -a "$smoke_source" "$smoke/a"
-plan a 2000
-"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/a" "$smoke/a-benchmark.json" \
-  node "$a_checkout/scripts/continual-lifetime.mjs" "${common[@]}"
+a_plan=("${fixture[@]}" --output "$smoke/a" --decisions 2000)
+"${a_node[@]}" "${a_plan[@]}" --authorize-extension --from-decisions 1000
+"${a_node[@]}" "${a_plan[@]}" --validate-plan
+"${d_python[@]}" -m worldmodel.benchmark_social measure "$smoke/a" "$smoke/a-benchmark.json" \
+  "${a_node[@]}" "${a_plan[@]}"
 fork_fixture d-empty
 plan d-empty 2000
-"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/d-empty" "$smoke/d-empty-benchmark.json" \
-  node scripts/continual-lifetime.mjs "${common[@]}" --social
+"${d_python[@]}" -m worldmodel.benchmark_social measure "$smoke/d-empty" "$smoke/d-empty-benchmark.json" \
+  "${d_node[@]}" "${common[@]}" --social
 fork_fixture d-full
 plan d-full 2000
-"$D_PYTHON" -m worldmodel.benchmark_social seed "$smoke/d-full" "$smoke/fold" --records 4096
-"$D_PYTHON" -m worldmodel.benchmark_social measure "$smoke/d-full" "$smoke/d-full-benchmark.json" \
-  node scripts/continual-lifetime.mjs "${common[@]}" --social
+"${d_python[@]}" -m worldmodel.benchmark_social seed "$smoke/d-full" "$smoke/fold" --records 4096
+"${d_python[@]}" -m worldmodel.benchmark_social measure "$smoke/d-full" "$smoke/d-full-benchmark.json" \
+  "${d_node[@]}" "${common[@]}" --social
 ```
 
-Check scientific parity between A and the empty-catalogue D using the post-fork scientific fingerprints, observables and complete checkpoint tensors.
+Check scientific parity between A and the empty-catalogue D from the same committed anchor using the post-fork scientific fingerprints, observables and complete checkpoint tensors.
 
 ```bash
-"$D_PYTHON" - "$smoke/a" "$smoke/d-empty" <<'PYTHON'
+"${d_python[@]}" - "$smoke" <<'PYTHON'
+import json
 from pathlib import Path
+import sqlite3
 import sys
 from worldmodel import checkpoint
+from worldmodel.lifetime_extension import history
 from worldmodel.lifetime_store import KIND
 from worldmodel.verify_lifetime_resume import committed, compare
 
-runs = tuple(Path(path) for path in sys.argv[1:])
+smoke = Path(sys.argv[1])
+solitary, social = runs = (smoke / "a", smoke / "d-empty")
+a_runtime, d_runtime = (json.loads((smoke / f"{name}-runtime.json").read_text()) for name in ("a", "d"))
+lineage = json.loads((social / "lineage.json").read_text())
+assert a_runtime["revision"] == lineage["parentCodeRevision"]
+assert d_runtime["revision"] == lineage["forkCodeRevision"]
+assert a_runtime["pythonPrefix"] != d_runtime["pythonPrefix"]
+anchor = lineage["anchor"]
+for run, runtime in zip(runs, (a_runtime, d_runtime), strict=True):
+    with sqlite3.connect((run / "lifetime.sqlite3").as_uri() + "?mode=ro", uri=True) as db:
+        state_hash, = db.execute("SELECT state_hash FROM ledger WHERE idx=?", (anchor["generation"],)).fetchone()
+        assert state_hash == anchor["checkpointSha256"]
+        assert history(db)[-1]["sourceRevision"] == runtime["revision"]
 keys = ("motorSha256", "tactileSha256", "retinalSha256", "forecastSha256", "experience",
         "prospective", "behavior", "observational")
 left, right = (committed(run)[5:] for run in runs)
 assert len(left) == len(right) == 4
 for a, d in zip(left, right, strict=True):
+    assert d["social"]["gestures"] == d["social"]["retrieval"]["queries"] == 0
     compare({key: a[key] for key in keys}, {key: d[key] for key in keys})
 compare(*(checkpoint.load(run / "generations/00000008.pt", KIND) for run in runs))
 PYTHON
@@ -251,14 +332,14 @@ Verify checkpoint recovery, specimen manifests and the reproducible export using
 ```bash
 npm test
 npm run test:browser
-"$D_PYTHON" -m unittest discover -s worldmodel -t .
-"$D_PYTHON" -B tests/audit/test_audit.py
-"$D_PYTHON" -m worldmodel.verify_lifetime_resume --output "$smoke/resume" "${fixture_inputs[@]}"
-"$D_PYTHON" -m worldmodel.lifetime_specimens --lifetime "$smoke/fold"
-"$D_PYTHON" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold" \
+"${d_python[@]}" -m unittest discover -s worldmodel -t .
+"${d_python[@]}" -B tests/audit/test_audit.py
+"${d_python[@]}" -m worldmodel.verify_lifetime_resume --output "$smoke/resume" "${fixture_inputs[@]}"
+"${d_python[@]}" -m worldmodel.lifetime_specimens --lifetime "$smoke/fold"
+"${d_python[@]}" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold" \
   --output "$smoke/fold-research" --window 250 --export research
 (cd "$smoke/fold-research" && sha256sum -c SHA256SUMS)
-"$D_PYTHON" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold-research/lifetime" \
+"${d_python[@]}" -m worldmodel.lifetime_longitudinal --lifetime "$smoke/fold-research/lifetime" \
   --output "$smoke/fold-rerun" --window 250
 ```
 
@@ -266,7 +347,7 @@ The rerun should reproduce the scientific windows and the separate matched-speci
 
 ## Verification results
 
-- The pinned A runner and empty D matched 1,000 post-fork choices, tactile, retinal and prospective forecast fingerprints, replay fingerprints, behavior observations and every final checkpoint tensor. The run exercised eight post-fork optimizer steps.
+- The no-visitor rerun used Stage 2.6 at `fa62aab` for A and Stage 2.7 at `82adec3` for D, with separate Python environments and motor bundles built in each checkout. The resolved imports, child import logs and authorization revisions confirmed the selected code. From the same 1,000-decision anchor created entirely on Stage 2.6, the two runners matched 1,000 post-fork choices, tactile, retinal and prospective forecast fingerprints, replay fingerprints, behavior observations and every final checkpoint tensor across eight post-fork optimizer steps.
 - The browser fixture produced an accepted `simple-fold` through the normal drag and release workflow. The canonical sheet changed from one facet to two with a retained crease. The worker committed 250 autonomous and 36 human motor decisions. Bayesian updates and neural targets both numbered 250. All 18 corner-drag primitives entered the committed retrieval index, and the first autonomous decision after the release used its actual hand state and retinal availability. Two independent fixed-boundary runs matched all scientific checkpoint tensors and the motor, tactile, retinal and forecast fingerprints. A separate continuation produced 138 decisions with offers and one information-gain selection of an exclusive offer.
 - The two-browser fixture completed ten gestures with five autonomous decisions between them. The viewer's mutation, stale requests and malformed coordinates were rejected. Duplicate requests did not consume another gesture. An abrupt stop after acknowledgement and a separate corruption of a mixed checkpoint both preserved the human primitives as ineligible orphan evidence and regenerated 250 autonomous decisions.
 - Checksum-verified inspection and research exports reproduced the scientific report from saved observations. Four no-visitor A/D analysis windows matched the fork anchor and optimizer counts. Pinned evidence reproduced the mixed analysis after removal of the rolling replay copy. The research exporter rejected a modified pinned prediction artifact.
@@ -274,15 +355,15 @@ The rerun should reproduce the scientific windows and the separate matched-speci
 
 ### Scalability at 4,096 catalogue records
 
-The ranges below span two sequential CPU benchmark passes in the Cloud environment. Each row uses 1,000 new autonomous decisions with the same episode and optimizer schedule. Wall time includes startup, capture, verification and publication. Capture time covers the episode loop. Peak RSS is the Python learner's process high-water mark.
+This sequential Cloud CPU benchmark uses the verified Stage 2.6 and Stage 2.7 runtimes above. Each row uses 1,000 new autonomous decisions with the same episode and optimizer schedule. Wall time includes startup, capture, verification and publication. Capture time covers the episode loop. Peak RSS is the Python learner's process high-water mark.
 
 | Runner | Decisions/s, wall | Decisions/s, capture | Python peak RSS | SQLite file growth | Pinned social evidence growth |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| A solitary | 22.0–24.1 | 39.6–42.8 | 778 MiB | 48 KiB | 0 |
-| D empty catalogue | 23.2–25.1 | 41.3–42.2 | 773–785 MiB | 116 KiB | 0 |
-| D at 4,096 records | 18.4–20.7 | 26.7–30.4 | 797–813 MiB | 80 KiB | 0 |
+| A solitary | 19.8 | 35.0 | 796 MiB | 48 KiB | 0 |
+| D empty catalogue | 24.3 | 42.3 | 779 MiB | 116 KiB | 0 |
+| D at 4,096 records | 19.6 | 29.0 | 798 MiB | 80 KiB | 0 |
 
-At maximum population, D ran at 84–86% of A's wall throughput. D issued 1,000 queries, 347 returned offers, and 4 decisions selected an exclusive offer in each pass. Public-context lookup and additional candidate scoring took 2.01–2.28 ms per query. Index loading and refresh checks took 7.5–9.7 seconds across the four resets, dominated by the initial load and hash verification. The synthetic seed used 543 MiB of SQLite before the benchmark. SQLite file growth reflects page allocation as well as ledger growth.
+At maximum population, D reached 99% of A's wall throughput and 83% of its capture throughput in this pass. D issued 1,000 queries, 347 returned offers, and 4 decisions selected an exclusive offer. Public-context lookup and additional candidate scoring took 2.02 ms per query. Index loading and refresh checks took 7.5 seconds across the four resets, dominated by the initial load and hash verification. The synthetic seed used 543 MiB of SQLite before the benchmark. SQLite file growth reflects page allocation as well as ledger growth.
 
 For a further million autonomous decisions at a 250-decision episode budget, the maximum-catalogue pass projects about 154 MiB of ledger payload and its mirrored JSONL, 599 MiB of rolling replay at capacity, 117 MiB of rolling traces, and about 643 MiB for the 100 human-free and ten retrieval specimen slots if all qualify. This is about 1.5 GiB across those areas before inode sharing. The specimen estimate uses the observed 5.85 MiB specimen as a planning input. It does not size the existing lifetime, diagnostics, two checkpoints, temporary capture, SQLite overhead, or human visits. No routine autonomous retrieval was added to the permanent social-evidence directory. The browser fixture's 36 human primitives added 4.7 MiB of actual journal payload plus 7.5 MiB of pinned mixed artifacts. Human evidence grows with participation and gesture complexity, subject to the existing admission cap.
 
