@@ -70,6 +70,11 @@ def append_recovery(db, record):
 def validate_increase(previous, proposed, committed):
     if any(not isinstance(plan["target"], int) or plan["target"] <= 0 for plan in (previous, proposed)):
         raise ValueError("An extension requires explicit finite decision totals.")
+    if proposed["target"] == previous["target"]:
+        if (proposed["storageBytes"] > previous["storageBytes"]
+                and proposed["milestones"] == previous["milestones"] and committed <= proposed["target"]):
+            return
+        raise ValueError("A same-target authorization requires a larger storage budget and identical milestones.")
     if proposed["target"] <= previous["target"] or proposed["target"] <= committed:
         raise ValueError("The extension must increase the authorized decision total.")
     if proposed["storageBytes"] < previous["storageBytes"]:

@@ -168,7 +168,7 @@ export async function createPlayer(options) {
         choice.motorExecuted = true;
         social.primitive({physicalIndex:decisionIndex, autonomousIndex:boundary.start+social.boundaryState.autonomous,
           action, complete, motor:motorEvidence, priorObservation:before, observation, context:choice.context,
-          postContext:log.postContext ?? null, learningBoundary:log.learningBoundary, forecastSha256:choice.forecastSha256, forecast:choice.forecast,
+          postContext:log.postContext ?? null, learningBoundary:log.learningBoundary, forecastSha256:choice.forecastSha256,
           retinalBefore:visual(decisionIndex).visual, retinalAfter:complete ? visual(decisionIndex+1).visual : null,
           visionAvailableBefore:Boolean(retinal[decisionIndex][0]),
           visionAvailableAfter:complete ? Boolean(retinal[decisionIndex+1][0]) : null,

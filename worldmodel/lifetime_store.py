@@ -15,6 +15,7 @@ import torch
 from . import checkpoint
 from .bayes_init import fingerprint
 from .lifetime_social import publish_social, reconcile
+from .lifetime_social_storage import allowances, files, pages
 from .lifetime_extension import append_recovery, pending_anchor_recoveries, record_anchor_fallback
 
 KIND = "clydie-wm-developmental-lifetime"
@@ -104,8 +105,9 @@ def retained_episodes(episodes, capacity):
 
 
 class Store:
-    def __init__(self, root, config, *, existing=False):
+    def __init__(self, root, config, *, existing=False, social_limit=None):
         self.root, self.config = Path(root), config
+        self.social_limit = social_limit
         path = self.root / "lifetime.sqlite3"
         if existing and not path.is_file():
             raise ValueError("An administrative operation requires an existing lifetime ledger.")
@@ -282,19 +284,45 @@ class Store:
                 shutil.rmtree(path)
 
     def usage(self):
-        used, social, seen = 0, 0, set()
-        for file in self.root.rglob("*"):
-            if file.is_file():
-                stat = file.stat()
-                key = (stat.st_dev, stat.st_ino)
-                if key not in seen:
-                    seen.add(key)
-                    used += stat.st_size
-                    if file.is_relative_to(self.root / "social-evidence"):
-                        social += stat.st_size
-        self.disk_measurement = {"usedBytes": used, "freeBytes": shutil.disk_usage(self.root).free,
-                                 "limitBytes": self.config["storageBytes"], "minFreeBytes": self.config["minFreeBytes"],
-                                 "measuredAtGeneration": self.index, **({"usedBytesBySocialEvidence": social} if self.lineage else {})}
+        used, evidence, detailed, temporary, sizes = files(self.root, bool(self.lineage))
+        free = shutil.disk_usage(self.root).free
+        limit, minimum = self.config["storageBytes"], self.config["minFreeBytes"]
+        self.disk_measurement = {"usedBytes": used, "freeBytes": free, "limitBytes": limit, "minFreeBytes": minimum,
+                                 "temporaryAndTransactionalBytes": temporary, "measuredAtGeneration": self.index}
+        if self.lineage and self.social_limit is not None:
+            db_sizes = pages(self.db)
+            journal, catalogue = db_sizes["journalObjects"], db_sizes["catalogueObjects"]
+            database = (self.root / "lifetime.sqlite3").stat().st_size
+            social = evidence + detailed + journal + catalogue
+            compact = []
+            encounters = 0
+            for nonce, raw in self.db.execute("SELECT nonce, evidence FROM social_episodes WHERE disposition='committed'"):
+                retained = json.loads(raw)
+                if retained.get("version") == 2 and nonce in sizes:
+                    compact.append(sizes[nonce])
+                    encounters += retained.get("encounterCount", 1)
+            estimate = (sum(compact) // len(compact)) if compact else None
+            capacity = allowances(limit, minimum, self.social_limit, used, social, free)
+            peak = capacity["reservedEncounterBytes"] + capacity["reservedWorkingBytes"]
+            remaining = min(self.social_limit - social - capacity["reservedEncounterBytes"],
+                            limit - used - peak, free - minimum - peak)
+            # Include measured journal and catalogue pages in a conservative per-episode estimate.
+            incremental = sum(compact) + journal + catalogue + detailed
+            rate = incremental / encounters if encounters else None
+            self.disk_measurement["social"] = {
+                "ordinaryDatabaseBytes": max(0, database - journal - catalogue),
+                "journalBytes": journal, "catalogueAndProvenanceBytes": catalogue,
+                "pinnedEvidenceBytes": evidence, "detailedSpecimenBytes": detailed,
+                "retainedEvidenceDirectories": len(sizes), "compactCommittedEpisodes": len(compact),
+                "averageEvidenceBytesPerDirectory": evidence // len(sizes) if sizes else None,
+                "averageCompactEvidenceBytesPerEpisode": estimate,
+                "usedBytes": social, "limitBytes": self.social_limit,
+                "estimatedRemainingEncounters": max(0, int(remaining / rate)) if rate else None,
+                "observedCompactEncounters": encounters,
+                "databaseAndSidecarsBytes": database + sum(
+                    path.stat().st_size for path in self.root.glob("lifetime.sqlite3-*") if path.is_file()),
+                **capacity,
+            }
         return self.disk_measurement
 
     def reported_usage(self):

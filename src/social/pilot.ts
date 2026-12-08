@@ -13,6 +13,7 @@ import {createMotorMirror, motorMessage, salient, sameScene, tracePoint,
 type State = {
   episode: number; revision?: string; inviteRevision?: string; leaseRevision?: string; lease?: string;
   phase: 'human' | 'clydie' | 'unavailable'; turn: 'human' | 'read-only'; canInvite: boolean;
+  invitationMessage?: string;
   pending: boolean; deferred: boolean; busy: boolean; remainingGestures?: number; csrf: string;
   motorCursor?: number; motor?: Point; response?: {gesture: number; start: number; end?: number} | null;
   lastEnd?: {encounter: string; reason: string};
@@ -136,7 +137,7 @@ function render() {
   byId<HTMLOutputElement>('status').value = state.phase === 'unavailable' ? 'Saving the sheet' :
     state.pending ? state.deferred ? 'Invitation pending · next sheet' : 'Invitation pending' :
     watching ? 'Watching Clydie respond' : state.turn === 'human' ? playable || creaseView ? 'Your turn' : 'Synchronizing the sheet' :
-    state.phase === 'human' ? 'Human turn · viewing' : 'Clydie’s turn';
+    state.phase === 'human' ? 'Human turn · viewing' : state.invitationMessage ?? 'Clydie’s turn';
   byId<HTMLButtonElement>('invite').disabled = !state.canInvite || busy;
   byId('leave').hidden = !state.lease;
   byId('skip-response').hidden = !watching;

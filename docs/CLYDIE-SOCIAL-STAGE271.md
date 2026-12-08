@@ -37,6 +37,8 @@ Cloud verification matched 1,000 post-fork autonomous decisions and the final sc
 
 ## Update an existing private D lifetime
 
+For the sustainable evidence update, use the backup and checkout steps below, then follow the [storage policy authorization and deployment procedure](CLYDIE-SOCIAL-STORAGE.md#start-from-the-latest-committed-checkpoint) before restarting D.
+
 Use this procedure for a separately authorized operator update after review. The existing signed-off lifetime target, milestones, service environment, pilot secret, loopback port, Python environment and data directory carry forward. Record the interface boundary in a private directory outside the lifetime. The existing writer lock protects the stopped snapshot. Keep the old checkout available for rollback.
 
 ### Build the reviewed checkout

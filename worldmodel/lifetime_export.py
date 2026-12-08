@@ -71,7 +71,7 @@ def package(root, bundle, snapshot, report, consumed, checks, mode):
             "ledgerSha256": fingerprint(lifetime / "lifetime.sqlite3"),
             "consumedFilesRelativeToLifetime": consumed,
             **{key: report[key] for key in ("committedDecisions", "committedGeneration",
-                "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery", "lineage")},
+                "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery", "lineage", "socialStoragePolicies")},
         })
     write_json(bundle / "export-manifest.json", manifest)
     with (bundle / "SHA256SUMS").open("w", encoding="utf-8") as stream:

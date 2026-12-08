@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {gunzipSync} from 'node:zlib';
 import {replayEpisode, surfaces} from '../.worldmodel-build/index.js';
-import {digest, packFrame, visualEpisode} from './retinal-replay.mjs';
+import {digest} from './retinal-replay.mjs';
+import {readEvidence, verifyPrimitive} from './verify-social-evidence.mjs';
 
 const [root, browserEvidence] = process.argv.slice(2);
 const {interior, fold, previewFacets} = JSON.parse(readFileSync(browserEvidence));
@@ -13,15 +13,9 @@ const db = new DatabaseSync(join(root, 'lifetime.sqlite3'), {readOnly: true});
 try {
   const row = JSON.parse(Buffer.from(db.prepare('SELECT record FROM ledger WHERE idx=?').get(fold.episode).record));
   const evidence = row.social.evidence;
-  const artifact = name => {
-    const raw = readFileSync(join(root, evidence.directory, name));
-    assert.equal(digest(raw), evidence.sha256[name]);
-    return gunzipSync(raw);
-  };
-  const read = name => JSON.parse(artifact(`${name}.json.gz`));
-  const episode = read('episode'), sources = read('sources').sources;
-  const projected = read('experience-verified'), retina = artifact('retina.bin.gz');
-  const retinal = read('retina'), log = read('worldmodel').decisions;
+  const record = readEvidence(root, evidence);
+  const {episode, projected, sourceLog:{sources}, retina} = record;
+  const log = evidence.version === 2 ? null : record.read('worldmodel').decisions;
 
   function gesture(sample) {
     const request = db.prepare('SELECT * FROM social_requests WHERE id=?').get(sample.id);
@@ -44,14 +38,13 @@ try {
       assert.deepEqual(proof.action, actions[ordinal]);
       assert.deepEqual(proof.action, choice);
       assert.deepEqual(proof.motor, episode.trajectory.entries.slice(motorStart, motorStart + motorCount));
-      assert.deepEqual(proof.observation, projected.transitions[index].next);
-      assert.deepEqual(proof.priorObservation, index ? projected.transitions[index - 1].next : projected.initial);
-      assert.equal(proof.retinalBefore, retina.subarray(index * retinal.recordBytes, (index + 1) * retinal.recordBytes).toString('base64'));
-      assert.equal(proof.retinalAfter, retina.subarray((index + 1) * retinal.recordBytes, (index + 2) * retinal.recordBytes).toString('base64'));
-      assert.deepEqual(proof.learningBoundary, log[index].learningBoundary);
+      verifyPrimitive(proof, record);
       assert.deepEqual(proof.learningBoundary, JSON.parse(primitives[0].evidence).learningBoundary);
-      assert.equal(log[index].sensoryReadings, proof.observation.readings.length);
-      assert(log[index].sensoryTokens > 0);
+      if (log) {
+        assert.deepEqual(proof.learningBoundary, log[index].learningBoundary);
+        assert.equal(log[index].sensoryReadings, proof.observation.readings.length);
+        assert(log[index].sensoryTokens > 0);
+      }
       return proof;
     });
     assert.equal(physical[0].beforeRevision, sample.revision);
@@ -97,16 +90,15 @@ try {
   }
   if (previewFacets) assert.equal(db.prepare('SELECT count(*) AS n FROM social_requests WHERE nonce=?').get(row.social.episodeNonce).n,2);
 
-  const frames = [];
-  visualEpisode(episode, retinal.seed, frame => frames.push(packFrame(frame)));
-  assert.deepEqual(Buffer.concat(frames), retina);
   assert.equal(digest(retina), row.retinalSha256);
   assert.equal(row.social.acceptedTransformations.human.fold, 1);
   assert.notEqual(sources[index + 1], 'human');
-  assert.equal(log[index + 1].source, undefined);
-  assert.deepEqual(log[index + 1].motorBefore, release.observation.motor);
-  assert.equal(log[index + 1].handModeBefore, release.observation.handMode);
-  assert.equal(log[index + 1].posteriorObservationCount, release.learningBoundary.posteriorObservations + 1);
+  if (log) {
+    assert.equal(log[index + 1].source, undefined);
+    assert.deepEqual(log[index + 1].motorBefore, release.observation.motor);
+    assert.equal(log[index + 1].handModeBefore, release.observation.handMode);
+    assert.equal(log[index + 1].posteriorObservationCount, release.learningBoundary.posteriorObservations + 1);
+  }
 
   console.log(JSON.stringify({episode: row.episode, physicalRelease: index, canonicalValidation: attempt.validation.code,
     facetsBefore: before.final.facets.length, facetsAfter: after.final.facets.length, humanPrimitives: row.social.sourceCounts.human,

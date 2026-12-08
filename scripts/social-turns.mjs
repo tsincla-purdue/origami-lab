@@ -1,11 +1,11 @@
 import {createHash, randomUUID} from 'node:crypto';
-import {statfsSync, statSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {capacityMessages, currentCapacity} from './social-storage.mjs';
 import {gestureActions, MAX_GESTURE_COMMANDS, MAX_POINTER_SAMPLES} from '../src/social/gesture-plan.ts';
 
 export const rules = Object.freeze({autonomousBout: 5, gestures: 10, primitives: MAX_GESTURE_COMMANDS, idleMs: 120_000,
-  encounterMs: 600_000, pendingMs: 120_000, evidenceReserve: 128 * 1024 ** 2, maxEvidence: 1024 ** 3});
+  encounterMs: 600_000, pendingMs: 120_000});
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const positioned = new Set(['beginTrace', 'beginDrag', 'move']);
 const single = new Set([...positioned, 'release', 'mark', 'flip', 'unfold']);
@@ -67,6 +67,7 @@ export class SocialTurns {
     this.response = undefined;
     this.revision = undefined;
     this.disk = disk;
+    this.capacityMessage = capacityMessages[disk?.social?.bindingConstraint];
     this.phase = 'clydie';
   }
 
@@ -77,7 +78,8 @@ export class SocialTurns {
     if (pending && this.snapshot) this.pending.observedEpisode = this.episode.index;
     return {lineage:this.lineage, episode:this.episode?.index ?? null, revision:this.revision,
       inviteRevision:this.episode?.nonce ?? null, phase:this.phase, pending:Boolean(this.pending), deferred:Boolean(pending && this.pending.deferred),
-      busy:Boolean(this.lease), canInvite:this.enabled && this.phase === 'clydie' && !this.pending && !this.lease,
+      busy:Boolean(this.lease), canInvite:this.enabled && this.phase === 'clydie' && !this.pending && !this.lease && !this.capacityMessage,
+      invitationMessage:this.capacityMessage ?? null,
       ...(owner ? {lease:owner.secret, leaseRevision:owner.id, remainingGestures:this.rules.gestures-owner.gestures, encounter:owner.id} : {}),
       turn:owner && this.phase === 'human' && !this.active ? 'human' : 'read-only',
       lastEnd:this.lastEnd ?? null, response:this.response ?? null, ...details};
@@ -99,20 +101,15 @@ export class SocialTurns {
     if (!this.enabled || this.phase !== 'clydie' || this.pending || this.lease) {
       throw new ClientError(409,'Clydie is unavailable or playing with another visitor.');
     }
-    if (!this.hasCapacity()) throw new ClientError(507,'There is insufficient room to preserve an encounter.');
+    if (!this.hasCapacity()) throw new ClientError(507,this.capacityMessage ?? 'Shared play storage is unavailable.');
     this.pending = {owner, expires:this.clock()+this.rules.pendingMs, observedEpisode:this.episode.index};
     return {status:'pending'};
   }
 
   hasCapacity() {
-    if (!this.disk) return false;
-    const size = statSync(join(this.root,'lifetime.sqlite3')).size;
-    const evidence = this.disk.usedBytesBySocialEvidence ?? 0;
-    const filesystem = statfsSync(this.root);
-    const free = filesystem.bavail * filesystem.bsize;
-    return (size + evidence + this.rules.evidenceReserve <= this.rules.maxEvidence &&
-      this.disk.usedBytes + this.rules.evidenceReserve <= this.disk.limitBytes &&
-      free - this.rules.evidenceReserve >= this.disk.minFreeBytes);
+    if (!this.disk?.social) return false;
+    this.capacityMessage = capacityMessages[currentCapacity(this.root,this.db,this.disk)];
+    return !this.capacityMessage;
   }
 
   checkLease(owner, value, moving = true) {
@@ -213,7 +210,8 @@ export class SocialTurns {
     if (this.pending && !this.lease) {
       this.pending.deferred = this.pending.observedEpisode !== this.episode.index ||
         remaining < this.rules.autonomousBout * this.rules.gestures || commandBudget < 1024;
-      if (!this.pending.deferred && this.hasCapacity()) {
+      if (!this.pending.deferred && !this.hasCapacity()) this.pending = undefined;
+      if (this.pending && !this.pending.deferred) {
         const opened = this.clock();
         this.lease = {id:randomUUID(),secret:randomUUID(),owner:this.pending.owner,gestures:0,
           start:autonomous,opened,hard:opened+this.rules.encounterMs, idle:opened+this.rules.idleMs};
@@ -257,7 +255,10 @@ export class SocialTurns {
   primitive(evidence) {
     const active = this.active;
     if (!active) throw new Error('Human feedback has no durable request.');
-    const raw = JSON.stringify({schema:1, ...evidence, lineage:this.lineage, nonce:this.episode.nonce,
+    const {retinalBefore, retinalAfter, ...canonical} = evidence;
+    const frameHash = frame => frame == null ? null : hash(Buffer.from(frame,'base64'));
+    const raw = JSON.stringify({schema:2, ...canonical, retinalBeforeSha256:frameHash(retinalBefore),
+      retinalAfterSha256:frameHash(retinalAfter), lineage:this.lineage, nonce:this.episode.nonce,
       episode:this.episode.index, encounter:this.lease.id, gesture:active.id,
       beforeRevision:this.revision, afterRevision:`${this.episode.nonce}:${evidence.physicalIndex+1}`});
     const more = evidence.complete && active.offset+1 < active.actions.length;

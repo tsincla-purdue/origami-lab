@@ -1,9 +1,10 @@
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {test} from 'vitest';
 import {gesture,rules,SocialTurns} from './social-turns.mjs';
+import {bindingConstraint} from './social-storage.mjs';
 
 test('bounded path compilation keeps endpoints and accepts a single legal action', () => {
   const points = Array.from({length:128},(_,i) => ({x:i/128,y:1}));
@@ -71,4 +72,36 @@ test('scene pages are epoch-scoped and stop at the published motor boundary', ()
     turns.begin(2,250,{});
     assert.throws(() => turns.scene(epoch,0),{status:409});
   } finally { turns.db.close(); rmSync(scratch,{recursive:true,force:true}); }
+});
+
+test('the social, lifetime, free-space and working-space limits bind independently', () => {
+  const mib = 1024 ** 2;
+  const normal = {used:900*mib, limit:4096*mib, social:20*mib, socialLimit:4096*mib, free:5000*mib, minimum:1024*mib};
+  assert.equal(bindingConstraint(normal), null);
+  assert.equal(bindingConstraint({...normal,socialLimit:80*mib}), 'social');
+  assert.equal(bindingConstraint({...normal,limit:1100*mib}), 'lifetime');
+  assert.equal(bindingConstraint({...normal,free:1080*mib}), 'filesystem');
+  assert.equal(bindingConstraint({...normal,free:1100*mib}), 'working-space');
+});
+
+test('invitation counts only social SQLite pages and refreshes them after admission', () => {
+  const root = mkdtempSync(join(tmpdir(),'capacity-'));
+  const turns = new SocialTurns(root,'fixture');
+  try {
+    const db = turns.db;
+    db.exec('CREATE TABLE ledger (data BLOB); INSERT INTO ledger VALUES (zeroblob(1048576)); CREATE TABLE social_primitives (data BLOB)');
+    const bytes = statSync(join(root,'lifetime.sqlite3')).size;
+    const mib = 1024 ** 2;
+    turns.begin(5,1000,{usedBytes:bytes, limitBytes:4096*mib, minFreeBytes:0, social:{
+      pinnedEvidenceBytes:0, detailedSpecimenBytes:0, databaseAndSidecarsBytes:bytes, limitBytes:64*mib+8192,
+    }});
+    assert.equal(turns.invite('first').status, 'pending');
+    turns.pending = undefined;
+    db.exec('INSERT INTO social_primitives VALUES (zeroblob(32768))');
+    assert.throws(() => turns.invite('second'), error => error.status === 507 && /archive is full/.test(error.message));
+    assert.equal(turns.publicState('second').canInvite, false);
+  } finally {
+    turns.db.close();
+    rmSync(root,{recursive:true,force:true});
+  }
 });

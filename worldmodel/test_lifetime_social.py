@@ -12,7 +12,7 @@ from .continual_lifetime import Lifetime
 from .lifetime_experience import behavior
 from .lifetime_longitudinal import Window
 from .lifetime_social import (INDEX, Catalogue, SOCIAL_SCHEMA, action_key, autonomous_segments, distance,
-                              intervention_log, publish_social, reconcile, retrieval_specimen, retrieval_statistics)
+                              publish_social, reconcile, retrieval_specimen, retrieval_statistics)
 from .train_temporal import pack_batch, short_paths
 
 
@@ -116,10 +116,6 @@ class SocialLearningTests(unittest.TestCase):
         self.assertEqual(result, {"queries": 4, "queriesWithOffers": 3, "overlappingOffers": 3, "exclusiveOffers": 3,
                                   "randomExclusiveSelections": 1, "informationGainExclusiveSelections": 1,
                                   "overlappingSelections": 0, "milliseconds": 0, "distinctExclusiveEntries": 1})
-        human = {"source": "human", "context": {"mode": "dragging"}, "forecast": "retained"}
-        log = {"decisions": [{"decision": 0, "socialRetrieval": offers}, human]}
-        self.assertEqual(intervention_log(log), {"decisions": [{"decision": 0}, human]})
-        self.assertEqual(log["decisions"][0]["socialRetrieval"], offers)
         anchor = 1_000_000
         samples = [value for start in range(anchor, anchor + 1_100_000, 250)
                    if (value := retrieval_specimen(anchor, start, start + 250))]
