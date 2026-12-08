@@ -40,6 +40,7 @@ def package(root, bundle, snapshot, report, consumed, checks, mode):
         if not report["inputFingerprints"] or not report["originalConfiguration"]:
             raise ValueError("A research export requires the recorded input fingerprints and configuration.")
         paths.update(consumed)
+        paths.update(report["pinnedSocialEvidence"])
         shutil.copyfile(snapshot, lifetime / "lifetime.sqlite3")
     for name in sorted(paths):
         source = (root / name).resolve()
@@ -48,8 +49,9 @@ def package(root, bundle, snapshot, report, consumed, checks, mode):
         target = lifetime / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-        if name in consumed and fingerprint(target) != consumed[name]:
-            raise ValueError(f"Observation changed after it was read: {name}")
+        digest = consumed.get(name) or report["pinnedSocialEvidence"].get(name)
+        if digest and fingerprint(target) != digest:
+            raise ValueError(f"Observation disagrees with its recorded hash: {name}")
     if not verify_specimens(lifetime)["ok"]:
         raise ValueError("Specimen copies disagree with their retained manifests.")
     write_json(bundle / "specimen-check.json", checks)
@@ -62,7 +64,7 @@ def package(root, bundle, snapshot, report, consumed, checks, mode):
             "ledgerSha256": fingerprint(lifetime / "lifetime.sqlite3"),
             "consumedFilesRelativeToLifetime": consumed,
             **{key: report[key] for key in ("committedDecisions", "committedGeneration",
-                "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery")},
+                "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery", "lineage")},
         })
     write_json(bundle / "export-manifest.json", manifest)
     with (bundle / "SHA256SUMS").open("w", encoding="utf-8") as stream:

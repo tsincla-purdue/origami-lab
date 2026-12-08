@@ -14,6 +14,7 @@ import torch
 
 from . import checkpoint
 from .bayes_init import fingerprint
+from .lifetime_social import publish_social, reconcile
 from .lifetime_extension import append_recovery, pending_anchor_recoveries, record_anchor_fallback
 
 KIND = "clydie-wm-developmental-lifetime"
@@ -121,6 +122,13 @@ class Store:
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger'").fetchone() is not None
         if self.initialized:
             self.scan()
+        manifest = self.root / "lineage.json"
+        if manifest.is_file():
+            self.lineage = json.loads(manifest.read_bytes())
+            if self.index < self.lineage["anchor"]["generation"]:
+                raise ValueError("Recovery would cross the fork anchor. Restore this lineage from its verified backup.")
+        else:
+            self.lineage = None
 
     def prepare(self):
         """Repair mutable views only after the caller validates the inputs and plan."""
@@ -137,6 +145,7 @@ class Store:
                 self.db.execute("BEGIN IMMEDIATE")
                 record_anchor_fallback(self.db, self.index, self.recovery_errors)
                 self.db.execute("DELETE FROM ledger WHERE idx > ?", (self.index,))
+                reconcile(self.db, self.index)
         self.pending_anchors = pending_anchor_recoveries(self.db, self.index + 1)
         self.repair_stream()
         self.collect()
@@ -204,6 +213,7 @@ class Store:
         raw = json_bytes(record)
         with self.db:
             self.db.execute("INSERT INTO ledger VALUES (?, ?, ?)", (index, digest, raw))
+            publish_social(self.db, index, record)
             for anchor in self.pending_anchors:
                 append_recovery(self.db, {
                     "event": "anchorRegenerated", "authorizationSequence": anchor["authorizationSequence"],
@@ -272,7 +282,7 @@ class Store:
                 shutil.rmtree(path)
 
     def usage(self):
-        used, seen = 0, set()
+        used, social, seen = 0, 0, set()
         for file in self.root.rglob("*"):
             if file.is_file():
                 stat = file.stat()
@@ -280,9 +290,11 @@ class Store:
                 if key not in seen:
                     seen.add(key)
                     used += stat.st_size
+                    if file.is_relative_to(self.root / "social-evidence"):
+                        social += stat.st_size
         self.disk_measurement = {"usedBytes": used, "freeBytes": shutil.disk_usage(self.root).free,
                                  "limitBytes": self.config["storageBytes"], "minFreeBytes": self.config["minFreeBytes"],
-                                 "measuredAtGeneration": self.index}
+                                 "measuredAtGeneration": self.index, **({"usedBytesBySocialEvidence": social} if self.lineage else {})}
         return self.disk_measurement
 
     def reported_usage(self):

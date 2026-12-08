@@ -18,3 +18,5 @@ runs/clydie/
 runs/worldmodel/
 .venv/
 __pycache__/
+
+.social-build/

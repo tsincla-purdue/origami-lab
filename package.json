@@ -21,9 +21,12 @@
     "worldmodel:compare-development": "npm run worldmodel:build && node scripts/compare-development.mjs",
     "worldmodel:spatial-diagnostic": "npm run worldmodel:build && node scripts/spatial-diagnostic.mjs",
     "worldmodel:spatial-smoke": "npm run worldmodel:build && node scripts/spatial-smoke.mjs",
-    "worldmodel:smoke": "npm run worldmodel:build && node scripts/smoke-worldmodel.mjs"
+    "worldmodel:smoke": "npm run worldmodel:build && node scripts/smoke-worldmodel.mjs",
+    "social:build": "node scripts/build-social.mjs"
   },
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "devDependencies": {
     "@playwright/test": "1.57.0",
     "typescript": "^6.0.3",

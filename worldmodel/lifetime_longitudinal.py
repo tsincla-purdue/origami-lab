@@ -19,6 +19,7 @@ from urllib.parse import quote
 from .lifetime_experience import GAIN_EDGES, MOTOR_OBSERVATIONS, selected_gain_histogram
 from .lifetime_export import package, source_revision, write_json
 from .lifetime_extension import history, recovery_history
+from .lifetime_social import verification_files
 from .lifetime_specimens import PERIODIC, PERIODIC_INTERVAL, PERIODIC_OFFSETS, SPECIMEN_FILES, selection, verify_specimens
 
 
@@ -147,9 +148,16 @@ class Window:
         self.configuration_counts = Counter()
         self.sequences = {width: SequenceCounts() for width in MOTOR_GRIDS}
         self.max_decisions = start
+        self.source_counts, self.uptake, self.source_pairs = Counter(), Counter(), {}
+        self.sources_material = defaultdict(Counter)
+        self.social_examples = {}
+        self.try_ids = set()
 
     def add(self, row, trajectory, projected):
         n = row["completed"]
+        self.add_source(row)
+        if row.get("social", {}).get("sourceCounts", {}).get("human") or row.get("social", {}).get("gestures"):
+            trajectory, projected = None, None
         self.episodes += 1
         self.completed += n
         merge_pairs(self.metrics, row["prospective"])
@@ -196,6 +204,37 @@ class Window:
             self.raw_counts["episodesWithoutProjection"] += 1
         if histogram is not None:
             self.gain_bins.update(dict(enumerate(histogram)))
+
+    def add_source(self, row):
+        social = row.get("social")
+        if social is None:
+            self.source_counts["solitaryUnstratified"] += row["completed"]
+            self.uptake["physicalCompleted"] += row["completed"]
+            return
+        self.source_counts.update(social["sourceCounts"])
+        for key in ("physicalCompleted", "physicalExecuted", "gestures"):
+            self.uptake[key] += social[key]
+        if social["encounters"]:
+            self.social_examples.setdefault("firstEncounterEpisode", {"episode": row["episode"],
+                                             "evidence": social.get("evidence", {}).get("directory")})
+        if "human" not in social["sourceCounts"]:
+            self.uptake["humanFreeEpisodes"] += 1
+        self.uptake["encounters"] += len(social["encounters"])
+        self.uptake["encounterMilliseconds"] += sum(entry["elapsedMs"] for entry in social["encounters"])
+        self.uptake["eligibleTrainingSegments"] += len(social["autonomousSegments"])
+        for source, pair in social["prospectiveBySource"].items():
+            merge_pairs(self.source_pairs.setdefault(source, {}), pair)
+        for source, events in social["acceptedTransformations"].items():
+            self.sources_material[source].update(events)
+        for decision in social["retrieval"]:
+            self.uptake["retrievalQueries"] += 1
+            self.uptake["eligibleRecords"] += decision["eligibleRecords"]
+            self.uptake["deduplicatedRecords"] += decision["deduplicatedRecords"]
+            for offer in decision["offers"]:
+                self.uptake["overlappingOffers" if offer["nativeOverlap"] else "exclusiveOffers"] += 1
+                if offer["selected"] and not offer["nativeOverlap"]:
+                    self.uptake["randomExclusiveTrials" if decision["randomExploration"] else "intrinsicExclusiveTrials"] += 1
+                    self.try_ids.add(offer["catalogueId"])
 
     def add_motor(self, host):
         self.raw_counts["canonicalMotorEpisodes"] += 1
@@ -297,7 +336,12 @@ class Window:
                                      "projectedEpisodes": self.raw_counts["projectedEpisodes"],
                                      **self.raw_counts},
                 "sequences": {str(size): seq.result() for size, seq in self.sequences.items()},
-                "costs": dict(self.costs)}
+                "costs": dict(self.costs),
+                "sourceStrata": {"completed": dict(self.source_counts),
+                    "prospective": {source: predictions(pair) for source, pair in self.source_pairs.items()},
+                    "acceptedTransformations": {s: dict(events) for s, events in self.sources_material.items()},
+                    "observations": dict(self.uptake), "uniqueExclusiveEntriesTried": len(self.try_ids),
+                    "prespecifiedExamples": self.social_examples}}
 
 
 class MatchedBehavior:
@@ -391,6 +435,8 @@ def inventory(root):
 def collect(db, root, size, inputs=None):
     inputs = inputs if inputs is not None else AnalysisFiles(root)
     status = inputs.read("status.json") or {}
+    lineage = inputs.read("lineage.json")
+    entry_trials = {}
     extension_records = history(db)
     config = status.get("configuration") or {}
     if extension_records:
@@ -426,9 +472,24 @@ def collect(db, root, size, inputs=None):
             continue
         total = row["decisions"]
         first = total - row["completed"]
+        if social := row.get("social"):
+            for decision in social["retrieval"]:
+                for offer in decision["offers"]:
+                    if not offer["selected"] or offer["nativeOverlap"]:
+                        continue
+                    trial = entry_trials.setdefault(offer["catalogueId"], {"firstEpisode": index, "lastEpisode": index,
+                        "firstAutonomousDecision": decision.get("autonomousIndex"),
+                        "intrinsic": 0, "random": 0, "laterEpisodeTrials": 0, "contextModes": set()})
+                    trial["lastEpisode"] = index
+                    trial["laterEpisodeTrials"] += index > trial["firstEpisode"]
+                    trial["random" if decision["randomExploration"] else "intrinsic"] += 1
+                    trial["contextModes"].add(decision["context"]["mode"])
         paths = artifact_paths(root, row)
         marks = set(milestones) | set((row.get("diagnostic") or {}).get("milestones", []))
-        if reasons := selection(index, first, total, sorted(marks)):
+        reasons = selection(index, first, total, sorted(marks))
+        if row.get("social") and not row["social"]["gestures"] and first % 10_000 == 0:
+            reasons.append(f"socialHumanFree:{first}")
+        if reasons:
             files = {name: str(path.relative_to(root)) for name in (*SPECIMEN_FILES, "manifest.json")
                      if (path := next((base / name for base in paths if (base / name).is_file()), None))}
             specimens.append({"episode": index, "decisions": total, "selection": reasons,
@@ -473,6 +534,9 @@ def collect(db, root, size, inputs=None):
             "diagnostics": diagnostics, "specimens": specimens, "baseline": baseline,
             "originalConfiguration": original, "configurationView": config, "inputFingerprints": status.get("inputs"),
             "extensions": extension_records, "anchorRecovery": recovery_history(db),
+            "lineage": lineage, "pinnedSocialEvidence": verification_files(db),
+            "exclusiveTrials": {identity: {**trial, "contextModes": sorted(trial["contextModes"])}
+                                for identity, trial in entry_trials.items()},
             "resources": {**inventory(root),
                 "statusGeneration": status.get("checkpointGeneration"),
                 "runtimePeakResidentBytes": status.get("workerPeakResidentBytes"), "runtimeDiskView": status.get("disk")},
@@ -564,6 +628,7 @@ label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 <p>{matched_note}</p>{"".join(matched_rows) or "<p>No prespecified observation slot has been reached.</p>"}
 <h2>Independent diagnostic batteries</h2>{"".join(diagnostics) or "<p>No committed diagnostic reports are available.</p>"}
 <h2>Developmental specimens</h2><ul>{"".join(specimens)}</ul>
+<h2>Social lineage</h2><pre>{render({"lineage": report["lineage"], "exclusiveTrials": report["exclusiveTrials"]})}</pre>
 <h2>Configuration and extension history</h2><pre>{render({k: report[k] for k in (
     "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery")})}</pre>
 <h2>Computational costs and storage</h2><pre>{render(report["resources"])}</pre>

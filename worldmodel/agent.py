@@ -182,6 +182,16 @@ class Agent:
             action["at"] = at
         return action
 
+    def score_bayesian(self, actions, predictor_inputs):
+        features = self.features(self.state[0].expand(len(actions), -1), predictor_inputs)
+        q, ig, progress = self.bayes.scores(features)
+        contexts = [context_signature(self.motor, self.mode, self.sense, action, self.motor_bin,
+                                      self.intensity_bin) for action in actions]
+        counts = [self.familiarity[context] for context in contexts]
+        habituated = ig / (1 + torch.tensor(counts, dtype=ig.dtype)).pow(self.alpha)
+        scores = {INFORMATION_GAIN: ig, LEARNING_PROGRESS: progress, HABITUATED: habituated}[self.mechanism]
+        return (features, q, ig, progress, habituated, scores), contexts, counts
+
     @torch.no_grad()
     def decide(self):
         if self.pending is not None:
@@ -208,14 +218,25 @@ class Agent:
                                 if self.visuotactile else torch.cat((motors, queries), dim=-1))
             spatial_log = {"queryMilliseconds": (perf_counter() - started) * 1000, "epoch": self.spatial.epoch,
                            "traceCells": self.spatial.trace.size, "manipulationCells": self.spatial.manipulation.size}
+        retrieval = {}
+        native = len(actions)
         if self.bayes:
-            features = self.features(states, predictor_inputs)
-            q, ig, progress = self.bayes.scores(features)
-            contexts = [context_signature(self.motor, self.mode, self.sense, action, self.motor_bin,
-                                          self.intensity_bin) for action in actions]
-            counts = [self.familiarity[context] for context in contexts]
-            habituated = ig / (1 + torch.tensor(counts, dtype=ig.dtype)).pow(self.alpha)
-            scores = {INFORMATION_GAIN: ig, LEARNING_PROGRESS: progress, HABITUATED: habituated}[self.mechanism]
+            values, contexts, counts = self.score_bayesian(actions, predictor_inputs)
+            source = getattr(self, "social_catalogue", None)
+            if source is not None:
+                extra, retrieval = source.propose(self, actions)
+                if extra:
+                    extra_motors = torch.stack([action_tensor(action) for action in extra])
+                    touch = torch.from_numpy(self.spatial.query(extra))
+                    inputs = self.model.candidate_inputs(extra_motors, touch, self.retina,
+                                                         self.visual_field, self.motor_tensor)
+                    extra_values, extra_contexts, extra_counts = self.score_bayesian(extra, inputs)
+                    values = [torch.cat((x, y)) for x, y in zip(values, extra_values, strict=True)]
+                    actions += extra
+                    motors = torch.cat((motors, extra_motors))
+                    contexts += extra_contexts
+                    counts += extra_counts
+            features, q, ig, progress, habituated, scores = values
         else:
             predictions = ensemble_predictions(self.heads, states, predictor_inputs)
             scores = disagreement(predictions)
@@ -254,6 +275,13 @@ class Agent:
                         "informationGain": ig[i].item(), "expectedLearningProgress": progress[i].item(),
                         "familiarityCount": counts[i], "adjustedCuriosityScore": habituated[i].item()}
             log["selectedCandidate"] = candidate_log(index)
+            if retrieval:
+                order = sorted(range(len(actions)), key=lambda i: (-scores[i].item(), i))
+                for offer in retrieval["offers"]:
+                    i = offer["candidateIndex"]
+                    offer.update(candidate_log(i), rank=order.index(i) + 1, selected=actions[i] == actions[index])
+                log["socialRetrieval"] = {**retrieval, "nativeCandidates": native, "totalCandidates": len(actions),
+                                          "exclusiveSelection": index >= native}
             log["sensorimotorContext"] = contexts[index]
             if self.log_mode == "full":
                 log["candidates"] = [candidate_log(i) for i in range(len(actions))]
@@ -270,7 +298,7 @@ class Agent:
                 candidate["proposalGenerator"] = "primitive" if k < primitive_count else "motor-model"
         return actions[index], log
 
-    def observe(self, action, observation, complete=True, visual=None):
+    def observe(self, action, observation, complete=True, visual=None, *, learn=True):
         if self.pending is None or self.pending.action != action:
             raise ValueError("Feedback does not match the outstanding motor choice.")
         if (visual is not None) != (self.visuotactile and complete):
@@ -304,21 +332,22 @@ class Agent:
                     self.bout_left = self.bout_left - 1 if complete and active else 0
         self.motor, self.mode = observation["motor"], observation["handMode"]
         self.sense = observation["readings"][-1]["sense"]
-        for reading in observation["readings"]:
-            sense = reading["sense"]
-            if sense["contact"] or sense["proximity"] > 0:
-                xy = sense["motor"]
-                key = tuple(round(xy[axis] * 100) for axis in ("x", "y"))
-                if key not in self.locations and len(self.locations) >= 512:
-                    del self.locations[next(iter(self.locations))]
-                self.locations[key] = xy.copy()
+        if learn:
+            for reading in observation["readings"]:
+                sense = reading["sense"]
+                if sense["contact"] or sense["proximity"] > 0:
+                    xy = sense["motor"]
+                    key = tuple(round(xy[axis] * 100) for axis in ("x", "y"))
+                    if key not in self.locations and len(self.locations) >= 512:
+                        del self.locations[next(iter(self.locations))]
+                    self.locations[key] = xy.copy()
         result = {"complete": complete}
         if self.spatial_model is not None:
             result.update(sensoryReadings=len(observation["readings"]), sensoryTokens=len(encoded.tokens),
                           spatialEpochAfter=self.spatial.epoch)
         if self.log_mode == "full":
             result["stateAfter"] = self.state.flatten().tolist()
-        if not complete:
+        if not complete or not learn:
             return result
         self.executed += 1
         result["predictionLoss"] = (proposal.prediction - target).square().mean().item()
@@ -452,6 +481,9 @@ def serve(agent, extension=None):
         elif kind == "choose":
             fields(message, common)
             response["action"], response["log"] = agent.decide()
+        elif kind == "human" and getattr(agent, "social_catalogue", None) is not None:
+            fields(message, (*common, "action"))
+            response["log"] = agent.prepare_human(message["action"])
         elif kind == "observe":
             fields(message, (*common, "action", "observation", "complete"), ("visual",))
             action_tensor(message["action"])

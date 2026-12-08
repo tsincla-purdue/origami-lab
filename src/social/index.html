@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Shared paper · Clydie</title>
+  <link rel="stylesheet" href="/pilot.css">
+  <script type="module" src="/pilot.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Shared paper</h1><output id="status" aria-live="polite">Connecting</output></header>
+    <form id="login" hidden>
+      <label for="secret">Pilot access key</label>
+      <input id="secret" type="password" autocomplete="off" required>
+      <button>Sign in</button>
+    </form>
+    <section aria-label="Live paper" id="play" hidden>
+      <div class="workspace">
+        <canvas id="sheet" width="720" height="720" aria-label="Live sheet and hand"></canvas>
+        <aside>
+          <div id="turn">
+            <button id="invite">Invite Clydie to play</button>
+            <button id="leave" hidden>Leave turn</button>
+          </div>
+          <dl><div><dt>Hand</dt><dd id="hand">—</dd></div><div><dt>Human moves left</dt><dd id="moves">—</dd></div></dl>
+          <fieldset id="actions" disabled>
+            <legend>Gesture</legend>
+            <label><input name="mode" type="radio" value="drag" checked> Drag</label>
+            <label><input name="mode" type="radio" value="trace"> Trace</label>
+            <div class="primitives">
+              <button type="button" data-action="release">Release</button>
+              <button type="button" data-action="mark">Mark</button>
+              <button type="button" data-action="flip">Flip</button>
+              <button type="button" data-action="unfold">Unfold</button>
+            </div>
+          </fieldset>
+          <p id="feedback" aria-live="polite"></p>
+        </aside>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

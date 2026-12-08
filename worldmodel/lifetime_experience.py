@@ -7,9 +7,9 @@ from hashlib import sha256
 
 import torch
 
-from .agent import Agent
+from .agent import Agent, Proposal
 from .evaluate_temporal import mode_metrics, tactile_metrics, visual_metrics
-from .observation import Encoded, Grounded
+from .observation import Encoded, Grounded, action_tensor
 from .spatial_dataset import SpatialEpisode, prepare_episode
 from .spatial_sensory import TARGETS, extract_targets
 from .temporal import Belief
@@ -47,7 +47,7 @@ def rates(records):
             for group, data in records.items()}
 
 
-def summary_metrics(predictions, projected, scenes, transforms, availability):
+def summary_metrics(predictions, projected, scenes, transforms, availability, keep=None):
     report = {}
     last = scenes[0]
     for i, (row, pair) in enumerate(zip(projected, predictions, strict=True)):
@@ -71,6 +71,8 @@ def summary_metrics(predictions, projected, scenes, transforms, availability):
             group.append("withoutVision")
         group.extend(event for event in ("grip-acquired", "grip-failed", "snap-acquired", "snap-lost", "resistance")
                      if event in events)
+        if keep is not None and not keep[i]:
+            continue
         values = {name: [1, value, pair[1][name]] for name, value in pair[0].items()}
         merge_metrics(report, {key: values for key in group})
     return report
@@ -92,6 +94,8 @@ class PairedAgent(Agent):
             self.on_episode_start()
         self.online, self.experience, self.errors, self.choices, self.sealed = [], [], [], [], []
         self.prequential_trace = []
+        self.sources = []
+        self.pending_source = "autonomous-native"
         self.retinal = sha256()
         self.forecast_digest = sha256()
         self.selected = None
@@ -100,6 +104,9 @@ class PairedAgent(Agent):
         self.record_retina(visual)
         self.initial = observation
         self.beliefs = [self.actual_belief()] * 2
+        catalogue = getattr(self, "social_catalogue", None)
+        if catalogue is not None:
+            catalogue.reload()
 
     def record_retina(self, visual):
         self.retinal.update(base64.b64decode(visual, validate=True))
@@ -125,6 +132,25 @@ class PairedAgent(Agent):
     @torch.no_grad()
     def decide(self):
         action, log = super().decide()
+        self.pending_source = ("autonomous-retrieved" if log.get("socialRetrieval", {}).get("exclusiveSelection")
+                               else "autonomous-native")
+        self.seal(action)
+        return action, log
+
+    @torch.no_grad()
+    def prepare_human(self, action):
+        if self.pending is not None:
+            raise ValueError("A motor choice is already awaiting execution.")
+        self.pending_source = "human"
+        self.human_learning_before = (self.executed, self.bayes.count, self.familiarity.copy(), self.locations.copy())
+        self.pending = Proposal(action, action_tensor(action), None, 0.)
+        hashes, forecasts = self.seal(action)
+        return {"selectedAction": action, "source": "human", "context": self.social_catalogue.context(self),
+                "forecastSha256": dict(zip(PREDICTORS, hashes, strict=True)), "forecast": [
+                    {"tactile": f.tactile.tolist(), "visual": f.visual.tolist(),
+                     "field": f.belief.field.tolist(), "modeLogits": f.mode_logits.tolist()} for f in forecasts]}
+
+    def seal(self, action):
         touch = torch.from_numpy(self.spatial.query([action]))
         forecasts = [model.transition(belief, self.pending.motor[None], touch)
                      for model, belief in zip(self.temporal_models, self.beliefs, strict=True)]
@@ -135,20 +161,28 @@ class PairedAgent(Agent):
                 digest.update(value.contiguous().numpy().tobytes())
             hashes.append(digest.hexdigest())
         self.selected = (action, touch[0], forecasts, hashes)
-        return action, log
+        return hashes, forecasts
 
     @torch.no_grad()
     def observe(self, action, observation, complete=True, visual=None):
         if self.selected is None or self.selected[0] != action:
             raise ValueError("No paired prequential forecast exists for the selected action.")
         _, touch, forecasts, hashes = self.selected
-        result = super().observe(action, observation, complete, visual)
+        source = self.pending_source
+        result = super().observe(action, observation, complete, visual, learn=source != "human")
         self.selected = None
+        if source == "human":
+            before = self.human_learning_before
+            if before != (self.executed, self.bayes.count, self.familiarity, self.locations):
+                raise RuntimeError("Human observation changed an autonomous learning counter or familiarity.")
+            result["learningBoundary"] = {"autonomousDecisions": self.executed, "posteriorObservations": self.bayes.count,
+                                          "familiarityObservations": sum(self.familiarity.values())}
         if not complete:
             return result
         self.record_retina(visual)
         row = {"decision": len(self.experience), "action": action, "next": observation}
         self.experience.append(row)
+        self.sources.append(source)
         sensed, applicable = extract_targets(row)
         observation = self.online[-1]
         mode = observation["motor"][None, 2:].argmax(-1)
@@ -182,6 +216,8 @@ class PairedAgent(Agent):
             self.beliefs = [Belief(actual.h, model.correct(f.belief.field, actual.h, observation["tactile"][None],
                             actual.motor), actual.motor, actual.observed)
                             for model, f in zip(self.temporal_models, forecasts, strict=True)]
+        if source == "human":
+            result["postContext"] = self.social_catalogue.context(self)
         return result
 
 

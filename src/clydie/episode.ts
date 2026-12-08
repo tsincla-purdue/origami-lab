@@ -101,7 +101,7 @@ type Decision = {
   view: View; raw?: string; generatedTokens?: number; choice?: Choice; error?: string; noOpReason?: TactileNoOpReason;
   responseMetadata?: Record<string, unknown>;
   providerResponse?: {body: string; truncated: boolean};
-  motorStart: number; motorCount: number;
+  motorStart: number; motorCount: number; source?: 'human';
 };
 type Ending = 'motor-limit' | 'decision-limit' | 'duration' | 'model-timeout' | 'provider-error' | 'host-stop' | 'agent-stop';
 const nativeMemoryPolicy = {...memoryPolicy, rejectedProse: 'truncate-before-observations'} as const;
@@ -116,6 +116,16 @@ export interface Episode {
 export type MotorReading = {sense: ReturnType<typeof observe>; handMode: View['handMode']};
 export type DecisionReadings = {
   decisionIndex: number; action: Action; readings: MotorReading[]; complete: boolean;
+  motorEvidence?: Entry[];
+};
+export type SharedBoundary = {
+  paper: ReturnType<TactileSession['appearance']>;
+  motor: Point; handMode: View['handMode']; remaining: number; commandBudget: number;
+  physical: number; autonomous: number;
+};
+export type SharedPlay = {
+  before(boundary: SharedBoundary, signal: AbortSignal): Promise<Action | undefined>;
+  forecast(action: Action, signal: AbortSignal): Promise<void>;
 };
 export type AppearanceObserver = (appearance: ReturnType<TactileSession['appearance']>, result?: DecisionReadings) => void;
 
@@ -132,7 +142,7 @@ function nextStopStatus(choice: Choice, previous: StopStatus | undefined, confir
 
 export async function runEpisode(controller: Controller, options: Partial<Settings> = {},
   initial = createExperiment(), signal?: AbortSignal,
-  onReadings?: (result: DecisionReadings) => void, onAppearance?: AppearanceObserver): Promise<Episode> {
+  onReadings?: (result: DecisionReadings) => void, onAppearance?: AppearanceObserver, shared?: SharedPlay): Promise<Episode> {
   const config = settings(options);
   const mode = interactionMode(controller.metadata);
   const exploration = explorationMode(controller.metadata.explorationMode, mode);
@@ -161,10 +171,17 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   }
 
   let ending: Ending | undefined;
+  let autonomous = 0;
   while (!(ending = hostLimit())) {
-    if (decisions.length >= config.maxDecisions) { ending = 'decision-limit'; break; }
+    if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
+    const human = shared && await shared.before({paper: session.appearance(), motor: memory.motor, handMode: memory.handMode,
+      remaining: config.maxDecisions - autonomous, commandBudget: config.maxCommands - log.length,
+      physical: decisions.length, autonomous}, signal ? AbortSignal.any([duration, signal]) : duration);
+    if ((ending = hostLimit())) break;
     const decision: Decision = {view: memory.view(correction), motorStart: log.length, motorCount: 0};
     decisions.push(decision);
+    if (human) decision.source = 'human';
+    else autonomous++;
     const requested = performance.now();
     const requestDeadline = requested + config.timeoutMs;
     const timeout = AbortSignal.timeout(config.timeoutMs);
@@ -176,8 +193,11 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
         request.addEventListener('abort', rejectOnAbort, {once: true});
       });
       // Controllers receive a detached observation. Session, host history and diagnostics stay here.
-      const reply = await Promise.race([controller.decide(structuredClone(decision.view), request, structuredClone(turns),
-        input => { decision.responseMetadata = structuredClone(input); }), cancelled]);
+      const input: ReturnType<Controller['decide']> = human && shared
+        ? shared.forecast(human, request).then(() => ({raw: JSON.stringify(human)}))
+        : controller.decide(structuredClone(decision.view), request, structuredClone(turns),
+          metadata => { decision.responseMetadata = structuredClone(metadata); });
+      const reply = await Promise.race([input, cancelled]);
       decision.raw = reply.raw;
       decision.generatedTokens = reply.generatedTokens;
       if (reply.responseMetadata) decision.responseMetadata = reply.responseMetadata;
@@ -226,7 +246,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     if ((onReadings || onAppearance) && readings.length) {
       const action: Action = 'at' in choice ? {action: choice.action, at: choice.at} : {action: choice.action};
-      const result = {decisionIndex: decisions.length - 1, action, readings, complete};
+      const result = {decisionIndex: decisions.length - 1, action, readings, complete,
+        ...(human && {motorEvidence: log.slice(decision.motorStart)})};
       if (complete) onAppearance?.(session.appearance(), structuredClone(result));
       onReadings?.(structuredClone(result));
     }
@@ -268,8 +289,10 @@ export function replayEpisode(record: Episode | HistoricalEpisode,
   const {trajectory} = record;
   if (trajectory.truncated || record.overflow.length) return {status: 'incomplete' as const};
   const config = settings(record.settings);
+  const humanDecisions = record.version === 1 ? 0 : record.decisions.filter(d => d.source === 'human').length;
   if (trajectory.pixelsPerUnit !== config.pixelsPerUnit || trajectory.entries.length > config.maxCommands ||
-      record.decisions.length > config.maxDecisions) throw new Error('Trajectory exceeds recorded settings.');
+      humanDecisions > (record.version === 1 ? 0 : config.maxCommands) ||
+      record.decisions.length - humanDecisions > config.maxDecisions) throw new Error('Trajectory exceeds recorded settings.');
   if (![1, 2, 3].includes(trajectory.version)) throw new Error('Unsupported tactile trajectory.');
   if (record.version === 1 && onAppearance) throw new Error('Visual replay needs decision-level motor actions.');
   const session = createTactileSession(initial, {pixelsPerUnit: config.pixelsPerUnit, sensoryVersion: trajectory.version});
