@@ -24,7 +24,9 @@ async function request(path, body) {
 
 function draw() {
   ink.clearRect(0,0,canvas.width,canvas.height);
-  for (const face of displayedFaces) {
+  const creaseView = byId('crease').checked;
+  const faces = creaseView ? [{gray:221,polygon:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]}] : displayedFaces;
+  for (const face of faces) {
     const [first,...rest] = face.polygon.map(screen);
     ink.beginPath();
     ink.moveTo(...first);
@@ -39,13 +41,21 @@ function draw() {
       ink.beginPath(); ink.arc(...screen(mark),3,0,Math.PI*2); ink.fillStyle='#415443'; ink.fill();
     }
   }
+  if (creaseView) {
+    ink.setLineDash([5,5]);
+    ink.strokeStyle='#546152';
+    for (const {a,b} of state?.creases ?? []) {
+      ink.beginPath(); ink.moveTo(...screen(a)); ink.lineTo(...screen(b)); ink.stroke();
+    }
+    ink.setLineDash([]);
+  }
   if (drawing) {
     ink.beginPath();
     ink.moveTo(...screen(drawing.points[0]));
     for (const p of drawing.points.slice(1)) ink.lineTo(...screen(p));
     ink.lineWidth=4; ink.strokeStyle='#426e61'; ink.stroke();
   }
-  if (state?.motor) {
+  if (state?.motor && !creaseView) {
     ink.beginPath(); ink.arc(...screen(state.motor),8,0,Math.PI*2);
     ink.fillStyle=state.turn === 'human' ? '#955332' : '#245545';
     ink.fill();
@@ -70,6 +80,8 @@ function render() {
   byId('hand').textContent = state.handMode ?? '—';
   byId('moves').textContent = state.remainingGestures ?? '—';
   byId('invite').disabled = !state.canInvite || busy;
+  if (state.turn === 'human') byId('crease').checked = false;
+  byId('crease').disabled = state.turn === 'human';
   byId('actions').disabled = state.turn !== 'human' || busy;
   byId('leave').hidden = !state.lease;
   canvas.dataset.turn = state.turn;
@@ -102,6 +114,7 @@ byId('login').addEventListener('submit',async event => {
   catch (error) { byId('status').value=error.message; }
   finally { byId('secret').value=''; }
 });
+byId('crease').addEventListener('change',draw);
 byId('invite').addEventListener('click',() => mutate('invite',{episode:state.episode,revision:state.inviteRevision,id:crypto.randomUUID()}));
 byId('leave').addEventListener('click',() => mutate('relinquish',{...sheetKey(),id:crypto.randomUUID()}));
 for (const button of document.querySelectorAll('[data-action]')) {

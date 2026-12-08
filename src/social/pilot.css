@@ -27,3 +27,5 @@ fieldset label { display: inline-block; padding: .25rem; }
 #feedback { margin-bottom: 0; overflow-wrap: anywhere; }
 #login input { margin: .5rem; }
 @media (max-width: 720px) { .workspace { grid-template-columns: minmax(0, 1fr); } }
+
+.crease-toggle { display: block; margin-bottom: .8rem; }

@@ -47,13 +47,16 @@ def inspect(root, args, inputs):
         store.db.close()
 
 
+BACKUP_METADATA = {".writer.lock", "backup-manifest.json", "parent.env", "parent-package-lock.json"}
+
+
 def files(root):
     result = {}
     for path in root.rglob("*"):
         name = path.relative_to(root).as_posix()
         if path.is_symlink():
             raise ValueError(f"Fork source contains a symlink: {name}")
-        if path.is_file() and name != ".writer.lock":
+        if path.is_file() and name not in BACKUP_METADATA:
             result[name] = {"bytes": path.stat().st_size, "sha256": fingerprint(path)}
     return result
 
@@ -81,18 +84,60 @@ def publish(source, destination):
     sync_directory(destination.parent)
 
 
+def restore_backup(args):
+    if (args.destination.is_relative_to(args.backup) or args.backup.is_relative_to(args.destination)
+            or not args.destination.parent.is_dir()):
+        raise ValueError("Restore to an unused, independent destination directory.")
+    with writer_lock(args.backup.parent / f".{args.backup.name}.backup.lock"), writer_lock(
+            args.destination.parent / f".{args.destination.name}.fork.lock"):
+        if os.path.lexists(args.destination):
+            raise FileExistsError("Use an unused restore destination.")
+        manifest = json.loads((args.backup / "backup-manifest.json").read_bytes())
+        expected, anchor = manifest["files"], manifest["anchor"]
+        if files(args.backup) != expected:
+            raise ValueError("Backup content disagrees with its manifest.")
+        if fingerprint(args.backup / "parent-package-lock.json") != manifest["environment"]["parentPackageLockSha256"]:
+            raise ValueError("Backup package lock disagrees with its manifest.")
+        recorded_env = manifest["environment"].get("serviceEnvironmentSha256")
+        if recorded_env and fingerprint(args.backup / "parent.env") != recorded_env:
+            raise ValueError("Backup systemd environment disagrees with its manifest.")
+        args.anchor_generation, args.anchor_decisions = anchor["generation"], anchor["decisions"]
+        inputs = input_identities(args)
+        with TemporaryDirectory(prefix=".clydie-restore-", dir=args.destination.parent) as scratch:
+            staged = Path(scratch) / "restored"
+            staged.mkdir()
+            copy_verified(args.backup, staged, expected)
+            observed = inspect(staged, args, inputs)
+            if observed != anchor:
+                raise ValueError("Restored backup has a different scientific anchor.")
+            (staged / ".writer.lock").touch()
+            sync_directory(staged)
+            publish(staged, args.destination)
+        print(json_bytes({"operation": "restore", "anchor": anchor}).decode(), end="")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("dry-run", "execute"))
+    parser.add_argument("operation", choices=("dry-run", "execute", "restore"))
     for name in ("source", "destination", "backup", "parent-checkout", "foundation", "bayes", "temporal", "cache"):
-        parser.add_argument("--" + name, required=True, type=lambda p: Path(p).resolve())
+        parser.add_argument("--" + name, required=name not in ("source", "parent-checkout"), type=lambda p: Path(p).resolve())
     parser.add_argument("--stage15-cases", type=lambda p: Path(p).resolve())
     parser.add_argument("--parent-environment", type=lambda p: Path(p).resolve(),
                         help="Copy the private parent systemd environment into the backup.")
+    parser.add_argument("--probe-copy", action="store_true", help="Mark the fork as a disposable human-free diagnostic copy.")
     parser.add_argument("--anchor-generation", type=int, default=4000)
     parser.add_argument("--anchor-decisions", type=int, default=1_000_000)
     parser.add_argument("--min-free-mib", type=int, default=1024)
     args = parser.parse_args()
+    if os.name != "posix" or platform.system() != "Linux":
+        parser.error("Atomic fork publication requires Linux.")
+    os.umask(0o077)
+    torch.set_num_threads(2)
+    if args.operation == "restore":
+        restore_backup(args)
+        return
+    if args.source is None or args.parent_checkout is None:
+        parser.error("Fork operations require --source and --parent-checkout.")
     roots = (args.source, args.destination, args.backup)
     if any(a.is_relative_to(b) for i, a in enumerate(roots) for j, b in enumerate(roots) if i != j):
         parser.error("Use independent, non-overlapping source, backup and destination roots.")
@@ -100,12 +145,8 @@ def main():
             or not args.destination.parent.is_dir() or not args.backup.parent.is_dir()
             or args.min_free_mib < 0 or args.anchor_generation < 1 or args.anchor_decisions < 1):
         parser.error("Use an existing initialized source and existing backup and destination parents.")
-    if os.name != "posix" or platform.system() != "Linux":
-        parser.error("Atomic fork publication requires Linux.")
     if subprocess.run(["git", "-C", str(args.parent_checkout), "diff", "--quiet", "HEAD"]).returncode:
         parser.error("The pinned parent checkout must have clean tracked files.")
-    os.umask(0o077)
-    torch.set_num_threads(2)
     with writer_lock(args.source / ".writer.lock"), writer_lock(
             args.destination.parent / f".{args.destination.name}.fork.lock"), writer_lock(
             args.backup.parent / f".{args.backup.name}.backup.lock"):
@@ -124,7 +165,7 @@ def main():
         parent = args.source / "lineage.json"
         parent_id = (json.loads(parent.read_bytes())["lineageId"] if parent.is_file()
                      else f"ancestor:{anchor['checkpointSha256']}")
-        metadata = {"schema": 1, "parentId": parent_id, "anchor": anchor,
+        metadata = {"schema": 1, "parentId": parent_id, "anchor": anchor, "diagnosticCopy": args.probe_copy,
                     "parentCodeRevision": revision(args.parent_checkout),
                     "forkCodeRevision": revision(Path(__file__).resolve().parent.parent),
                     "createdAt": datetime.now(timezone.utc).isoformat(),

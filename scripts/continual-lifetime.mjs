@@ -11,7 +11,7 @@ const numbers = {
   'replay-decisions': '50000', 'trace-every': '40', 'retain-traces': '20', 'retain-diagnostics': '10',
   'storage-mib': '4096', 'min-free-mib': '1024',
 };
-const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port'];
+const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions'];
 const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
@@ -38,7 +38,10 @@ if (values.indefinite ? values.decisions !== undefined : !Number.isSafeInteger(t
 if (!values['skip-diagnostics'] && !values['stage15-cases']) {
   throw new Error('Provide --stage15-cases for the retention battery.');
 }
-if ((values['pilot-secret-file'] || values['pilot-port'] || values['retrieval-off'] || values['invitations-disabled']) && !values.social) {
+const probe = values['probe-decisions'] === undefined ? null : Number(values['probe-decisions']);
+if (probe !== null && (!Number.isSafeInteger(probe) || probe < 1 || probe > Number(values['episode-decisions']) ||
+    values['pilot-secret-file'])) throw new Error('A human-free probe has at most one episode and no listener.');
+if ((values['pilot-secret-file'] || values['pilot-port'] || values['retrieval-off'] || values['invitations-disabled'] || probe) && !values.social) {
   throw new Error('Private pilot options require --social on a fork.');
 }
 if (values.social && (values.indefinite || admin.length)) throw new Error('Use a finite, separately authorized plan for a social worker.');
@@ -52,6 +55,7 @@ for (const name of [...Object.keys(numbers), 'milestones']) args.push(`--${name}
 if (values['skip-diagnostics']) args.push('--skip-diagnostics');
 if (values.social) args.push('--social');
 if (values['retrieval-off']) args.push('--retrieval-off');
+if (probe !== null) args.push('--observational-probe');
 if (admin.length) {
   const worker = spawn(values.python ?? process.env.WORLDMODEL_PYTHON ?? 'python',
     ['-m', 'worldmodel.continual_lifetime', ...args, '--' + admin[0]], {stdio: ['ignore', 'inherit', 'inherit']});
@@ -64,7 +68,7 @@ for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => {
   stop = true;
   lifetime.social?.disable();
 });
-process.on('SIGHUP', () => lifetime.social?.disable('operator-disabled'));
+if (values.social) process.on('SIGHUP', () => lifetime.social?.disable('operator-disabled'));
 const allowed = Number(values['episode-decisions']);
 const {createPlayer} = await import('./worldmodel-bridge.mjs');
 const player = await createPlayer({
@@ -77,7 +81,8 @@ try {
   let {status} = await player.lifetimeStatus();
   if (values.social) {
     const {SocialTurns} = await import('./social-turns.mjs');
-    const {lineageId} = JSON.parse(await readFile(resolve(root,'lineage.json'),'utf8'));
+    const {lineageId, anchor} = JSON.parse(await readFile(resolve(root,'lineage.json'),'utf8'));
+    if (probe !== null && status.decisions !== anchor.decisions) throw new Error('A probe runs once from its recorded anchor.');
     lifetime.social = new SocialTurns(root,lineageId,{enabled:Boolean(values['pilot-secret-file'] && !values['invitations-disabled'])});
     if (values['pilot-secret-file']) {
       const {startPilot} = await import('./social-http.mjs');
@@ -85,8 +90,9 @@ try {
         assetsDirectory:fileURLToPath(new URL('../.social-build/', import.meta.url))});
     }
   }
-  while (!stop && status.decisions < target) {
-    const cap = Math.min(allowed, target - status.decisions, status.recoveryEpisodeDecisions ?? Infinity);
+  const end = probe === null ? target : Math.min(target, status.decisions + probe);
+  while (!stop && status.decisions < end) {
+    const cap = Math.min(allowed, end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity);
     lifetime.social?.begin(status.episodes+1,status.decisions,status.disk);
     const episode = await player.playEpisode(undefined, undefined, 'compact', {
       episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap,
@@ -94,7 +100,7 @@ try {
     ({status} = await player.commitEpisode(episode.directory));
     console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
       optimizerSteps: status.optimizerSteps, report: resolve(root, 'report.html')}));
-    if (!stop && status.decisions < target) ({status} = await player.lifetimeStatus());
+    if (!stop && status.decisions < end) ({status} = await player.lifetimeStatus());
   }
   console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
     optimizerSteps: status.optimizerSteps, status: resolve(root, 'status.json')}));

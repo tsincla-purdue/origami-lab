@@ -120,6 +120,7 @@ export type DecisionReadings = {
 };
 export type SharedBoundary = {
   paper: ReturnType<TactileSession['appearance']>;
+  creases: {a: Point; b: Point}[];
   motor: Point; handMode: View['handMode']; remaining: number; commandBudget: number;
   physical: number; autonomous: number;
 };
@@ -174,7 +175,8 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   let autonomous = 0;
   while (!(ending = hostLimit())) {
     if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
-    const human = shared && await shared.before({paper: session.appearance(), motor: memory.motor, handMode: memory.handMode,
+    const human = shared && await shared.before({paper: session.appearance(),
+      creases: session.experiment().final.creases.map(({a,b}) => ({a,b})), motor: memory.motor, handMode: memory.handMode,
       remaining: config.maxDecisions - autonomous, commandBudget: config.maxCommands - log.length,
       physical: decisions.length, autonomous}, signal ? AbortSignal.any([duration, signal]) : duration);
     if ((ending = hostLimit())) break;

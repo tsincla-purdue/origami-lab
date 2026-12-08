@@ -2,7 +2,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import {test} from 'vitest';
 import {gesture,rules,SocialTurns} from './social-turns.mjs';
 
 test('bounded path compilation keeps endpoints and accepts a single legal action', () => {

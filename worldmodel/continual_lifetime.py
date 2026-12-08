@@ -23,7 +23,7 @@ from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent,
                                   replay_cache, selected_gain_histogram, summary_metrics, verify_online)
 from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_specimens import migrate, preserve, selection
-from .lifetime_social import INDEX, Catalogue, autonomous_segments, checked_human_evidence, observations
+from .lifetime_social import EVIDENCE_LIMIT, INDEX, Catalogue, autonomous_segments, checked_human_evidence, observations
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -130,7 +130,9 @@ class Lifetime:
                 raise ValueError("Bayesian and committed decision counts disagree.")
         store.prepare()
         if args.social:
-            self.agent.social_catalogue = Catalogue(store.db, store.lineage["lineageId"], not args.retrieval_off)
+            self.agent.social_catalogue = Catalogue(
+                store.db, store.lineage["lineageId"], not args.retrieval_off,
+                read_lineage=store.lineage["parentId"] if args.observational_probe else None)
         store.recover_captures()
         migrate(store)
 
@@ -306,11 +308,18 @@ class Lifetime:
         return link
 
     def social_evidence(self, directory, nonce, public):
+        names = ("episode.json", "worldmodel.json", "experiment.json", "retina.json", "retina.bin",
+                 "experience-verified.json", "projected.json")
+        encoded = sum((directory / name).stat().st_size for name in names) + 16 * MIB
+        inventory = self.store.usage()
+        used = inventory["usedBytesBySocialEvidence"] + (self.store.root / "lifetime.sqlite3").stat().st_size
+        if used + encoded > EVIDENCE_LIMIT:
+            raise RuntimeError("Social evidence budget reached. Acknowledged human records remain in the private journal.")
+        self.store.check_budget(encoded)
         relative = f"social-evidence/{nonce}"
         target = self.store.root / relative
         target.mkdir(parents=True)
-        for name in ("episode.json", "worldmodel.json", "experiment.json", "retina.json", "retina.bin",
-                     "experience-verified.json", "projected.json"):
+        for name in names:
             freeze_record(target / (name + ".gz"), (directory / name).read_bytes())
         freeze_record(target / "sources.json.gz", json_bytes({
             "sources": self.agent.sources, "prequential": self.agent.prequential_trace, "transitions": len(public["transitions"])}))
@@ -455,6 +464,7 @@ def options():
     parser.add_argument("--skip-diagnostics", action="store_true")
     parser.add_argument("--social", action="store_true")
     parser.add_argument("--retrieval-off", action="store_true")
+    parser.add_argument("--observational-probe", action="store_true")
     parser.add_argument("--node", default="node")
     parser.add_argument("--run-target", type=lambda value: value if value == "indefinite" else int(value), required=True)
     administrative = parser.add_mutually_exclusive_group()
@@ -519,6 +529,8 @@ def main():
                 return
             if args.social != (store.lineage is not None) or (args.retrieval_off and not args.social):
                 raise ValueError("Social play requires an independent fork and an explicit social worker.")
+            if args.social and args.observational_probe != store.lineage.get("diagnosticCopy", False):
+                raise ValueError("Observation probes require a fork marked as a diagnostic copy.")
             if args.social and (not records or args.run_target <= store.lineage["anchor"]["decisions"]):
                 raise ValueError("Authorize the fork's finite experimental plan before starting its worker.")
             runner = Lifetime(args, store, config, inputs)

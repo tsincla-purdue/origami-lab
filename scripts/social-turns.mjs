@@ -174,10 +174,10 @@ export class SocialTurns {
   }
 
   async before(boundary, signal) {
-    const {paper, motor, handMode, remaining, commandBudget, physical, autonomous} = boundary;
+    const {paper, creases, motor, handMode, remaining, commandBudget, physical, autonomous} = boundary;
     this.boundaryState = boundary;
     this.revision = `${this.episode.nonce}:${physical}`;
-    this.snapshot = {motor,handMode,remainingAutonomous:remaining,physical,autonomous,faces:paper ?? null};
+    this.snapshot = {motor,handMode,remainingAutonomous:remaining,physical,autonomous,faces:paper ?? null,creases};
     if (this.pending && this.clock() >= this.pending.expires) this.pending = undefined;
     if (this.pending && !this.lease) {
       this.pending.deferred = remaining < this.rules.autonomousBout * this.rules.gestures || commandBudget < 1024;

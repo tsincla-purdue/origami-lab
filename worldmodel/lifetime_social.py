@@ -9,6 +9,7 @@ from .observation import action_tensor
 
 
 INDEX = {"version": 1, "maxRecords": 4096, "maxOffers": 4, "maxDistance": .40}
+EVIDENCE_LIMIT = 1024 ** 3
 SOCIAL_SCHEMA = """
 CREATE TABLE IF NOT EXISTS social_requests (
     id TEXT PRIMARY KEY, lineage TEXT NOT NULL, encounter TEXT NOT NULL,
@@ -98,8 +99,9 @@ def distance(current, past):
 
 
 class Catalogue:
-    def __init__(self, db, lineage, enabled):
+    def __init__(self, db, lineage, enabled, *, read_lineage=None):
         self.db, self.lineage, self.enabled = db, lineage, enabled
+        self.read_lineage = read_lineage or lineage
         db.executescript(SOCIAL_SCHEMA)
         configuration = json.dumps({**INDEX, "enabled": enabled}, sort_keys=True)
         with db:
@@ -119,7 +121,7 @@ class Catalogue:
                JOIN social_requests r ON r.nonce=e.nonce JOIN social_primitives p ON p.request_id=r.id
                WHERE e.lineage=? AND e.disposition='committed' AND r.disposition='committed'
                ORDER BY e.generation DESC,r.rowid DESC,p.ordinal DESC LIMIT ?""",
-                               (self.lineage, INDEX["maxRecords"]))
+                               (self.read_lineage, INDEX["maxRecords"]))
         for request, ordinal, raw, expected in rows:
             if sha256(raw.encode()).hexdigest() != expected:
                 raise ValueError("Committed social primitive fingerprint differs.")
