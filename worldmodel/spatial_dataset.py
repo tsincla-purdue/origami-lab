@@ -28,9 +28,10 @@ class SpatialEpisode:
     grounding: tuple[torch.Tensor, torch.Tensor] | None = None
 
 
-def prepare_episode(episode, config, *, continued=False):
+def prepare_episode(episode, config, *, continued=False, memory=None):
     first = episode["initial"]
-    state = SpatialMemory(config, origin=first if continued else None)
+    state = (SpatialMemory.from_checkpoint(config, memory) if memory is not None
+             else SpatialMemory(config, origin=first if continued else None))
     if not continued and (first["readings"] or first["handMode"] != "idle" or first["motor"] != state.position):
         raise ValueError("A training episode must start with an empty memory and centered reset motor state.")
     observations = [encode_grounded(first, state.position)]

@@ -8,6 +8,7 @@ from hashlib import sha256
 import torch
 
 from .agent import Agent, Proposal
+from .spatial_memory import SpatialMemory
 from .evaluate_temporal import mode_metrics, tactile_metrics, visual_metrics
 from .observation import Encoded, Grounded, action_tensor
 from .spatial_dataset import SpatialEpisode, prepare_episode
@@ -91,6 +92,8 @@ class PairedAgent(Agent):
         super().__init__(*args, **kwargs)
         self.temporal_models = models
         self.online = None
+        self.visual_curiosity = None
+        self.sheet_origin = None
         self.on_episode_start = None
 
     def reset(self, observation, log_mode="compact", visual=None):
@@ -108,10 +111,26 @@ class PairedAgent(Agent):
         self.start_count = self.executed
         continued = bool(observation["readings"] or observation["handMode"] != "idle"
                          or observation["motor"] != {"x": 0, "y": 0})
-        super().reset(observation, log_mode, visual, continued=continued)
+        if self.visual_curiosity is not None:
+            origin = self.sheet_origin
+            if origin and (origin["spatial"]["position"] != observation["motor"]
+                           or origin["spatial"]["mode"] != observation["handMode"]):
+                # An interrupted motor command can leave an unobserved hand pose.
+                self.sheet_origin = origin = None
+            self.visual_curiosity.attention = (origin["attention"].clone() if origin else
+                                               torch.zeros_like(self.visual_curiosity.attention))
+        super().reset(observation, log_mode, visual, continued=continued or self.sheet_origin is not None)
+        if self.sheet_origin:
+            self.locations = self.sheet_origin["locations"].copy()
         self.record_retina(visual)
         self.initial = observation
-        self.beliefs = [self.actual_belief()] * 2
+        actual = self.actual_belief()
+        self.beliefs = [actual] * len(PREDICTORS)
+        if self.sheet_origin and not bool(actual.observed[0]):
+            fields = self.sheet_origin.get("beliefFields")
+            if fields is not None:
+                self.beliefs = [Belief(actual.h, fields[name].clone(), actual.motor, actual.observed)
+                                for name in PREDICTORS]
         catalogue = getattr(self, "social_catalogue", None)
         if catalogue is not None:
             catalogue.reload()
@@ -121,7 +140,12 @@ class PairedAgent(Agent):
 
     @torch.no_grad()
     def advance_spatial(self, grounded, action, state=None, *, retina=None):
+        carry = self.sheet_origin if state is None else None
+        if carry:
+            self.spatial = SpatialMemory.from_checkpoint(self.model.config, carry["spatial"])
         target = super().advance_spatial(grounded, action, state, retina=retina)
+        if carry:
+            self.state = carry["hidden"].clone()
         tactile = grounded.tactile
         context = (self.model.encode([tactile.tokens], [grounded.spatial])[1][0]
                    if len(tactile.tokens) else action.new_zeros(48))
@@ -133,6 +157,19 @@ class PairedAgent(Agent):
                             "previous": action})
         return target
 
+    def sheet_memory(self):
+        return {"spatial": self.spatial.checkpoint(), "hidden": self.state.clone(), "locations": self.locations.copy(),
+                "attention": self.visual_curiosity.attention.clone(),
+                "beliefFields": {name: belief.field.clone()
+                                 for name, belief in zip(PREDICTORS, self.beliefs, strict=True)}}
+
+    def score_bayesian(self, actions, predictor_inputs):
+        values, contexts, counts = super().score_bayesian(actions, predictor_inputs)
+        if self.visual_curiosity is not None:
+            scores = sum(self.visual_curiosity.score_terms(self, predictor_inputs, values[-1]))
+            values = (*values[:-1], scores)
+        return values, contexts, counts
+
     def actual_belief(self):
         row = self.online[-1]
         return Belief(row["h"][None], row["field"][None], row["motor"][None], row["available"][None])
@@ -143,6 +180,9 @@ class PairedAgent(Agent):
         self.pending_source = ("autonomous-retrieved" if log.get("socialRetrieval", {}).get("exclusiveSelection")
                                else "autonomous-native")
         self.seal(action)
+        if self.visual_curiosity is not None:
+            log["selectionMechanism"] = "random" if log["randomExploration"] else "visuotactile-curiosity"
+            log["curiosityTerms"] = self.selected_terms
         return action, log
 
     @torch.no_grad()
@@ -160,6 +200,18 @@ class PairedAgent(Agent):
 
     def seal(self, action):
         touch = torch.from_numpy(self.spatial.query([action]))
+        if self.visual_curiosity is not None:
+            inputs = self.model.candidate_inputs(self.pending.motor[None], touch,
+                                                 self.retina, self.visual_field, self.motor_tensor)
+            self.visual_forecast = self.visual_curiosity.forecast(self, action, inputs)
+            if self.pending_source != "human":
+                values, _, _ = super().score_bayesian([action], inputs)
+                terms = self.visual_curiosity.score_terms(self, inputs, values[-1])
+                self.selected_terms = dict(zip(("tactileGain", "visualGain", "attention"),
+                                               (term.item() for term in terms), strict=True))
+            else:
+                feature = self.features(self.state[0], inputs)[0]
+                self.human_tactile_forecast = self.bayes.predict(feature)
         forecasts = [model.transition(belief, self.pending.motor[None], touch)
                      for model, belief in zip(self.temporal_models, self.beliefs, strict=True)]
         hashes = []
@@ -193,6 +245,12 @@ class PairedAgent(Agent):
         self.sources.append(source)
         sensed, applicable = extract_targets(row)
         observation = self.online[-1]
+        if self.visual_curiosity is not None:
+            tactile_error = ((self.human_tactile_forecast - observation["tactile"]).square().mean().item()
+                             if source == "human" else result["predictionErrorBeforeUpdate"])
+            result["stage28"] = self.visual_curiosity.observe(
+                self.visual_forecast, observation, tactile_error, self.bayes.noise,
+                forecasts[0].belief.field[0], learn=source != "human")
         mode = observation["motor"][None, 2:].argmax(-1)
         pair = []
         for forecast in forecasts:
@@ -230,15 +288,16 @@ class PairedAgent(Agent):
 
 
 @torch.no_grad()
-def replay_cache(base, identifier, public, retina, scenes, transforms, *, continued=False):
-    prepared = prepare_episode({"id": identifier, **public}, base.config, continued=continued)
+def replay_cache(base, identifier, public, retina, scenes, transforms, *, continued=False, origin=None):
+    prepared = prepare_episode({"id": identifier, **public}, base.config, continued=continued or origin is not None,
+                               memory=origin["spatial"] if origin else None)
     observations = [Grounded(Encoded(token, motor, target), spatial) for token, motor, target, spatial in zip(
         prepared["tokens"].split(prepared["lengths"]), prepared["motor"], prepared["targets"],
         prepared["ground"].split(prepared["lengths"]), strict=True)]
     targets, masks = zip(*(extract_targets(row) for row in public["transitions"]), strict=True)
     ep = SpatialEpisode(identifier, observations, prepared["actions"], prepared["local"], prepared["query"],
                         (torch.stack(targets), torch.stack(masks)))
-    return cache_episode(base, ep, retina, public, scenes, transforms)
+    return cache_episode(base, ep, retina, public, scenes, transforms, initial_h=origin["hidden"] if origin else None)
 
 
 def verify_online(agent, data):

@@ -1,4 +1,4 @@
-import {apply, type Polygon, type Vec} from '../../vendor/origamio/src/geometry';
+import {apply, intersectConvex, type Polygon, type Vec} from '../../vendor/origamio/src/geometry';
 import {currentPolygon, isFlipped} from '../../vendor/origamio/src/paper';
 import {paperInView, type PaperState} from '../lab/paper-pose';
 import {seededDraw} from './controller';
@@ -8,7 +8,7 @@ export const camera = Object.freeze({
 });
 
 export type Offset = readonly [number, number];
-export type OpticalFace = {polygon: Polygon; gray: number; marks?: readonly Vec[]};
+export type OpticalFace = {polygon: Polygon; gray: number; marks?: readonly Vec[]; interior?: Polygon};
 export type RetinalFrame = {pixels: Uint8Array; offsets: Offset[]; available: boolean};
 
 const background = 24;
@@ -17,18 +17,26 @@ const dotRadius = .008;
 const samples = 8;
 const surfaceCache = new WeakMap<PaperState, OpticalFace[]>();
 
-export function surfaces(paper: PaperState): OpticalFace[] {
-  const existing = surfaceCache.get(paper);
+const outlinedCache = new WeakMap<PaperState, OpticalFace[]>();
+// An inward band on the original material perimeter. Facet subdivisions add no lines.
+const borderWidth = .023;
+const interior = [{x: borderWidth, y: borderWidth}, {x: 1 - borderWidth, y: borderWidth},
+  {x: 1 - borderWidth, y: 1 - borderWidth}, {x: borderWidth, y: 1 - borderWidth}];
+
+export function surfaces(paper: PaperState, outlined = false): OpticalFace[] {
+  const cache = outlined ? outlinedCache : surfaceCache;
+  const existing = cache.get(paper);
   if (existing) return existing;
   const state = paperInView(paper);
   const faces = [...state.facets].sort((a, b) => a.z - b.z || a.id - b.id).map(facet => ({
     polygon: currentPolygon(facet),
     gray: isFlipped(facet) ? 153 : 221,
+    ...(outlined && {interior: intersectConvex(facet.poly, interior).map(p => apply(facet.transform, p))}),
     // Ink belongs to material. Clip it per face and cover it with nearer paper.
     marks: state.marks?.filter(({point}) => polygonContains(facet.poly, point))
       .map(({point}) => apply(facet.transform, point)),
   }));
-  surfaceCache.set(paper, faces);
+  cache.set(paper, faces);
   return faces;
 }
 
@@ -79,11 +87,14 @@ export function rasterize(faces: readonly OpticalFace[], offset: Offset, resolut
       const y = top - (row * rate + dy + .5) * pitch;
       line.fill(background);
       let firstColumn = subpixels, lastColumn = 0;
-      for (const {polygon, gray, marks} of faces) {
+      for (const {polygon, gray, marks, interior} of faces) {
         if (!span(polygon, y, bounds)) continue;
         const start = column(bounds[0]), end = column(bounds[1]);
         if (end <= start) continue;
-        line.fill(gray, start, end);
+        line.fill(interior ? 0 : gray, start, end);
+        if (interior && span(interior, y, bounds)) {
+          line.fill(gray, Math.max(start, column(bounds[0])), Math.min(end, column(bounds[1])));
+        }
         firstColumn = Math.min(firstColumn, start);
         lastColumn = Math.max(lastColumn, end);
         for (const mark of marks ?? []) {
@@ -117,17 +128,17 @@ export function retinalSchedule(seed: number, sequence: number) {
   return offsets;
 }
 
-export function retinalFrame(paper: PaperState | undefined, offsets: Offset[]): RetinalFrame {
+export function retinalFrame(paper: PaperState | undefined, offsets: Offset[], outlined = false): RetinalFrame {
   const length = camera.resolution ** 2;
   const pixels = new Uint8Array(camera.exposures * length);
   if (paper) {
-    const faces = surfaces(paper);
+    const faces = surfaces(paper, outlined);
     for (const [i, offset] of offsets.entries()) pixels.set(rasterize(faces, offset), i * length);
   }
   return {pixels, offsets, available: paper !== undefined};
 }
 
 /** Evaluator-only centered image for grouping visually stationary observations. */
-export function centeredRetina(paper: PaperState) {
-  return rasterize(surfaces(paper), [0, 0]);
+export function centeredRetina(paper: PaperState, outlined = false) {
+  return rasterize(surfaces(paper, outlined), [0, 0]);
 }

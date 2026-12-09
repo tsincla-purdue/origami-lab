@@ -97,3 +97,31 @@ describe('Stage 1.5 retinal capture', () => {
     expect(episode.experiment.attempts).toHaveLength(0);
   });
 });
+
+it('outlines the exposed paper perimeter while folds occlude ink and flat creases stay invisible', async () => {
+  const {createExperiment, createTactileSession} = await import('../src/lab');
+  const {surfaces} = await import('../src/worldmodel/retina');
+  const session = createTactileSession(createExperiment());
+  const fresh = session.experiment().final;
+  const offsets = retinalSchedule(23, 0);
+  const ordinary = centeredRetina(fresh);
+  const outlined = centeredRetina(fresh, true);
+  expect(outlined).not.toEqual(ordinary);
+  session.hand.beginDrag({x: 0, y: 0});
+  session.hand.move({x: .5, y: .5});
+  expect(session.hand.release().validation?.status).toBe('accepted');
+  const folded = session.experiment().final;
+  // Flatten the pigment difference to isolate the exposed free edge of the flap.
+  const faces = surfaces(folded, true).map(face => ({...face, gray: 221}));
+  const index = (x: number, y: number) =>
+    Math.floor((camera.maxY-y)*64/camera.extent)*64 + Math.floor((x-camera.minX)*64/camera.extent);
+  const frame = rasterize(faces, [0,0]);
+  expect(frame[index(.49,.35)]).toBeLessThan(221);
+  expect(frame[index(.4,.35)]).toBe(221);
+  const cover = {polygon: [{x: 0,y: 0},{x: 1,y: 0},{x: 1,y: 1},{x: 0,y: 1}], gray: 221};
+  expect(rasterize([...faces,cover],[0,0])[index(.49,.35)]).toBe(221);
+  expect(session.hand.unfold().validation?.status).toBe('accepted');
+  const reopened = session.experiment().final;
+  expect(reopened.creases.length).toBeGreaterThan(0);
+  expect(retinalFrame(reopened,offsets,true)).toEqual(retinalFrame(fresh,offsets,true));
+});

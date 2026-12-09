@@ -29,6 +29,7 @@ from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
                               detailed_selection, observations, retrieval_specimen)
 from .lifetime_social_storage import POLICY, deployment
+from .visual_curiosity import VisualCuriosity
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
 from .observation import fields
@@ -118,7 +119,11 @@ class Lifetime:
                                  spatial_model=self.base, models=(self.adaptive, self.frozen))
         self.agent.base_fingerprint = self.inputs["foundation"]
         self.agent.initial_fingerprint = self.inputs["bayes"]
-        self.agent.on_episode_start = lambda: self.report("exploring")
+        self.agent.on_episode_start = self.start_episode
+        self.sheet_memory = None
+        visual_state = (store.active or {}).get("stage28")
+        if visual_state and not args.stage28:
+            raise ValueError("Resume this intervention with --stage28.")
         self.optimizer = torch.optim.AdamW(self.adaptive.dynamics.parameters(), lr=args.learning_rate)
         self.training_rng = torch.Generator().manual_seed(args.seed + 317)
         self.development = self.data["splits"]["train"]
@@ -135,6 +140,13 @@ class Lifetime:
             self.cumulative, self.evaluations = state["cumulative"], state["evaluations"]
             if self.agent.executed != state["decisions"]:
                 raise ValueError("Bayesian and committed decision counts disagree.")
+        if args.stage28:
+            head = (VisualCuriosity(visual_state["head"]) if visual_state else
+                    VisualCuriosity.initialize(self.base, self.data["splits"]))
+            if head.validation_returns is None:
+                head.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
+            self.agent.visual_curiosity = head
+            self.sheet_memory = visual_state["sheet"] if visual_state else None
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -148,12 +160,20 @@ class Lifetime:
         store.recover_captures()
         migrate(store)
 
+    def start_episode(self):
+        if self.agent.visual_curiosity is not None:
+            paper = self.paper.next()
+            self.agent.sheet_origin = self.sheet_memory if paper and paper["carry"] else None
+        self.report("exploring")
+
     def state(self, index):
         return {"index": index, "decisions": self.agent.executed, "inputs": self.inputs,
                 "configuration": self.configuration, "policy": self.agent.policy_state(),
                 "adaptive": self.adaptive.dynamics.state_dict(), "optimizer": self.optimizer.state_dict(),
                 "trainingRng": self.training_rng.get_state(), "optimizerSteps": self.steps,
                 "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations,
+                **({"stage28": {"head": self.agent.visual_curiosity.state_dict(), "sheet": self.sheet_memory}}
+                   if self.agent.visual_curiosity is not None else {}),
                 **({"paper": self.committed_paper} if self.committed_paper else {})}
 
     def evaluation(self, index, decisions):
@@ -228,6 +248,8 @@ class Lifetime:
         if not all(torch.isfinite(p).all() for p in self.adaptive.dynamics.parameters()):
             raise FloatingPointError("Nonfinite temporal dynamics after continual update.")
         self.adaptive.eval()
+        if self.agent.visual_curiosity is not None:
+            self.agent.visual_curiosity.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
         return {"steps": measurements, "seconds": perf_counter() - start}
 
     @torch.no_grad()
@@ -242,6 +264,8 @@ class Lifetime:
         n = len(rows)
         if self.agent.online is None or self.agent.experience != rows or self.agent.initial != info["initial"]:
             raise ValueError("Live tactile history disagrees with the verified host replay.")
+        if (host["controller"].get("optics") == "material-edges-v1") != self.args.stage28:
+            raise ValueError("Retinal replay optics differ from the worker policy.")
         if (host["controller"]["lifetimeEpisode"] != index - 1
                 or host["controller"]["lifetimeStart"] != self.agent.start_count
                 or host["controller"]["appearanceSeed"] != retina["seed"]
@@ -269,7 +293,7 @@ class Lifetime:
             raise ValueError("Host evaluator metadata has misaligned decision boundaries.")
         public = {"initial": info["initial"], "transitions": rows}
         data = replay_cache(self.base, f"self-{index:08}", public, frames, scenes, transforms,
-                            continued=bool(host.get("material", {}).get("origin"))) if n else None
+                            continued=bool(host.get("material", {}).get("origin")), origin=self.agent.sheet_origin) if n else None
         if data is not None:
             verify_online(self.agent, data)
         return host, log, raw, retina, public, data
@@ -288,6 +312,11 @@ class Lifetime:
                                                   "randomExploration", "selectedCandidate") if key in row}
                        for row in records]
             targets = {"schema": 2, "segments": [{key: part[key] for key in LEARN_FIELDS} for part in segments]}
+        for choice, row in zip(choices, records, strict=True):
+            if "stage28" in row:
+                choice["stage28"] = row["stage28"]
+                if "curiosityTerms" in row:
+                    choice["curiosityTerms"] = row["curiosityTerms"]
         freeze_record(directory / "experience.json.gz", json_bytes({**public, "episode": index,
             "lifetimeStart": self.agent.start_count, "retina": retinal, "choices": choices,
             "prequential": self.agent.prequential_trace, **({"sources": self.agent.sources} if segments is not None else {})}))
@@ -456,6 +485,21 @@ class Lifetime:
                   **({"paper": paper_record} if paper_record else {})}
         if not mixed:
             self.store.check_budget(8 * MIB)
+        if self.agent.visual_curiosity is not None:
+            complete_boundary = all(row.get("complete") for row in log["decisions"])
+            self.sheet_memory = self.agent.sheet_memory() if self.committed_paper and complete_boundary else None
+            samples = [row["stage28"] for row in own_logs if "stage28" in row]
+            seen = [r["visualSurprise"] for r in samples if r["visualSurprise"] is not None]
+            return_errors = [r["peakRawVisualReturnError"] for r in samples if r["peakRawVisualReturnError"] is not None]
+            record["stage28"] = {"visualObservations": self.agent.visual_curiosity.posterior.count,
+                                 "visibleOutcomes": sum(r["visualForecastSource"] is not None for r in samples),
+                                 "continuedMemory": self.agent.sheet_origin is not None,
+                                 "validationReturns": self.agent.visual_curiosity.validation_returns,
+                                 "meanPeakVisualSurprise": sum(seen)/len(seen) if seen else None,
+                                 "meanPeakRawVisualReturnError": sum(return_errors)/len(return_errors)
+                                 if return_errors else None,
+                                 "meanTactileSurprise": sum(r["tactileSurprise"] for r in samples)/len(samples)
+                                 if samples else None}
         self.store.publish(self.state(index), record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
@@ -497,6 +541,7 @@ def options():
     parser.add_argument("--self-weight", type=float, default=.5)
     parser.add_argument("--milestones", default="10000,50000,100000")
     parser.add_argument("--skip-diagnostics", action="store_true")
+    parser.add_argument("--stage28", action="store_true")
     parser.add_argument("--social", action="store_true")
     parser.add_argument("--retrieval-off", action="store_true")
     parser.add_argument("--observational-probe", action="store_true")

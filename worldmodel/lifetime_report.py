@@ -32,7 +32,7 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "behavior", "captureSeconds", "verificationTrainingSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "behavior", "captureSeconds", "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
         "rollingProspectiveLastTenEpisodes": rates(rolling), "cumulativeProspective": rates(active["cumulative"]),

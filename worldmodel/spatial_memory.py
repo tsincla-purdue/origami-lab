@@ -279,6 +279,32 @@ class SpatialMemory:
                                                (peak + 1) / len(values) if mask.any() else 0.)
         return result
 
+    def checkpoint(self):
+        import torch
+        def cells(index):
+            names = ("keys", "positions", "count", "mean", "square", "last")
+            return {"next": index.next, **{k: torch.from_numpy(getattr(index, k)[:index.size].copy()) for k in names}}
+        return {"trace": cells(self.trace), "manipulation": cells(self.manipulation),
+                "position": self.position.copy(), "mode": self.mode, "grip": self.grip,
+                "tick": self.tick, "epoch": self.epoch, "peak": self.peak_cells,
+                "segments": list(self.segments), "dragEvents": self.latest_drag_events.tolist()}
+
+    @classmethod
+    def from_checkpoint(cls, config, saved):
+        result = cls(config)
+        for name in ("trace", "manipulation"):
+            index, data = getattr(result, name), saved[name]
+            index.size, index.next = len(data["keys"]), data["next"]
+            for key in ("keys", "positions", "count", "mean", "square", "last"):
+                getattr(index, key)[:index.size] = data[key].numpy()
+            keys = index.keys[:index.size]
+            index.grid[keys[:, 0], keys[:, 1]] = np.arange(index.size)
+        result.position, result.mode, result.grip = saved["position"].copy(), saved["mode"], saved["grip"]
+        result.tick, result.epoch, result.peak_cells = saved["tick"], saved["epoch"], saved["peak"]
+        result.segments.extend(saved["segments"])
+        result.latest_drag_events[:] = saved["dragEvents"]
+        return result
+
     def snapshot(self):
         return {"epoch": self.epoch, "time": self.tick, "mode": self.mode, "grip": self.grip,
                 "trace": self.trace.snapshot(), "manipulation": self.manipulation.snapshot(),
