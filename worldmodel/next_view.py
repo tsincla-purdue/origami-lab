@@ -14,7 +14,6 @@ from .train_temporal import actual_beliefs, pack_batch
 from .visual_curiosity import floor_error_scale, probe_attention, reference_gain, tactile_attention
 
 VERSION = "next-view-v1"
-FAMILIARITY_LIMIT = 2048
 
 
 def design_inputs(base, anchor, belief, tactile, actions, touch):

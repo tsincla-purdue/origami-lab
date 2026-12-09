@@ -515,11 +515,10 @@ class Lifetime:
                                  if samples else None}
         if self.agent.next_view is not None:
             paper = self.paper.next()
-            if self.committed_paper and complete_boundary and n < paper["remaining"]:
-                self.sheet_memory = self.agent.sheet_memory()
-            else:
+            continuing = self.committed_paper is not None and n < paper["remaining"]
+            if not (continuing and complete_boundary):
                 self.agent.next_view.censor()
-                self.sheet_memory = None
+            self.sheet_memory = self.agent.sheet_memory(complete=complete_boundary) if continuing else None
             samples = [row["stage281"] for row in log["decisions"] if "stage281" in row]
             record["stage281"] = self.agent.next_view.episode_metrics(samples)
             capture_cpu = capture_cpu_end - self.episode_cpu_start

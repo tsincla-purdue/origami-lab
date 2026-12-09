@@ -4,6 +4,7 @@ import base64
 from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
+from itertools import islice, product
 import sqlite3
 from types import SimpleNamespace
 import unittest
@@ -14,6 +15,7 @@ import torch
 
 from . import test_lifetime as fixtures
 from .agent import Agent
+from .bayes import context_signature
 from .lifetime_social import Catalogue
 from .next_view import NextView, examples
 from .test_spatial import INITIAL, move, observation, reading
@@ -230,6 +232,71 @@ class NextViewTests(unittest.TestCase):
         self.assertFalse(self.execute(mixed, 3)[1]["learned"])
         compare(mixed.next_view.state_dict(), before)
         self.assertTrue(self.execute(mixed, 3, frame=5)[1]["learned"])
+
+    def test_tactile_familiarity_lasts_until_fresh_paper(self):
+        agent = self.setup_view()
+        familiar = {"action": "unfold"}
+        sensed = observation(reading(0., 0., mode="idle"))
+
+        def execute(action, player):
+            self.choose(player, [action])
+            player.observe(action, sensed, visual=self.frame(0))
+
+        for _ in range(3):
+            execute(familiar, agent)
+
+        # Seed later encounters from a longer sheet, then go through the live
+        # observation path with two new contexts.
+        for x, y, dx, dy in islice(product(range(-4, 8), repeat=4), 2048):
+            context = context_signature({"x": x / 4, "y": y / 4}, "tracing", None, move(dx / 4, dy / 4))
+            agent.familiarity[context] = 1
+        for kind in ("mark", "flip"):
+            execute({"action": kind}, agent)
+
+        origin = agent.sheet_memory()
+        saved = self.fixture.round_trip({"head": agent.next_view.state_dict(), "policy": agent.policy_state(),
+                                         "sheet": origin, "interrupted": agent.sheet_memory(complete=False)})
+        _, before = self.choose(agent, [familiar])
+        previous = before["selectedCandidate"]
+        self.assertEqual(previous["familiarityCount"], 2)
+        self.assertGreater(previous["informationGain"], 0.)
+        self.assertAlmostEqual(previous["adjustedCuriosityScore"], previous["informationGain"] / 3)
+
+        agent.online = None
+        agent.sheet_origin = origin
+        agent.reset(sensed, visual=self.frame(0))
+        _, handoff = self.choose(agent, [familiar])
+
+        def resume(sheet, initial):
+            restored = self.fixture.setup_agent()[2]
+            restored.restore_policy(saved["policy"])
+            restored.visual_curiosity = NextView(saved["head"])
+            restored.sheet_origin = sheet
+            restored.reset(initial, visual=self.frame(0))
+            return restored
+
+        resumed = resume(saved["sheet"], sensed)
+        _, checkpoint = self.choose(resumed, [familiar])
+        for log in (handoff, checkpoint):
+            self.assertEqual(log["sensorimotorContext"], before["sensorimotorContext"])
+            self.assertEqual(log["selectedCandidate"]["familiarityCount"], 2)
+            self.assertAlmostEqual(log["selectedCandidate"]["adjustedCuriosityScore"],
+                                   previous["adjustedCuriosityScore"], delta=1e-12)
+            self.assertAlmostEqual(log["curiosityTerms"]["tactileGain"], before["curiosityTerms"]["tactileGain"],
+                                   delta=1e-12)
+
+        interrupted = resume(saved["interrupted"], sensed)
+        self.assertIsNone(interrupted.sheet_origin)
+        self.assertEqual(interrupted.familiarity, origin["familiarity"])
+
+        fresh = resume(None, INITIAL)
+        self.assertFalse(fresh.familiarity)
+        execute({"action": "mark"}, fresh)
+        _, after = self.choose(fresh, [familiar])
+        self.assertEqual(after["sensorimotorContext"], before["sensorimotorContext"])
+        self.assertEqual(after["selectedCandidate"]["familiarityCount"], 0)
+        self.assertEqual(after["selectedCandidate"]["adjustedCuriosityScore"],
+                         after["selectedCandidate"]["informationGain"])
 
     def test_retrieved_candidate_uses_the_same_next_view_score(self):
         agent = self.setup_view()

@@ -10,7 +10,7 @@ import torch
 from .agent import Agent, Proposal
 from .spatial_memory import SpatialMemory
 from .evaluate_temporal import mode_metrics, tactile_metrics, visual_metrics
-from .next_view import FAMILIARITY_LIMIT, NextView
+from .next_view import NextView
 from .observation import Encoded, Grounded, action_tensor
 from .spatial_dataset import SpatialEpisode, prepare_episode
 from .spatial_sensory import TARGETS, extract_targets
@@ -120,8 +120,9 @@ class PairedAgent(Agent):
                          or observation["motor"] != {"x": 0, "y": 0})
         saved_origin = origin = self.sheet_origin
         if self.visual_curiosity is not None:
-            if origin and (origin["spatial"]["position"] != observation["motor"]
-                           or origin["spatial"]["mode"] != observation["handMode"]):
+            spatial = origin.get("spatial") if origin else None
+            if origin and (spatial is None or spatial["position"] != observation["motor"]
+                           or spatial["mode"] != observation["handMode"]):
                 # An interrupted motor command can leave an unobserved hand pose.
                 self.sheet_origin = origin = None
             self.visual_curiosity.attention = (origin["attention"].clone() if origin else
@@ -142,10 +143,10 @@ class PairedAgent(Agent):
             memory = self.sheet_origin.get("nextView") if self.sheet_origin else None
             self.next_view.reset(memory, self.online[-1])
             self.next_view_tactile = memory["tactile"] if memory else self.online[-1]["tactile"]
-            if memory:
-                self.familiarity.update(self.sheet_origin["familiarity"])
-            elif saved_origin and saved_origin.get("nextView", {}).get("pending"):
-                self.next_view.censored += 1
+            if saved_origin:
+                self.familiarity.update(saved_origin.get("familiarity", {}))
+                if not memory and saved_origin.get("nextView", {}).get("pending"):
+                    self.next_view.censored += 1
         catalogue = getattr(self, "social_catalogue", None)
         if catalogue is not None:
             catalogue.reload()
@@ -172,14 +173,17 @@ class PairedAgent(Agent):
                             "previous": action})
         return target
 
-    def sheet_memory(self):
-        result = {"spatial": self.spatial.checkpoint(), "hidden": self.state.clone(), "locations": self.locations.copy(),
-                "attention": self.visual_curiosity.attention.clone(),
-                "beliefFields": {name: belief.field.clone()
-                                 for name, belief in zip(PREDICTORS, self.beliefs, strict=True)}}
+    def sheet_memory(self, *, complete=True):
+        result = {}
         if self.next_view is not None:
-            result.update(nextView={**self.next_view.sheet_state(), "tactile": self.next_view_tactile},
-                          familiarity=dict(self.familiarity))
+            result["familiarity"] = dict(self.familiarity)
+        if complete:
+            result.update(spatial=self.spatial.checkpoint(), hidden=self.state.clone(), locations=self.locations.copy(),
+                          attention=self.visual_curiosity.attention.clone(),
+                          beliefFields={name: belief.field.clone()
+                                        for name, belief in zip(PREDICTORS, self.beliefs, strict=True)})
+            if self.next_view is not None:
+                result["nextView"] = {**self.next_view.sheet_state(), "tactile": self.next_view_tactile}
         return result
 
     def score_bayesian(self, actions, predictor_inputs):
@@ -273,7 +277,6 @@ class PairedAgent(Agent):
             raise ValueError("No paired prequential forecast exists for the selected action.")
         _, touch, forecasts, hashes = self.selected
         source = self.pending_source
-        context = self.pending.context
         result = super().observe(action, observation, complete, visual, learn=source != "human")
         self.selected = None
         if source == "human":
@@ -299,10 +302,6 @@ class PairedAgent(Agent):
                 result["stage281"] = self.next_view.observe(
                     self.visual_forecast, observation, tactile_error, self.bayes.noise, learn=source != "human")
                 self.next_view_tactile = observation["tactile"]
-                if source != "human":
-                    self.familiarity[context] = self.familiarity.pop(context)
-                    if len(self.familiarity) > FAMILIARITY_LIMIT:
-                        del self.familiarity[next(iter(self.familiarity))]
             else:
                 result["stage28"] = self.visual_curiosity.observe(
                     self.visual_forecast, observation, tactile_error, self.bayes.noise,
