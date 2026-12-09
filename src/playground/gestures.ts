@@ -643,22 +643,20 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     }
   }
 
-  // A synchronous presentation trial. Geometry is immutable and the active drag
-  // and its snap hysteresis belong to the copy for the duration of the trial.
-  function preview<T>(inspect: () => T): T {
-    const saved = {state, tool, geometry, targets, drag, held, pin, confirmPin, issue,
-      observation, selection, lastTap, wholeStack, explicit, offeredMarks, ghost, packetOptions};
-    drag = drag && {...drag};
-    packetOptions = new Map(packetOptions);
-    try { return inspect(); }
-    finally {
+  // The live interpreter and each local prediction share immutable geometry.
+  function previewCheckpoint() {
+    const saved = {state, tool, geometry, targets, drag: drag && {...drag}, held, pin, confirmPin, issue,
+      observation, selection, lastTap, wholeStack, explicit, offeredMarks, ghost, packetOptions: new Map(packetOptions)};
+    return () => {
       ({state, tool, geometry, targets, drag, held, pin, confirmPin, issue,
         observation, selection, lastTap, wholeStack, explicit, offeredMarks, ghost, packetOptions} = saved);
-    }
+      drag = drag && {...drag};
+      packetOptions = new Map(packetOptions);
+    };
   }
 
   return {
-    press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer, preview,
+    press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer, previewCheckpoint,
     tracking: () => drag,
     gripState(): GripState | undefined {
       return drag && {moved: drag.moved, snapKey: drag.snapKey, observation, issue};

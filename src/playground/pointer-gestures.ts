@@ -1,6 +1,7 @@
 import { apply, EPS, invert, type Vec } from '../../vendor/origamio/src/geometry';
 import type { PaperState } from '../lab/engine';
 import { paperToScreen } from './geometry';
+import {timeInteraction} from './interaction-timing';
 import { createGestureInterpreter, type GestureCallbacks, type GesturePress, type Tool } from './gestures';
 
 const PIN_HOLD = 550;
@@ -55,7 +56,8 @@ export function connectPointerInput(svg: SVGSVGElement, interpreter: PointerGest
     clearFrame();
     frame = requestAnimationFrame(() => {
       frame = 0;
-      interpreter.move(sample);
+      timeInteraction('input-to-preview', () =>
+        timeInteraction('frame', () => interpreter.move(sample)), sample.time);
     });
   });
 

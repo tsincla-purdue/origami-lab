@@ -22,6 +22,22 @@ export function sameScene(a: unknown, b: unknown): boolean {
 
 export type TactileView = ReturnType<ReturnType<typeof createTactileSession>['presentation']>;
 
+export type TactilePreview = {view: TactileView; feedback?: MotorEntry['feedback'];
+  verdict?: MotorEntry['feedback']['validation']; message: string; stroke: readonly MotorEntry['feedback']['motor'][]};
+
+/** Compile every prefix with the same sampling rule as submission. */
+function previewActions(gesture: PilotGesture) {
+  const actions = gestureActions(gesture);
+  if ('points' in gesture || gesture.kind === 'markAt') actions.pop();
+  return actions;
+}
+
+type PreviewAction = ReturnType<typeof previewActions>[number];
+
+function sameAction(a: PreviewAction, b: PreviewAction) {
+  return a.action === b.action && (!('at' in a) || 'at' in b && a.at.x === b.at.x && a.at.y === b.at.y);
+}
+
 export function createMotorMirror(page: ScenePage) {
   const {initial, origin, step, pixelsPerUnit, sensoryVersion} = page;
   if (page.offset !== 0 || !initial || !step || !pixelsPerUnit || !sensoryVersion) throw new Error('Missing sheet origin.');
@@ -31,6 +47,7 @@ export function createMotorMirror(page: ScenePage) {
   let last: MotorEntry | undefined;
   return {
     view: session.presentation,
+    experiment: session.experiment,
     grips: session.grips,
     cursor: () => cursor,
     last: () => last,
@@ -40,6 +57,40 @@ export function createMotorMirror(page: ScenePage) {
       last = entry;
       cursor++;
       return sameScene(observed, entry.feedback);
+    },
+    startPreview() {
+      const startCursor = cursor;
+      type Prefix = {action: PreviewAction; restore: ReturnType<typeof session.previewCheckpoint>;
+        feedback: MotorEntry['feedback']; verdict?: TactilePreview['verdict']; message: string; stroke: TactilePreview['stroke']};
+      const prefix: Prefix[] = [];
+      return (gesture: PilotGesture): TactilePreview => {
+        if (cursor !== startCursor) throw new Error('The preview belongs to an earlier motor revision.');
+        const actions = previewActions(gesture);
+        let reuse = 0;
+        while (reuse < prefix.length && reuse < actions.length && sameAction(prefix[reuse].action, actions[reuse])) reuse++;
+        prefix.length = reuse;
+        return session.preview(() => {
+          const prior = prefix.at(-1);
+          prior?.restore();
+          let at = prior?.feedback.motor ?? motor;
+          let feedback = prior?.feedback;
+          let verdict = prior?.verdict;
+          let message = prior?.message ?? '';
+          let stroke = prior?.stroke ?? [];
+          for (const action of actions.slice(reuse)) {
+            for (const command of path(action, at, {step, pixelsPerUnit})) {
+              feedback = executeTactileCommand(session.hand, command);
+              at = feedback.motor;
+              const entry = {command, feedback};
+              stroke = tracePoint(entry, stroke);
+              message = motorMessage([entry]) || message;
+              if (command.kind === 'drag' || feedback.validation) verdict = feedback.validation;
+            }
+            if (feedback) prefix.push({action, restore:session.previewCheckpoint(), feedback, verdict, message, stroke});
+          }
+          return {view:session.presentation(), feedback, verdict, message, stroke};
+        });
+      };
     },
     trial(gesture: PilotGesture) {
       return session.preview(() => {

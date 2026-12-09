@@ -23,3 +23,30 @@
 .shared-play .gesture-controls { height: 72px; }
 .shared-play .gesture-status { min-width: 0; max-height: 100%; overflow: auto; }
 .shared-play .drawing { height: clamp(250px, min(44vw, 100svh - 430px), 468px); }
+
+.shared-play .tactile-snap-landing, .shared-play .tactile-mark-ready, .shared-play .tactile-mark-existing,
+.shared-play .tactile-mark-unavailable, .shared-play .tactile-contact, .shared-play .tactile-resistance,
+.shared-play .tactile-snap-pulse, .shared-play .tactile-snap-release, .shared-play .mark-confirmation {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+  stroke-width: 2.5px;
+  pointer-events: none;
+}
+.shared-play .tactile-snap-landing { stroke: #087455; fill: #dcf6eb; fill-opacity: .45; }
+.shared-play [data-snap="true"] .preview-line { stroke: #087455; stroke-width: 2.25; }
+.shared-play [data-snap="true"] .drag-destination { fill: #087455; stroke: white; }
+.shared-play .tactile-contact { stroke: #137458; stroke-width: 1.5px; }
+.shared-play .tactile-mark-ready { stroke: #582d99; stroke-width: 3px; fill: #e8d9ff; fill-opacity: .35; }
+.shared-play .tactile-mark-existing { stroke: #582d99; stroke-dasharray: 2 3; }
+.shared-play .tactile-mark-unavailable { stroke: #6e6677; stroke-width: 1.5px; stroke-dasharray: 2 4; }
+.shared-play .mark-confirmed { fill: #6433a2; stroke-width: 2px; }
+.shared-play .mark-confirmation { stroke: #6433a2; animation: confirm-mark 720ms ease-out both; }
+@keyframes confirm-mark { from { opacity: 1; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .shared-play .mark-confirmation { animation: none; }
+}
+.shared-play .tactile-resistance { stroke: #9a492a; stroke-dasharray: 3 3; }
+.shared-play [data-verdict="rejected"] .packet-highlight,
+.shared-play [data-verdict="unverified"] .packet-highlight { fill: #ae5b38; stroke: #9a492a; }
+.shared-play .tactile-snap-pulse { stroke: #087455; }
+.shared-play .tactile-snap-release { stroke: #6e6677; stroke-dasharray: 2 4; }

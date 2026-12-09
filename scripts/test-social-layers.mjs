@@ -72,13 +72,22 @@ try {
   assert.equal(await page.locator('#paper-art .paper-facet').count(),1);
   await page.getByLabel('Mark point',{exact:true}).check();
   await page.mouse.move(...await onPaper(page,.5,.004));
+  await page.locator('#paper-preview .tactile-mark-ready').waitFor({timeout:2500});
+  assert.equal(await page.locator('#paper-marks .material-mark').count(),0);
+  if (screenshot) await page.screenshot({path:screenshot.replace(/\.png$/, '-mark-ready.png')});
   await page.mouse.down();
-  await page.locator('#paper-marks .material-mark').waitFor();
+  assert.equal(await page.locator('#paper-marks .material-mark').count(),0);
   const marked = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/gesture');
   await page.mouse.up();
   assert.equal((await marked).status(),202);
   await waitHuman(page,8);
-  await page.locator('#paper-marks .material-mark').waitFor();
+  await page.locator('#paper-marks .material-mark.mark-confirmed').waitFor();
+  await page.mouse.move(...await onPaper(page,.4,.15));
+  await page.locator('.tactile-mark-unavailable').waitFor();
+  await page.mouse.move(...await onPaper(page,.5,.004));
+  await page.locator('.tactile-mark-existing').waitFor();
+  assert.equal(await page.locator('.tactile-mark-ready').count(),0);
+  if (screenshot) await page.screenshot({path:screenshot.replace(/\.png$/, '-mark-confirmed.png')});
   // Fold the marked paper again so both the fold and the mark must cross the boundary.
   await page.getByLabel('Drag',{exact:true}).check();
   await page.mouse.move(...await onPaper(page,1,0));
@@ -115,11 +124,35 @@ try {
   });
   assert.equal(origin.material.marks.length,1);
   assert.deepEqual(origin.material, JSON.parse(JSON.stringify(episode.experiment.final)));
+
+  await page.mouse.move(...await onPaper(page,0,0));
+  await page.mouse.down();
+  await page.mouse.move(...await onPaper(page,1,0),{steps:16});
+  await page.locator('.fold-endpoint .paper-facet').first().waitFor();
+  const openedMarked = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/gesture');
+  await page.mouse.up();
+  assert.equal((await openedMarked).status(),202);
+  await waitHuman(page,9);
+  assert.equal(await page.locator('#paper-art .paper-facet').count(),1);
+  const dot = page.locator('#paper-marks .material-mark');
+  await dot.waitFor();
+  const unfoldedX = Number(await dot.getAttribute('cx'));
+  const unfoldedY = Number(await dot.getAttribute('cy'));
+  const flipped = page.waitForResponse(r=>new URL(r.url()).pathname==='/api/gesture');
+  await page.getByRole('button',{name:'Flip over'}).click();
+  assert.equal((await flipped).status(),202);
+  await waitHuman(page,8);
+  await dot.waitFor();
+  assert(Math.abs(unfoldedX + Number(await dot.getAttribute('cx')) - 1) < 1e-9);
+  assert.equal(Number(await dot.getAttribute('cy')),unfoldedY);
   await page.getByRole('button',{name:'Leave turn'}).click();
   const continued = await playing;
   assert.equal(replayEpisode(continued).status,'verified');
   assert.deepEqual(continued.initial.final,episode.experiment.final);
-  console.log('Browser fold and mark persisted across the computational boundary and the continued episode replayed.');
+  assert.equal(continued.experiment.attempts.at(-2).operation,'unfold');
+  assert.equal(continued.experiment.attempts.at(-1).operation,'flip');
+  assert.deepEqual(continued.experiment.final.marks,episode.experiment.final.marks);
+  console.log('Browser fold and mark persisted across the boundary. Unfolding and flipping preserved the mark and replay verified.');
 } catch (error) {
   if (page) {
     console.error(await page.locator('#feedback').textContent().catch(() => ''));

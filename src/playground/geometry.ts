@@ -249,12 +249,12 @@ export function paperGeometry(paper: PaperState, exposedOnly = false) {
         return [{...result, position}];
       });
       const nearbyMarks = marks.filter(({position}) => visible(position) && distance(probe, position) <= reach);
-      let feature: {contact: SurfaceContact; key: string} = {contact: 'surface', key: 'surface'};
+      let feature: {contact: SurfaceContact; key: string; position: Vec} = {contact: 'surface', key: 'surface', position:probe};
       let proximity = 0;
       const offer = (kind: SurfaceContact, id: string, point: Vec) => {
         const gap = distance(probe, point);
         proximity = Math.max(proximity, 1 - gap / reach);
-        if (gap <= contactRadius) feature = {contact: kind, key: id};
+        if (gap <= contactRadius) feature = {contact: kind, key: id, position:point};
       };
       const identity: Mat = {a: 1, b: 0, c: 0, d: 1, e: 0, f: 0};
       const edge = nearestLine(edges.filter(ref => ref.layer === layer), probe, identity, reach, (_, point) => visible(point));
@@ -284,7 +284,7 @@ export function paperGeometry(paper: PaperState, exposedOnly = false) {
         if (intersection) sensePoint('intersection', intersection.position);
         if (mark) sensePoint('mark', mark.position);
       }
-      return {landmark, contact: feature.contact, key: `${layer}/${feature.contact}/${feature.key}`, proximity,
+      return {landmark, contact: feature.contact, position: feature.position, key: `${layer}/${feature.contact}/${feature.key}`, proximity,
         intersection: intersection && distance(probe, intersection.position) <= contactRadius ? intersection : undefined};
     },
     markOptions(screen: Vec, transform: Mat, radius: number, locked?: MarkOption): MarkOption[] {
