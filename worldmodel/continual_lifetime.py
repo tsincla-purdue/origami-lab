@@ -124,10 +124,6 @@ class Lifetime:
         visual_state = (store.active or {}).get("stage28")
         if visual_state and not args.stage28:
             raise ValueError("Resume this intervention with --stage28.")
-        if args.stage28:
-            self.agent.visual_curiosity = (VisualCuriosity(visual_state["head"]) if visual_state else
-                                           VisualCuriosity.initialize(self.base, self.data["splits"]))
-            self.sheet_memory = visual_state["sheet"] if visual_state else None
         self.optimizer = torch.optim.AdamW(self.adaptive.dynamics.parameters(), lr=args.learning_rate)
         self.training_rng = torch.Generator().manual_seed(args.seed + 317)
         self.development = self.data["splits"]["train"]
@@ -144,6 +140,13 @@ class Lifetime:
             self.cumulative, self.evaluations = state["cumulative"], state["evaluations"]
             if self.agent.executed != state["decisions"]:
                 raise ValueError("Bayesian and committed decision counts disagree.")
+        if args.stage28:
+            head = (VisualCuriosity(visual_state["head"]) if visual_state else
+                    VisualCuriosity.initialize(self.base, self.data["splits"]))
+            if head.validation_returns is None:
+                head.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
+            self.agent.visual_curiosity = head
+            self.sheet_memory = visual_state["sheet"] if visual_state else None
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -245,6 +248,8 @@ class Lifetime:
         if not all(torch.isfinite(p).all() for p in self.adaptive.dynamics.parameters()):
             raise FloatingPointError("Nonfinite temporal dynamics after continual update.")
         self.adaptive.eval()
+        if self.agent.visual_curiosity is not None:
+            self.agent.visual_curiosity.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
         return {"steps": measurements, "seconds": perf_counter() - start}
 
     @torch.no_grad()
@@ -485,9 +490,14 @@ class Lifetime:
             self.sheet_memory = self.agent.sheet_memory() if self.committed_paper and complete_boundary else None
             samples = [row["stage28"] for row in own_logs if "stage28" in row]
             seen = [r["visualSurprise"] for r in samples if r["visualSurprise"] is not None]
+            return_errors = [r["peakRawVisualReturnError"] for r in samples if r["peakRawVisualReturnError"] is not None]
             record["stage28"] = {"visualObservations": self.agent.visual_curiosity.posterior.count,
-                                 "visibleOutcomes": len(seen), "continuedMemory": self.agent.sheet_origin is not None,
+                                 "visibleOutcomes": sum(r["visualForecastSource"] is not None for r in samples),
+                                 "continuedMemory": self.agent.sheet_origin is not None,
+                                 "validationReturns": self.agent.visual_curiosity.validation_returns,
                                  "meanPeakVisualSurprise": sum(seen)/len(seen) if seen else None,
+                                 "meanPeakRawVisualReturnError": sum(return_errors)/len(return_errors)
+                                 if return_errors else None,
                                  "meanTactileSurprise": sum(r["tactileSurprise"] for r in samples)/len(samples)
                                  if samples else None}
         self.store.publish(self.state(index), record)

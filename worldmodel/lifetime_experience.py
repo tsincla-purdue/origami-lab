@@ -124,7 +124,13 @@ class PairedAgent(Agent):
             self.locations = self.sheet_origin["locations"].copy()
         self.record_retina(visual)
         self.initial = observation
-        self.beliefs = [self.actual_belief()] * 2
+        actual = self.actual_belief()
+        self.beliefs = [actual] * len(PREDICTORS)
+        if self.sheet_origin and not bool(actual.observed[0]):
+            fields = self.sheet_origin.get("beliefFields")
+            if fields is not None:
+                self.beliefs = [Belief(actual.h, fields[name].clone(), actual.motor, actual.observed)
+                                for name in PREDICTORS]
         catalogue = getattr(self, "social_catalogue", None)
         if catalogue is not None:
             catalogue.reload()
@@ -153,7 +159,9 @@ class PairedAgent(Agent):
 
     def sheet_memory(self):
         return {"spatial": self.spatial.checkpoint(), "hidden": self.state.clone(), "locations": self.locations.copy(),
-                "attention": self.visual_curiosity.attention.clone()}
+                "attention": self.visual_curiosity.attention.clone(),
+                "beliefFields": {name: belief.field.clone()
+                                 for name, belief in zip(PREDICTORS, self.beliefs, strict=True)}}
 
     def score_bayesian(self, actions, predictor_inputs):
         values, contexts, counts = super().score_bayesian(actions, predictor_inputs)

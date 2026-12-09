@@ -6,7 +6,13 @@ import torch
 from .bayes import Features, Posterior
 from .observation import ACTION_DIM, ACTIONS
 from .retinal_data import CAMERA
+from .train_temporal import actual_beliefs, pack_batch
 from .visuotactile import FIELD_DIM
+
+
+def floor_error_scale(scale):
+    scale = scale.float()
+    return scale.clamp_min(max(1e-8, .05 * scale.mean().item()))
 
 
 class VisualCuriosity:
@@ -14,12 +20,16 @@ class VisualCuriosity:
         self.features = Features(saved["features"])
         self.posterior = Posterior(saved["posterior"])
         self.error_scale = saved["errorScale"].clone()
+        return_scale = saved.get("returnErrorScale")
+        self.return_error_scale = return_scale.clone() if return_scale is not None else None
+        self.validation_returns = saved.get("validationReturns")
         self.visible_counts = saved["visibleCounts"].clone()
         self.attention = torch.zeros_like(self.error_scale)
 
     def state_dict(self):
         return {"features": self.features.state, "posterior": self.posterior.state_dict(),
-                "errorScale": self.error_scale, "visibleCounts": self.visible_counts}
+                "errorScale": self.error_scale, "visibleCounts": self.visible_counts,
+                "returnErrorScale": self.return_error_scale, "validationReturns": self.validation_returns}
 
     @staticmethod
     def training_rows(model, episode):
@@ -53,8 +63,7 @@ class VisualCuriosity:
                 count += len(actual)
         if not count:
             raise ValueError("Visual noise calibration needs visible validation transitions.")
-        scale = (squared / count).reshape(FIELD_DIM, 16, 16).mean(0).float()
-        scale.clamp_min_(max(1e-8, .05 * scale.mean().item()))
+        scale = floor_error_scale((squared / count).reshape(FIELD_DIM, 16, 16).mean(0))
         # Beta(1,1) predictive visibility by observed hand mode and proposed primitive.
         counts = torch.ones(3, len(ACTIONS), 2, dtype=torch.float64)
         for ep in data["train"]:
@@ -65,6 +74,26 @@ class VisualCuriosity:
             counts += torch.bincount(ids, minlength=counts.numel()).reshape_as(counts)
         return cls({"features": features.state, "posterior": posterior.state_dict(),
                     "errorScale": scale, "visibleCounts": counts})
+
+    @torch.no_grad()
+    def calibrate_returns(self, model, validation):
+        self.return_error_scale = None
+        self.validation_returns = 0
+        if not validation:
+            return
+        batch = pack_batch(validation)
+        returns = [end for _, end, complete in batch["spans"] if complete]
+        if not returns:
+            return
+        ends = torch.tensor(returns)
+        before = ends - 1
+        # The same one-step transition and tactile correction used during play
+        # reconstruct the blind belief. The returning observation is the target only.
+        belief = actual_beliefs(model, batch)[before]
+        sealed = model.transition(belief, batch["actions"][before], batch["touch"][before]).belief.field
+        squared = (batch["field"][ends] - sealed).square()
+        self.return_error_scale = floor_error_scale(squared.mean((0, 1)))
+        self.validation_returns = len(returns)
 
     def design(self, agent, inputs):
         n = len(inputs)
@@ -108,6 +137,7 @@ class VisualCuriosity:
     def observe(self, forecast, row, tactile_error, tactile_noise, return_forecast, *, learn):
         self.attention.mul_(.5)
         visual_surprise = None
+        raw_return_error = None
         if forecast is not None:
             phi, before, predicted, mode, kind = forecast
             if learn:
@@ -117,9 +147,13 @@ class VisualCuriosity:
             source = "bayesian" if forecast is not None else "adaptive"
             prediction = predicted if forecast is not None else return_forecast
             error = (row["field"] - prediction).square().mean(0).float()
-            normalized = error / self.error_scale
-            visual_surprise = normalized.max().item()
-            self.attention = torch.maximum(self.attention, torch.log1p((normalized - 1).clamp(0, 15)))
+            if source == "adaptive":
+                raw_return_error = error.max().item()
+            scale = self.error_scale if forecast is not None else self.return_error_scale
+            if scale is not None:
+                normalized = error / scale
+                visual_surprise = normalized.max().item()
+                self.attention = torch.maximum(self.attention, torch.log1p((normalized - 1).clamp(0, 15)))
             if learn and forecast is not None:
                 self.posterior.update(phi, (row["field"] - before).flatten())
         touch = tactile_error / max(1e-8, tactile_noise)
@@ -130,5 +164,5 @@ class VisualCuriosity:
         if 0 <= line < 16 and 0 <= col < 16:
             self.attention[line, col] = max(self.attention[line, col].item(), math.log1p(min(15, max(0, touch - 1))))
         return {"visualSurprise": visual_surprise, "tactileSurprise": touch,
-                "visualForecastSource": source,
+                "visualForecastSource": source, "peakRawVisualReturnError": raw_return_error,
                 "visualObservations": self.posterior.count}
