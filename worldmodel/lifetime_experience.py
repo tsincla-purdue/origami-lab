@@ -10,6 +10,7 @@ import torch
 from .agent import Agent, Proposal
 from .spatial_memory import SpatialMemory
 from .evaluate_temporal import mode_metrics, tactile_metrics, visual_metrics
+from .next_view import NextView
 from .observation import Encoded, Grounded, action_tensor
 from .spatial_dataset import SpatialEpisode, prepare_episode
 from .spatial_sensory import TARGETS, extract_targets
@@ -95,6 +96,12 @@ class PairedAgent(Agent):
         self.visual_curiosity = None
         self.sheet_origin = None
         self.on_episode_start = None
+        self.episode_index = 0
+
+    @property
+    def next_view(self):
+        if isinstance(self.visual_curiosity, NextView):
+            return self.visual_curiosity
 
     def reset(self, observation, log_mode="compact", visual=None):
         if self.online is not None:
@@ -111,10 +118,11 @@ class PairedAgent(Agent):
         self.start_count = self.executed
         continued = bool(observation["readings"] or observation["handMode"] != "idle"
                          or observation["motor"] != {"x": 0, "y": 0})
+        saved_origin = origin = self.sheet_origin
         if self.visual_curiosity is not None:
-            origin = self.sheet_origin
-            if origin and (origin["spatial"]["position"] != observation["motor"]
-                           or origin["spatial"]["mode"] != observation["handMode"]):
+            spatial = origin.get("spatial") if origin else None
+            if origin and (spatial is None or spatial["position"] != observation["motor"]
+                           or spatial["mode"] != observation["handMode"]):
                 # An interrupted motor command can leave an unobserved hand pose.
                 self.sheet_origin = origin = None
             self.visual_curiosity.attention = (origin["attention"].clone() if origin else
@@ -131,6 +139,14 @@ class PairedAgent(Agent):
             if fields is not None:
                 self.beliefs = [Belief(actual.h, fields[name].clone(), actual.motor, actual.observed)
                                 for name in PREDICTORS]
+        if self.next_view is not None:
+            memory = self.sheet_origin.get("nextView") if self.sheet_origin else None
+            self.next_view.reset(memory, self.online[-1])
+            self.next_view_tactile = memory["tactile"] if memory else self.online[-1]["tactile"]
+            if saved_origin:
+                self.familiarity.update(saved_origin.get("familiarity", {}))
+                if not memory and saved_origin.get("nextView", {}).get("pending"):
+                    self.next_view.censored += 1
         catalogue = getattr(self, "social_catalogue", None)
         if catalogue is not None:
             catalogue.reload()
@@ -157,11 +173,18 @@ class PairedAgent(Agent):
                             "previous": action})
         return target
 
-    def sheet_memory(self):
-        return {"spatial": self.spatial.checkpoint(), "hidden": self.state.clone(), "locations": self.locations.copy(),
-                "attention": self.visual_curiosity.attention.clone(),
-                "beliefFields": {name: belief.field.clone()
-                                 for name, belief in zip(PREDICTORS, self.beliefs, strict=True)}}
+    def sheet_memory(self, *, complete=True):
+        result = {}
+        if self.next_view is not None:
+            result["familiarity"] = dict(self.familiarity)
+        if complete:
+            result.update(spatial=self.spatial.checkpoint(), hidden=self.state.clone(), locations=self.locations.copy(),
+                          attention=self.visual_curiosity.attention.clone(),
+                          beliefFields={name: belief.field.clone()
+                                        for name, belief in zip(PREDICTORS, self.beliefs, strict=True)})
+            if self.next_view is not None:
+                result["nextView"] = {**self.next_view.sheet_state(), "tactile": self.next_view_tactile}
+        return result
 
     def score_bayesian(self, actions, predictor_inputs):
         values, contexts, counts = super().score_bayesian(actions, predictor_inputs)
@@ -174,6 +197,19 @@ class PairedAgent(Agent):
         row = self.online[-1]
         return Belief(row["h"][None], row["field"][None], row["motor"][None], row["available"][None])
 
+    def candidate_inputs(self, actions):
+        motor = torch.stack([action_tensor(action) for action in actions])
+        touch = torch.from_numpy(self.spatial.query(actions))
+        return self.model.candidate_inputs(motor, touch, self.retina, self.visual_field, self.motor_tensor)
+
+    @torch.no_grad()
+    def candidate_terms(self, actions):
+        inputs = self.candidate_inputs(actions)
+        values, _, _ = super().score_bayesian(actions, inputs)
+        scores = self.visual_curiosity.score_terms(self, inputs, values[-1])
+        return [{"tactileGain": t, "visualGain": v, "attention": a, "total": t + v + a}
+                for t, v, a in zip(*(term.tolist() for term in scores), strict=True)]
+
     @torch.no_grad()
     def decide(self):
         action, log = super().decide()
@@ -183,6 +219,14 @@ class PairedAgent(Agent):
         if self.visual_curiosity is not None:
             log["selectionMechanism"] = "random" if log["randomExploration"] else "visuotactile-curiosity"
             log["curiosityTerms"] = self.selected_terms
+        if self.next_view is not None:
+            log.update(visualPredictor=self.next_view.version,
+                       nextViewForecast=self.next_view.forecast_record(self.visual_forecast))
+            for group in (log.get("candidates"), log.get("socialRetrieval", {}).get("offers")):
+                if group:
+                    terms = self.candidate_terms([candidate["action"] for candidate in group])
+                    for candidate, scores in zip(group, terms, strict=True):
+                        candidate["curiosityTerms"] = scores
         return action, log
 
     @torch.no_grad()
@@ -193,10 +237,14 @@ class PairedAgent(Agent):
         self.human_learning_before = (self.executed, self.bayes.count, self.familiarity.copy(), self.locations.copy())
         self.pending = Proposal(action, action_tensor(action), None, 0.)
         hashes, forecasts = self.seal(action)
-        return {"selectedAction": action, "source": "human", "context": self.social_catalogue.context(self),
+        result = {"selectedAction": action, "source": "human", "context": self.social_catalogue.context(self),
                 "forecastSha256": dict(zip(PREDICTORS, hashes, strict=True)), "forecast": [
                     {"tactile": f.tactile.tolist(), "visual": f.visual.tolist(),
                      "field": f.belief.field.tolist(), "modeLogits": f.mode_logits.tolist()} for f in forecasts]}
+        if self.next_view is not None:
+            result.update(visualPredictor=self.next_view.version,
+                          nextViewForecast=self.next_view.forecast_record(self.visual_forecast))
+        return result
 
     def seal(self, action):
         touch = torch.from_numpy(self.spatial.query([action]))
@@ -238,6 +286,8 @@ class PairedAgent(Agent):
             result["learningBoundary"] = {"autonomousDecisions": self.executed, "posteriorObservations": self.bayes.count,
                                           "familiarityObservations": sum(self.familiarity.values())}
         if not complete:
+            if self.next_view is not None:
+                self.next_view.censor(self.visual_forecast)
             return result
         self.record_retina(visual)
         row = {"decision": len(self.experience), "action": action, "next": observation}
@@ -248,9 +298,14 @@ class PairedAgent(Agent):
         if self.visual_curiosity is not None:
             tactile_error = ((self.human_tactile_forecast - observation["tactile"]).square().mean().item()
                              if source == "human" else result["predictionErrorBeforeUpdate"])
-            result["stage28"] = self.visual_curiosity.observe(
-                self.visual_forecast, observation, tactile_error, self.bayes.noise,
-                forecasts[0].belief.field[0], learn=source != "human")
+            if self.next_view is not None:
+                result["stage281"] = self.next_view.observe(
+                    self.visual_forecast, observation, tactile_error, self.bayes.noise, learn=source != "human")
+                self.next_view_tactile = observation["tactile"]
+            else:
+                result["stage28"] = self.visual_curiosity.observe(
+                    self.visual_forecast, observation, tactile_error, self.bayes.noise,
+                    forecasts[0].belief.field[0], learn=source != "human")
         mode = observation["motor"][None, 2:].argmax(-1)
         pair = []
         for forecast in forecasts:

@@ -9,7 +9,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import shutil
-from time import perf_counter
+from time import perf_counter, process_time
 
 import numpy as np
 import torch
@@ -29,6 +29,7 @@ from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
                               detailed_selection, observations, retrieval_specimen)
 from .lifetime_social_storage import POLICY, deployment
+from .next_view import NextView
 from .visual_curiosity import VisualCuriosity
 from .lifetime_store import (KIND, Store, atomic_bytes, json_bytes, retained_episodes, save_checkpoint,
                              sync_directory, sync_file, writer_lock)
@@ -121,9 +122,12 @@ class Lifetime:
         self.agent.initial_fingerprint = self.inputs["bayes"]
         self.agent.on_episode_start = self.start_episode
         self.sheet_memory = None
-        visual_state = (store.active or {}).get("stage28")
-        if visual_state and not args.stage28:
-            raise ValueError("Resume this intervention with --stage28.")
+        self.visual_key = "stage281" if args.stage281 else "stage28" if args.stage28 else None
+        active = store.active or {}
+        for stage in ("stage28", "stage281"):
+            if stage in active and self.visual_key != stage:
+                raise ValueError(f"Resume this intervention with --{stage}. Start a new predictor from a pre-intervention copy.")
+        visual_state = active.get(self.visual_key)
         self.optimizer = torch.optim.AdamW(self.adaptive.dynamics.parameters(), lr=args.learning_rate)
         self.training_rng = torch.Generator().manual_seed(args.seed + 317)
         self.development = self.data["splits"]["train"]
@@ -146,7 +150,11 @@ class Lifetime:
             if head.validation_returns is None:
                 head.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
             self.agent.visual_curiosity = head
-            self.sheet_memory = visual_state["sheet"] if visual_state else None
+        if args.stage281:
+            self.agent.visual_curiosity = (NextView(visual_state["head"]) if visual_state else
+                                           NextView.initialize(self.adaptive, self.data["splits"], args.seed))
+        if visual_state:
+            self.sheet_memory = visual_state["sheet"]
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -161,6 +169,8 @@ class Lifetime:
         migrate(store)
 
     def start_episode(self):
+        self.agent.episode_index = self.store.index + 1
+        self.episode_cpu_start = process_time()
         if self.agent.visual_curiosity is not None:
             paper = self.paper.next()
             self.agent.sheet_origin = self.sheet_memory if paper and paper["carry"] else None
@@ -172,7 +182,7 @@ class Lifetime:
                 "adaptive": self.adaptive.dynamics.state_dict(), "optimizer": self.optimizer.state_dict(),
                 "trainingRng": self.training_rng.get_state(), "optimizerSteps": self.steps,
                 "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations,
-                **({"stage28": {"head": self.agent.visual_curiosity.state_dict(), "sheet": self.sheet_memory}}
+                **({self.visual_key: {"head": self.agent.visual_curiosity.state_dict(), "sheet": self.sheet_memory}}
                    if self.agent.visual_curiosity is not None else {}),
                 **({"paper": self.committed_paper} if self.committed_paper else {})}
 
@@ -248,7 +258,7 @@ class Lifetime:
         if not all(torch.isfinite(p).all() for p in self.adaptive.dynamics.parameters()):
             raise FloatingPointError("Nonfinite temporal dynamics after continual update.")
         self.adaptive.eval()
-        if self.agent.visual_curiosity is not None:
+        if self.args.stage28:
             self.agent.visual_curiosity.calibrate_returns(self.adaptive, self.data["splits"]["validation"])
         return {"steps": measurements, "seconds": perf_counter() - start}
 
@@ -264,8 +274,11 @@ class Lifetime:
         n = len(rows)
         if self.agent.online is None or self.agent.experience != rows or self.agent.initial != info["initial"]:
             raise ValueError("Live tactile history disagrees with the verified host replay.")
-        if (host["controller"].get("optics") == "material-edges-v1") != self.args.stage28:
+        if (host["controller"].get("optics") == "material-edges-v1") != bool(self.visual_key):
             raise ValueError("Retinal replay optics differ from the worker policy.")
+        predictor = self.agent.next_view.version if self.agent.next_view is not None else None
+        if host["controller"].get("visualPredictor") != predictor:
+            raise ValueError("Visual predictor version differs from the worker policy.")
         if (host["controller"]["lifetimeEpisode"] != index - 1
                 or host["controller"]["lifetimeStart"] != self.agent.start_count
                 or host["controller"]["appearanceSeed"] != retina["seed"]
@@ -313,10 +326,9 @@ class Lifetime:
                        for row in records]
             targets = {"schema": 2, "segments": [{key: part[key] for key in LEARN_FIELDS} for part in segments]}
         for choice, row in zip(choices, records, strict=True):
-            if "stage28" in row:
-                choice["stage28"] = row["stage28"]
-                if "curiosityTerms" in row:
-                    choice["curiosityTerms"] = row["curiosityTerms"]
+            for key in ("stage28", "stage281", "visualPredictor", "nextViewForecast", "curiosityTerms"):
+                if key in row:
+                    choice[key] = row[key]
         freeze_record(directory / "experience.json.gz", json_bytes({**public, "episode": index,
             "lifetimeStart": self.agent.start_count, "retina": retinal, "choices": choices,
             "prequential": self.agent.prequential_trace, **({"sources": self.agent.sources} if segments is not None else {})}))
@@ -375,6 +387,7 @@ class Lifetime:
 
     def commit(self, directory):
         started = perf_counter()
+        capture_cpu_end = process_time()
         index = self.store.index + 1
         self.report("verifying")
         host, log, raw, retinal, public, data = self.verify_capture(directory, index)
@@ -485,8 +498,8 @@ class Lifetime:
                   **({"paper": paper_record} if paper_record else {})}
         if not mixed:
             self.store.check_budget(8 * MIB)
-        if self.agent.visual_curiosity is not None:
-            complete_boundary = all(row.get("complete") for row in log["decisions"])
+        complete_boundary = all(row.get("complete") for row in log["decisions"])
+        if self.args.stage28:
             self.sheet_memory = self.agent.sheet_memory() if self.committed_paper and complete_boundary else None
             samples = [row["stage28"] for row in own_logs if "stage28" in row]
             seen = [r["visualSurprise"] for r in samples if r["visualSurprise"] is not None]
@@ -500,6 +513,16 @@ class Lifetime:
                                  if return_errors else None,
                                  "meanTactileSurprise": sum(r["tactileSurprise"] for r in samples)/len(samples)
                                  if samples else None}
+        if self.agent.next_view is not None:
+            paper = self.paper.next()
+            continuing = self.committed_paper is not None and n < paper["remaining"]
+            if not (continuing and complete_boundary):
+                self.agent.next_view.censor()
+            self.sheet_memory = self.agent.sheet_memory(complete=complete_boundary) if continuing else None
+            samples = [row["stage281"] for row in log["decisions"] if "stage281" in row]
+            record["stage281"] = self.agent.next_view.episode_metrics(samples)
+            capture_cpu = capture_cpu_end - self.episode_cpu_start
+            record["stage281"]["workerCpuMsPerDecision"] = 1000 * capture_cpu / len(rows) if rows else None
         self.store.publish(self.state(index), record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
@@ -541,7 +564,9 @@ def options():
     parser.add_argument("--self-weight", type=float, default=.5)
     parser.add_argument("--milestones", default="10000,50000,100000")
     parser.add_argument("--skip-diagnostics", action="store_true")
-    parser.add_argument("--stage28", action="store_true")
+    visual = parser.add_mutually_exclusive_group()
+    visual.add_argument("--stage28", action="store_true")
+    visual.add_argument("--stage281", action="store_true")
     parser.add_argument("--social", action="store_true")
     parser.add_argument("--retrieval-off", action="store_true")
     parser.add_argument("--observational-probe", action="store_true")

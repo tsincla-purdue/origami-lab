@@ -15,6 +15,28 @@ def floor_error_scale(scale):
     return scale.clamp_min(max(1e-8, .05 * scale.mean().item()))
 
 
+def reference_gain(head):
+    return max(1e-12, .5 * math.log1p(torch.sum(head.M * head.G).item()))
+
+
+def probe_attention(agent, motor, attention):
+    n = len(motor)
+    field = attention.expand(n, FIELD_DIM, -1, -1)
+    read = agent.model.query_vision(field, torch.ones(n, dtype=torch.bool),
+                                    agent.motor_tensor.expand(n, -1), motor)
+    return read.reshape(n, -1, FIELD_DIM + 1)[:, 1:, 0].max(-1).values
+
+
+def tactile_attention(attention, motor, tactile_error, tactile_noise):
+    touch = tactile_error / max(1e-8, tactile_noise)
+    x, y = (motor[:2] * 1.5 + .5).tolist()
+    col = math.floor((x - CAMERA["minX"]) * 16 / CAMERA["extent"])
+    line = math.floor((CAMERA["maxY"] - y) * 16 / CAMERA["extent"])
+    if 0 <= line < 16 and 0 <= col < 16:
+        attention[line, col] = max(attention[line, col].item(), math.log1p(min(15, max(0, touch - 1))))
+    return touch
+
+
 class VisualCuriosity:
     def __init__(self, saved):
         self.features = Features(saved["features"])
@@ -103,8 +125,6 @@ class VisualCuriosity:
     def score_terms(self, agent, inputs, tactile):
         # Reference leverage on the original feature distribution supplies a common
         # dimensionless unit without dependence on candidate batch size or source.
-        def reference(head):
-            return max(1e-12, .5 * math.log1p(torch.sum(head.M * head.G).item()))
         motor = inputs[:, :ACTION_DIM]
         mode = agent.motor_tensor[2:].argmax().item()
         kind = motor[:, :len(ACTIONS)].argmax(-1)
@@ -113,18 +133,13 @@ class VisualCuriosity:
         if available:
             design = self.design(agent, inputs)
             prob = self.visible_counts[mode, kind]
-            visual_gain = (.5 * torch.log1p(self.posterior.leverage(design)) / reference(self.posterior)
+            visual_gain = (.5 * torch.log1p(self.posterior.leverage(design)) / reference_gain(self.posterior)
                            * prob[:, 1] / prob.sum(-1))
         # Use the ordinary candidate locations and path. An unpositioned action
         # receives no bonus for contact with a surprising region.
-        field = self.attention.expand(len(motor), FIELD_DIM, -1, -1)
-        read = agent.model.query_vision(field, torch.ones(len(motor), dtype=torch.bool),
-                                        agent.motor_tensor.expand(len(motor), -1), motor)
-        probes = read.reshape(len(motor), -1,FIELD_DIM+1)[:, 1:, 0]
-        attention = probes.max(-1).values
         # The tactile input is already habituated. Familiar touch at a destination
         # must still allow an unexpected visual observation there to attract attention.
-        return tactile / reference(agent.bayes), visual_gain, attention
+        return tactile / reference_gain(agent.bayes), visual_gain, probe_attention(agent, motor, self.attention)
 
     def forecast(self, agent, action, inputs):
         if not bool(agent.retina.available):
@@ -156,13 +171,7 @@ class VisualCuriosity:
                 self.attention = torch.maximum(self.attention, torch.log1p((normalized - 1).clamp(0, 15)))
             if learn and forecast is not None:
                 self.posterior.update(phi, (row["field"] - before).flatten())
-        touch = tactile_error / max(1e-8, tactile_noise)
-        # Put tactile surprise at the observed hand location in the registered field.
-        x, y = (row["motor"][:2] * 1.5 + .5).tolist()
-        col = math.floor((x - CAMERA["minX"]) * 16 / CAMERA["extent"])
-        line = math.floor((CAMERA["maxY"] - y) * 16 / CAMERA["extent"])
-        if 0 <= line < 16 and 0 <= col < 16:
-            self.attention[line, col] = max(self.attention[line, col].item(), math.log1p(min(15, max(0, touch - 1))))
+        touch = tactile_attention(self.attention, row["motor"], tactile_error, tactile_noise)
         return {"visualSurprise": visual_surprise, "tactileSurprise": touch,
                 "visualForecastSource": source, "peakRawVisualReturnError": raw_return_error,
                 "visualObservations": self.posterior.count}
