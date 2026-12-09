@@ -26,7 +26,7 @@ export function readEvidence(root, evidence) {
     if (transition) transitions.push(transition);
     scenes.push(scene ?? null);
   });
-  assert.deepEqual(projected.initial, initialObservation());
+  assert.deepEqual(projected.initial, initialObservation(episode.material?.origin));
   assert.deepEqual(projected.transitions, transitions);
   assert.deepEqual(projected.scenes, scenes);
   assert.deepEqual(projected.transforms, replay.transformations);

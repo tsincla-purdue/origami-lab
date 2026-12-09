@@ -99,6 +99,13 @@ export interface SnapObservation {
   readonly proximity: number;
 }
 
+export interface GripState {
+  readonly moved: boolean;
+  readonly snapKey?: string;
+  readonly observation: SnapObservation;
+  readonly issue?: ConstraintIssue;
+}
+
 export interface GestureCallbacks {
   snapping: () => boolean;
   show: (draft?: Draft, hover?: Vec, issue?: ConstraintIssue) => void;
@@ -653,6 +660,17 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
   return {
     press, hold, noticeMovement, move, previewDrag, finish, leave, cancelPointer, preview,
     tracking: () => drag,
+    gripState(): GripState | undefined {
+      return drag && {moved: drag.moved, snapKey: drag.snapKey, observation, issue};
+    },
+    restoreGrip(event: GesturePress, saved: GripState) {
+      if (!exposedOnly || !press(event) || !drag) throw new Error('Cannot restore the recorded material grip.');
+      // Rebind the grip to actual geometry, including marked-point identity and packet references.
+      drag.moved = saved.moved;
+      drag.snapKey = saved.snapKey;
+      observation = saved.observation;
+      issue = saved.issue;
+    },
     snapObservation: () => observation,
     surfaceAt: (probe: Vec, reach: number, contactRadius: number, sensoryVersion: 1 | 2 = 2) =>
       geometry?.surfaceAt(probe, reach, contactRadius, sensoryVersion),

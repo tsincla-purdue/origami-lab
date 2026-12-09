@@ -121,7 +121,7 @@ class Agent:
             self.optimizers = [torch.optim.AdamW(head.parameters(), lr=trained["run"]["lr"]) for head in self.heads]
         self.base_fingerprint = None
 
-    def reset(self, observation, log_mode="full", visual=None):
+    def reset(self, observation, log_mode="full", visual=None, *, continued=False):
         if (visual is not None) != self.visuotactile:
             raise ValueError("Reset retinal observation must match the checkpoint modality.")
         retina = decode_frame(visual) if self.visuotactile else None
@@ -133,11 +133,11 @@ class Agent:
         self.bout_left = 0
         self.motor = observation["motor"]
         self.mode = observation["handMode"]
-        self.sense = None
+        self.sense = observation["readings"][-1]["sense"] if continued and observation["readings"] else None
         with torch.no_grad():
             motor = torch.zeros(ACTION_DIM)
             if self.spatial_model is not None:
-                self.spatial = SpatialMemory(self.spatial_model.config)
+                self.spatial = SpatialMemory(self.spatial_model.config, origin=observation if continued else None)
                 initial = encode_grounded(observation, observation["motor"], tactile=encoded)
                 self.advance_spatial(initial, motor, retina=retina)
             else:

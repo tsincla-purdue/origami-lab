@@ -4,6 +4,8 @@ import {
   serializeExperiment, type Experiment, type Move, type TactileHand,
 } from '../src/lab';
 
+import {compactExperiment} from '../src/lab/experiment';
+
 const point = (x: number, y: number) => ({x, y});
 const foldAndOpen = (experiment: Experiment, move: Move) => recordUnfold(recordMove(experiment, move));
 const vertical = (x: number): Move => ({line: [[x, 0], [x, 1]], side: -1});
@@ -250,4 +252,17 @@ it('distinguishes sampling a path from lifting and placing at a different point'
   expect(hand.move(point(0, 0)).contact).toBe('corner');
   expect(hand.move(point(-.1, 0)).events).toContainEqual(expect.objectContaining({kind: 'contact-lost'}));
   expect(hand.move(point(0, 0)).events).toContainEqual(expect.objectContaining({kind: 'contact', contact: 'corner'}));
+});
+
+it('replays a compact persistent construction after the ordinary history limit', () => {
+  const extended = createTactileSession(createExperiment(undefined, true));
+  const ordinary = createTactileSession(createExperiment());
+  for (let i = 0; i < 257; i++) {
+    expect(extended.hand.flip().validation?.status).toBe('accepted');
+    expect(ordinary.hand.flip().validation?.code).toBe(i < 256 ? 'flip' : 'history-limit');
+  }
+  const archived = compactExperiment(extended.experiment());
+  expect(archived.attempts).toHaveLength(257);
+  expect(archived.attempts.every(attempt => !('state' in attempt))).toBe(true);
+  expect(importExperiment(JSON.stringify(archived))).toEqual(extended.experiment());
 });

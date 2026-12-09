@@ -7,13 +7,13 @@ import {parseArgs} from 'node:util';
 import storagePolicy from './social-storage.json' with {type: 'json'};
 
 const numbers = {
-  threads: '2', seed: '17', 'episode-decisions': '250', 'max-commands': '32768',
+  threads: '2', seed: '17', 'episode-decisions': '250', 'paper-decisions': '250', 'max-commands': '32768',
   'train-every': '4', 'optimizer-steps': '8', 'learning-rate': '0.0001', 'self-weight': '0.5',
   'replay-decisions': '50000', 'trace-every': '40', 'retain-traces': '20', 'retain-diagnostics': '10',
   'storage-mib': '4096', 'min-free-mib': '1024', 'social-storage-mib': String(storagePolicy.defaultSocialMiB),
 };
 const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions'];
-const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage'];
+const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage', 'authorize-paper-lifetime'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
   ...Object.fromEntries(strings.map(name => [name, {type: 'string'}])),
@@ -79,7 +79,7 @@ const player = await createPlayer({
   python: values.python, threads: Number(values.threads), lifetime,
 });
 try {
-  let {status} = await player.lifetimeStatus();
+  let {status, paper} = await player.lifetimeStatus();
   if (values.social) {
     const {SocialTurns} = await import('./social-turns.mjs');
     const {lineageId, anchor} = JSON.parse(await readFile(resolve(root,'lineage.json'),'utf8'));
@@ -94,18 +94,18 @@ try {
   }
   const end = probe === null ? target : Math.min(target, status.decisions + probe);
   while (!stop && status.decisions < end) {
-    const cap = Math.min(allowed, end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity);
-    lifetime.social?.begin(status.episodes+1,status.decisions,status.disk);
+    const cap = Math.min(allowed, end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity, paper?.remaining ?? Infinity);
+    lifetime.social?.begin(status.episodes+1,status.decisions,status.disk,paper);
     const episode = await player.playEpisode(undefined, undefined, 'compact', {
-      episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap,
+      episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap, paper,
     });
-    ({status} = await player.commitEpisode(episode.directory));
+    ({status, paper} = await player.commitEpisode(episode.directory));
     console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
       optimizerSteps: status.optimizerSteps, report: resolve(root, 'report.html')}));
-    if (!stop && status.decisions < end) ({status} = await player.lifetimeStatus());
+    if (!stop && status.decisions < end) ({status, paper} = await player.lifetimeStatus());
   }
   console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
-    optimizerSteps: status.optimizerSteps, status: resolve(root, 'status.json')}));
+    optimizerSteps: status.optimizerSteps, paper:status.paper, status: resolve(root, 'status.json')}));
 } finally {
   await pilot?.close();
   lifetime.social?.db.close();

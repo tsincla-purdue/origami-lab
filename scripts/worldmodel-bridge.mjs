@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {mkdir, mkdtemp, open, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
-import {TACTILE_VERSION, camera, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
+import {TACTILE_VERSION, camera, compactExperiment, createExperiment, importExperiment, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
   retinalSchedule, runEpisode, surfaces,
   serializeExperiment, version}
   from '../.worldmodel-build/index.js';
@@ -62,20 +62,27 @@ function connect(python, args, module = 'worldmodel.agent') {
   return {request, close};
 }
 
+function canonicalCapture(episode) {
+  if (!episode.material) return episode;
+  return {...episode, initial:compactExperiment(episode.initial),
+    experiment:compactExperiment(episode.experiment, episode.initial.attempts.length)};
+}
+
 export async function writeEpisode(directory, episode, logMode = 'full') {
   const mixed = episode.decisions.some(decision => decision.source === 'human');
   const materialAttemptsAfter = [];
-  const status = replayEpisode(episode, mixed ? (index, experiment) => {
+  let record = canonicalCapture(episode);
+  const status = replayEpisode(record, mixed ? (index, experiment) => {
     materialAttemptsAfter[index] = experiment.attempts.length;
   } : undefined).status;
-  let record = episode;
   if (status === 'verified') {
     const {decisionDetails, ...metrics} = explorationMetrics(episode);
-    record = {...episode, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails,
+    record = {...record, worldmodelBehavior: metrics, worldmodelDecisionMetrics: decisionDetails,
       ...(mixed ? {materialAttemptsAfter} : {})};
   }
   await writeFile(join(directory, 'episode.json'), JSON.stringify(record, null, logMode === 'compact' ? 0 : 2));
-  await writeFile(join(directory, 'experiment.json'), serializeExperiment(episode.experiment));
+  const experiment = episode.material ? JSON.stringify(compactExperiment(episode.experiment)) : serializeExperiment(episode.experiment);
+  await writeFile(join(directory, 'experiment.json'), experiment);
   return status;
 }
 
@@ -145,6 +152,10 @@ export async function createPlayer(options) {
   async function playEpisode(initial, signal, logMode = 'full', boundary = {}) {
     const directory = await mkdtemp(join(root, `${control}-${seed}-`));
     const logs = [], projected = [], retinal = [];
+    const paper = boundary.paper;
+    const origin = paper?.carry?.hand;
+    const initialTouch = initialObservation(origin);
+    if (paper) initial = paper.carry ? importExperiment(JSON.stringify(paper.carry.experiment)) : createExperiment(undefined, true);
     const appearanceSeed = (seed ^ retinalSeed ^ 0x2b745c ^ (boundary.episodeIndex ?? episodeNumber++)) >>> 0;
     const visual = i => ({visual: retinal[i].toString('base64')});
     let episode, final, error, awaiting, socialRecord;
@@ -158,7 +169,7 @@ export async function createPlayer(options) {
       awaiting = undefined;
       const last = readings.at(-1);
       const observation = {motor: last.sense.motor, handMode: last.handMode, readings};
-      const before = projected.at(-1)?.next ?? initialObservation();
+      const before = projected.at(-1)?.next ?? initialTouch;
       if (spatial || recordProjection || motorModel) projected.push({decision: decisionIndex, action, complete, next: observation});
       const {log} = await bridge.request('observe', {action, complete, observation,
         ...(visuotactile && complete && visual(decisionIndex + 1))}, signal);
@@ -176,7 +187,7 @@ export async function createPlayer(options) {
       }
     }
     try {
-      const reset = () => bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialObservation(), logMode,
+      const reset = () => bridge.request('reset', {sensoryVersion: TACTILE_VERSION, observation: initialTouch, logMode,
         ...(visuotactile && visual(0))}, signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : undefined);
       if (!visuotactile) await reset();
       async function feedback(request) {
@@ -222,7 +233,7 @@ export async function createPlayer(options) {
           const {log} = await bridge.request('human', {action}, request);
           logs.push({decision:logs.length, ...log});
         },
-      });
+      }, paper && {origin});
       await pushFeedback();
       if (lastBoundary) social.publishBoundary(displayBoundary(lastBoundary));
       socialRecord = social?.end(episode.ending);
@@ -234,7 +245,7 @@ export async function createPlayer(options) {
     const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
     if (visuotactile && motorReplay === 'verified') {
       const independent = [], scenes = [];
-      const replay = visualEpisode(episode, appearanceSeed, (frame, i, transition, scene) => {
+      const replay = visualEpisode(canonicalCapture(episode), appearanceSeed, (frame, i, transition, scene) => {
         if (!packFrame(frame).equals(retinal[i])) throw new Error('Retinal replay disagrees with live play.');
         if (lifetime) {
           if (transition) independent.push(transition);
@@ -250,9 +261,15 @@ export async function createPlayer(options) {
       if (lifetime) {
         assert.deepEqual(independent, projected.filter(row => row.complete).map(({complete, ...row}) => row));
         await writeFile(join(directory, 'experience-verified.json'), JSON.stringify({
-          initial: initialObservation(), transitions: independent, scenes, transforms: replay.transformations,
+          initial: initialTouch, transitions: independent, scenes, transforms: replay.transformations,
         }));
       }
+    }
+    if (paper && episode?.material) {
+      await writeFile(join(directory, 'paper.json'), JSON.stringify({
+        start:paper.start, policySequence:paper.policySequence,
+        carry:{experiment:compactExperiment(episode.experiment), hand:episode.material.end},
+      }));
     }
     if (spatial || recordProjection || motorModel) await writeFile(join(directory, 'projected.json'), JSON.stringify(projected));
     await writeFile(join(directory, 'worldmodel.json'), JSON.stringify({

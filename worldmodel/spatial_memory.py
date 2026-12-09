@@ -154,7 +154,7 @@ class SpatialMemory:
     # These segment events carry endpoints as an interval, never an exact event coordinate.
     MANIP_EVENTS = ("snap-acquired", "snap-lost", "resistance")
 
-    def __init__(self, config=None, *, intervention="genuine"):
+    def __init__(self, config=None, *, intervention="genuine", origin=None):
         self.config = config or SpatialConfig()
         if intervention not in ("genuine", "empty", "misregistered"):
             raise ValueError("Unknown evaluator memory intervention.")
@@ -162,9 +162,10 @@ class SpatialMemory:
         self.trace = CellIndex(self.config, self.config.trace_cells)
         self.manipulation = CellIndex(self.config, self.config.manipulation_cells)
         self.segments = deque(maxlen=256)
-        self.position = {"x": 0., "y": 0.}
-        self.mode = "idle"
-        self.grip = None
+        self.position = origin["motor"] if origin else {"x": 0., "y": 0.}
+        self.mode = origin["handMode"] if origin else "idle"
+        # The episode-local map starts empty at the observed hand pose.
+        self.grip = xy(self.position) if self.mode == "dragging" else None
         self.tick = self.epoch = 0
         self.latest_drag_events = np.zeros(3, dtype=np.float32)
         self.peak_cells = 0

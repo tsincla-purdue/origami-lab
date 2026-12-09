@@ -50,3 +50,20 @@ it('reconstructs an active grip and restores it after a trial release', () => {
   expect(mirror.apply({command, feedback: executeTactileCommand(host.hand, command)})).toBe(true);
   expect(mirror.view().experiment).toEqual(host.experiment());
 });
+
+it('rebinds a checkpointed grip and snap to the continuing paper in a new mirror', () => {
+  const host = createTactileSession(createExperiment(undefined, true), config);
+  host.hand.beginDrag({x:1,y:0});
+  host.hand.move({x:.008,y:.005});
+  const origin = {checkpoint:JSON.parse(JSON.stringify(host.checkpoint()))};
+  const mirror = createMotorMirror({offset:0, end:0, next:0, entries:[], episode:'continued', revision:'0',
+    initial:host.experiment(), origin, ...config});
+  expect(mirror.view().handMode).toBe('dragging');
+  expect(mirror.view().motor).toEqual({x:.008,y:.005});
+  expect(mirror.trial({kind:'release'}).after.validation?.status).toBe('accepted');
+  for (const command of [{kind:'move',at:{x:.2,y:.01}}, {kind:'move',at:{x:.008,y:.005}}, {kind:'release'}] as const) {
+    expect(mirror.apply({command,feedback:executeTactileCommand(host.hand,command)})).toBe(true);
+  }
+  expect(mirror.view().experiment).toEqual(host.experiment());
+  expect(mirror.view().experiment.final.facets).toHaveLength(2);
+});

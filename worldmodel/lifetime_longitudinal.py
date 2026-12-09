@@ -20,6 +20,7 @@ from .lifetime_experience import (GAIN_EDGES, MOTOR_OBSERVATIONS, autonomous_con
                                   selected_gain_histogram)
 from .lifetime_export import package, source_revision, write_json
 from .lifetime_extension import history, recovery_history
+from .lifetime_paper import history as paper_history
 from .lifetime_social_storage import deployment_history
 from .lifetime_social import autonomous_ranges, retrieval_statistics, verification_files
 from .lifetime_specimens import PERIODIC, PERIODIC_INTERVAL, PERIODIC_OFFSETS, SPECIMEN_FILES, selection, verify_specimens
@@ -602,7 +603,7 @@ def collect(db, root, size, inputs=None):
             "diagnostics": diagnostics, "specimens": specimens, "baseline": baseline,
             "originalConfiguration": original, "configurationView": config, "inputFingerprints": status.get("inputs"),
             "extensions": extension_records, "anchorRecovery": recovery_history(db),
-            "lineage": lineage, "socialStoragePolicies": deployment_history(db),
+            "lineage": lineage, "socialStoragePolicies": deployment_history(db), "paperPolicies": paper_history(db),
             "pinnedSocialEvidence": verification_files(db),
             "resources": {**inventory(root),
                 "statusGeneration": status.get("checkpointGeneration"),
@@ -707,7 +708,7 @@ label,select{{font:inherit}} select{{max-width:100%}} h2{{margin-top:2rem}}
 {("<h2>Shared-play specimens</h2><ul>" + "".join(encounter_examples) + "</ul>") if encounter_examples else ""}
 <h2>Social lineage</h2><pre>{render({"lineage": report["lineage"], "retrievalByWindow": [{"range": w["range"], **w["sourceStrata"].get("retrieval", {})} for w in report["windows"] if w["sourceStrata"].get("retrieval")]})}</pre>
 <h2>Configuration and extension history</h2><pre>{render({k: report[k] for k in (
-    "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery", "socialStoragePolicies")})}</pre>
+    "originalConfiguration", "configurationView", "inputFingerprints", "extensions", "anchorRecovery", "socialStoragePolicies", "paperPolicies")})}</pre>
 <h2>Computational costs and storage</h2><pre>{render(report["resources"])}</pre>
 <h2>Methods</h2><pre>{render(report["methods"])}</pre>
 </main>

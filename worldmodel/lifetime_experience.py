@@ -106,7 +106,9 @@ class PairedAgent(Agent):
         self.forecast_digest = sha256()
         self.selected = None
         self.start_count = self.executed
-        super().reset(observation, log_mode, visual)
+        continued = bool(observation["readings"] or observation["handMode"] != "idle"
+                         or observation["motor"] != {"x": 0, "y": 0})
+        super().reset(observation, log_mode, visual, continued=continued)
         self.record_retina(visual)
         self.initial = observation
         self.beliefs = [self.actual_belief()] * 2
@@ -228,8 +230,8 @@ class PairedAgent(Agent):
 
 
 @torch.no_grad()
-def replay_cache(base, identifier, public, retina, scenes, transforms):
-    prepared = prepare_episode({"id": identifier, **public}, base.config)
+def replay_cache(base, identifier, public, retina, scenes, transforms, *, continued=False):
+    prepared = prepare_episode({"id": identifier, **public}, base.config, continued=continued)
     observations = [Grounded(Encoded(token, motor, target), spatial) for token, motor, target, spatial in zip(
         prepared["tokens"].split(prepared["lengths"]), prepared["motor"], prepared["targets"],
         prepared["ground"].split(prepared["lengths"]), strict=True)]
