@@ -21,6 +21,7 @@ from .retinal_data import RECORD, tensors
 from .spatial_sensory import class_balance
 from .temporal import Temporal
 from .test_spatial import INITIAL, observation, reading
+from .visual_curiosity import VisualCuriosity
 from .visuotactile import Visuotactile
 
 
@@ -81,6 +82,65 @@ class LifetimeLearningTests(unittest.TestCase):
         self.assertEqual(summary["all"]["tactileMSE"][0], 4)
         self.assertEqual(summary["restoredVision"]["visualEmbeddingMSE"][0], 1)
         self.assertEqual(summary["all"]["visualFieldMSE"][0], 2)
+
+    def test_visual_surprise_steers_a_local_probe_and_respects_learning_boundaries(self):
+        from types import SimpleNamespace
+        from .observation import action_tensor
+        from .test_spatial import move
+
+        _, _, agent, _, frames = self.setup_agent()
+        agent.reset(INITIAL, "compact", self.frame(frames, 0))
+        actions = [move(.25, .25, kind="beginTrace"), move(.95, .95, kind="beginTrace")]
+        episode = {"available": torch.ones(3, dtype=torch.bool), "motor": agent.motor_tensor.repeat(3, 1),
+                   "actions": torch.stack([action_tensor(a) for a in actions]),
+                   "field": agent.visual_field.repeat(3, 1, 1, 1),
+                   "visual": agent.online[-1]["visual"].repeat(3, 1)}
+        head = VisualCuriosity.initialize(agent.model, {"train": [episode], "validation": [episode]})
+        agent.visual_curiosity = head
+        motors = episode["actions"]
+        inputs = agent.model.candidate_inputs(motors, torch.from_numpy(agent.spatial.query(actions)),
+                                              agent.retina, agent.visual_field, agent.motor_tensor)
+        forecast = head.forecast(agent, actions[0], inputs[:1])
+        expected = forecast[2].clone()
+        observed = dict(agent.online[-1], field=expected.clone())
+        # A localized failure of the sealed visual prediction with exactly expected touch.
+        observed["field"][:, 8:11, 6:8] += 1
+        original = deepcopy(head.state_dict())
+        result = head.observe(forecast, observed, 0., 1., expected, learn=False)
+        self.assertGreater(result["visualSurprise"], 0.)
+        self.assertEqual(result["tactileSurprise"], 0.)
+        _, _, attention = head.score_terms(agent, inputs, torch.zeros(2))
+        self.assertGreater(attention[0], attention[1])
+        torch.testing.assert_close(original, head.state_dict(), rtol=0, atol=0)
+        previous = head.posterior.count
+        result = head.observe(forecast, dict(observed, available=False), 0., 1., expected, learn=True)
+        self.assertIsNone(result["visualSurprise"])
+        self.assertEqual(head.posterior.count, previous)
+        head.observe(forecast, observed, 0., 1., expected, learn=True)
+        self.assertEqual(head.posterior.count, previous+1)
+
+        agent.social_catalogue = SimpleNamespace(context=lambda _: {})
+        action = actions[0]
+        agent.prepare_human(action)
+        before = deepcopy(head.state_dict())
+        touch = observation(reading(.25,.25))
+        response = agent.observe(action, touch, True, self.frame(frames, 4))
+        self.assertIsNotNone(response["stage28"]["visualSurprise"])
+        torch.testing.assert_close(before, head.state_dict(), rtol=0, atol=0)
+
+    def test_sheet_map_round_trip_preserves_touch_queries(self):
+        from .test_spatial import move
+        from .spatial_memory import SpatialMemory
+        _, _, agent, _, frames = self.setup_agent()
+        self.assertIsNone(agent.sheet_origin)
+        agent.reset(INITIAL, "compact", self.frame(frames, 0))
+        actions = [move(.25, kind="beginTrace"), move(.35)]
+        for action in actions:
+            agent.spatial.observe(action, observation(reading(action["at"]["x"], contact="crease")))
+        saved = agent.spatial.checkpoint()
+        restored = SpatialMemory.from_checkpoint(agent.model.config, saved)
+        np.testing.assert_array_equal(restored.query(actions), agent.spatial.query(actions))
+        self.assertEqual(restored.snapshot(), agent.spatial.snapshot())
 
     def test_neural_updates_only_change_adaptive_dynamics_and_keep_gaps_optional(self):
         first, frozen, pair, _, frames = self.setup_agent()

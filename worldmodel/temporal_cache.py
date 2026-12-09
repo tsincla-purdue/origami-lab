@@ -55,7 +55,7 @@ def gaps(available):
     return result
 
 
-def observe_cached(base, episode, available=None):
+def observe_cached(base, episode, available=None, initial_h=None):
     """Recompute the complete frozen observer when retinal availability changes."""
     seen = episode["available"] if available is None else available
     if (seen & ~episode["available"]).any():
@@ -63,10 +63,14 @@ def observe_cached(base, episode, available=None):
     visual = torch.where(seen[:, None], episode["visual"], 0.)
     inputs = torch.cat((episode["grounded"], episode["previous"], episode["motor"],
                         base.memory(episode["local"]), visual), dim=-1)
+    if initial_h is not None:
+        # The hand observation at the computational boundary was already consumed.
+        rest = base.history(inputs[None,1:], initial_h)[0][0]
+        return torch.cat((initial_h[0], rest))
     return base.history(inputs[None])[0][0]
 
 
-def cache_episode(base, ep, retina, public, scene, transformations):
+def cache_episode(base, ep, retina, public, scene, transformations, *, initial_h=None):
     batch = spatial_collate([(ep, 0, 0, len(ep.actions))])
     tactile, grounded = base.tactile_streams(batch)
     visual, field = base.vision(retina)
@@ -93,7 +97,7 @@ def cache_episode(base, ep, retina, public, scene, transformations):
             "actions": ep.actions, "touch": ep.query, "available": retina.available,
             "senses": senses, "applicable": applicable, "untouched": untouched, "scene": scene,
             "transform": torch.tensor(transformations), "events": torch.cat((events, torch.tensor(unsuccessful)[:, None]), 1)}
-    data["h"] = observe_cached(base, data)
+    data["h"] = observe_cached(base, data, initial_h=initial_h)
     return data
 
 

@@ -15,13 +15,14 @@ export function packFrame(frame) {
 }
 
 export function visualEpisode(episode, seed, onFrame) {
+  const outlined = episode.controller?.optics === 'material-edges-v1';
   let index = 0;
   let previousScene;
   const available = {observations: 0, activeDrags: 0, unavailableActiveDrags: 0};
   const sceneChanges = [], transformations = [];
   const verified = replayEpisode(episode, undefined, (paper, result) => {
     const transition = result && executed(result);
-    const frame = retinalFrame(paper, retinalSchedule(seed, index));
+    const frame = retinalFrame(paper, retinalSchedule(seed, index), outlined);
     if (transition?.next.handMode === 'dragging') {
       available.activeDrags++;
       if (!frame.available) available.unavailableActiveDrags++;
@@ -32,7 +33,7 @@ export function visualEpisode(episode, seed, onFrame) {
         transition.next.readings.some(({sense}) => sense.outcome === 'accepted');
       transformations.push(transformed);
     }
-    const scene = paper && digest(centeredRetina(paper));
+    const scene = paper && digest(centeredRetina(paper, outlined));
     if (index) sceneChanges.push(scene === undefined || previousScene === undefined ? null : scene !== previousScene);
     previousScene = scene;
     onFrame(frame, index++, transition, scene);

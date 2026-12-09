@@ -19,7 +19,7 @@ const {values} = parseArgs({options: {
   ...Object.fromEntries(strings.map(name => [name, {type: 'string'}])),
   ...Object.fromEntries(adminFlags.map(name => [name, {type: 'boolean'}])),
   milestones: {type: 'string', default: '10000,50000,100000'},
-  social: {type: 'boolean'}, 'retrieval-off': {type: 'boolean'}, 'invitations-disabled': {type: 'boolean'},
+  stage28: {type: 'boolean'}, social: {type: 'boolean'}, 'retrieval-off': {type: 'boolean'}, 'invitations-disabled': {type: 'boolean'},
   indefinite: {type: 'boolean'}, 'skip-diagnostics': {type: 'boolean'}, inspect: {type: 'boolean'},
 }});
 const admin = adminFlags.filter(flag => values[flag]);
@@ -55,6 +55,7 @@ for (const name of ['foundation', 'bayes', 'temporal', 'cache', 'stage15-cases']
 for (const name of [...Object.keys(numbers), 'milestones']) args.push(`--${name}`, values[name]);
 if (values['skip-diagnostics']) args.push('--skip-diagnostics');
 if (values.social) args.push('--social');
+if (values.stage28) args.push('--stage28');
 if (values['retrieval-off']) args.push('--retrieval-off');
 if (probe !== null) args.push('--observational-probe');
 if (admin.length) {
@@ -64,7 +65,7 @@ if (admin.length) {
   process.exit(code ?? 1);
 }
 let stop = false, pilot;
-const lifetime = {args};
+const lifetime = {args, stage28: Boolean(values.stage28)};
 for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => {
   stop = true;
   lifetime.social?.disable();
