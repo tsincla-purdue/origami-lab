@@ -201,7 +201,8 @@ export async function createPlayer(options) {
         metadata: {type: 'worldmodel', policy: control, seed, continual, curiosityScore,
           ...(motorModel && {motorRepertoire: 'learned', maxBout}), ...(spatial && {spatial: true}),
           ...(visuotactile && {visuotactile, appearanceSeed}),
-          ...(lifetime?.stage28 && {optics: 'material-edges-v1'}),
+          ...(lifetime?.materialEdges && {optics: 'material-edges-v1'}),
+          ...(lifetime?.visualPredictor && {visualPredictor: lifetime.visualPredictor}),
           ...(lifetime && {lifetimeEpisode: boundary.episodeIndex, lifetimeStart: boundary.start})},
         async decide(_view, request) {
           if (!social) await feedback(request);
@@ -223,7 +224,7 @@ export async function createPlayer(options) {
       initial, signal, result => { awaiting = result; }, visuotactile ? (paper, result) => {
         const i = result ? result.decisionIndex + 1 : 0;
         if (i !== retinal.length) throw new Error('Noncontiguous live retinal observations.');
-        retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i), lifetime?.stage28)));
+        retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i), lifetime?.materialEdges)));
       } : undefined, social && {
         async before(state, request) {
           await feedback();
@@ -277,6 +278,7 @@ export async function createPlayer(options) {
       version, sensoryVersion: TACTILE_VERSION, engineRevision: episode?.experiment.engine.revision,
       seed, control, continual, freshStart, model, resume: persistent && !durable ? resume : null,
       curiosityScore, ...(motorModel && {motorModel, maxBout}), ...(step !== undefined && {step, maxCommands}),
+      ...(lifetime?.visualPredictor && {visualPredictor: lifetime.visualPredictor}),
       ...(spatial && {spatial}), ...(visuotactile && {visuotactile}), logMode, motorReplay, ending: episode?.ending ?? 'bridge-error',
       decisions: logs, final, ...(socialRecord && {social:socialRecord}), error: error?.message ?? episode?.decisions.find(d => d.error)?.error,
     }, null, logMode === 'compact' ? 0 : 2));

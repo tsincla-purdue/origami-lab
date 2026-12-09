@@ -32,7 +32,8 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "stage28", "behavior", "captureSeconds", "verificationTrainingSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "stage281", "behavior", "captureSeconds",
+            "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
         "rollingProspectiveLastTenEpisodes": rates(rolling), "cumulativeProspective": rates(active["cumulative"]),
@@ -40,6 +41,9 @@ def publish(runtime, phase):
         "target": runtime.args.run_target,
     }
     status["paper"] = runtime.paper.status(current)
+    if "stage281" in active:
+        head = active["stage281"]["head"]
+        status["visualPredictor"] = {"version": head["version"], "validation": head["validation"]}
     if getattr(store, "social_deployment", None):
         status["socialStoragePolicy"] = store.social_deployment
     if store.pending_anchors:
