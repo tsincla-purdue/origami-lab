@@ -42,6 +42,21 @@ try {
   assert.equal((await state()).revision,first.revision);
   assert.equal((await state()).remainingGestures,10);
 
+  // Pen follows the same local tactile path and can cancel without a submission.
+  const pen = async (type, x, y) => {
+    const [a,b] = await onPaper(page, x, y);
+    await touch.send('Input.dispatchMouseEvent', {type,x:a,y:b,pointerType:'pen',button:'left',
+      buttons:type === 'mouseReleased' ? 0 : 1,clickCount:1});
+  };
+  await pen('mousePressed',1,0);
+  await pen('mouseMoved',.008,.005);
+  await page.locator('.tactile-snap-landing').waitFor();
+  await page.keyboard.press('Escape');
+  await pen('mouseReleased',.008,.005);
+  await page.locator('.tactile-snap-landing').waitFor({state:'detached'});
+  assert.equal(gestureRequests,0);
+  assert.equal((await state()).revision,first.revision);
+
   // A rejected stale submission never spends a move. It also forces a fresh host alignment.
   await page.route('**/api/gesture', async route => {
     const posted = route.request().postDataJSON();
@@ -77,7 +92,10 @@ try {
   await waitHuman(page,9);
   let previewFacets;
   const fold = await drag([1,0],[.008,.005],async () => {
-    await page.locator('.snap-active').first().waitFor();
+    await page.locator('.tactile-snap-landing').waitFor();
+    await change(.012,.006);
+    await page.waitForFunction(() => document.querySelector('#paper').dataset.snap === 'true');
+    assert.equal(await page.locator('.tactile-snap-landing').count(),1);
     const crease = page.locator('.preview-line').first();
     await crease.waitFor({state:'attached'});
     assert.notEqual(await crease.evaluate(line => getComputedStyle(line).stroke),'none');
@@ -85,6 +103,7 @@ try {
     await change(.18,.18);
     await page.waitForFunction(() => document.querySelector('#paper').dataset.snap === 'false' &&
       document.querySelector('#feedback').textContent.includes('Snap released'));
+    assert.equal(await page.locator('.tactile-snap-landing').count(),0);
     await change(.008,.005);
     await page.locator('.snap-active').first().waitFor();
     previewFacets = await page.locator('.fold-endpoint .paper-facet').evaluateAll(nodes => nodes.map(el => {

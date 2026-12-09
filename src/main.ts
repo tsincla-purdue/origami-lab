@@ -1,3 +1,4 @@
+import {timeInteraction} from './playground/interaction-timing';
 import './style.css';
 import type { Vec } from '../vendor/origamio/src/geometry';
 import {
@@ -244,11 +245,13 @@ function showDraft(draft?: Draft, hover?: Vec, issue?: ConstraintIssue) {
   const selection = gestures.selection();
   const selectionChanged = selection !== shownSelection;
   if (draft || issue || selectionChanged) gestureFeedback = undefined;
-  gestureStatus();
-  drawOverlay();
-  displayPacketControls();
-  shownSelection = selection;
-  if (selectionChanged && advanced.open) renderCandidate();
+  timeInteraction('render', () => {
+    gestureStatus();
+    drawOverlay();
+    displayPacketControls();
+    shownSelection = selection;
+    if (selectionChanged && advanced.open) renderCandidate();
+  });
 }
 
 function clearGesture() {

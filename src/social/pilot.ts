@@ -4,11 +4,12 @@ import {PAPER_STYLES, paperInView, type PaperState, type PaperStyle} from '../la
 import type {Point} from '../clydie/protocol';
 import type {GesturePress} from '../playground/gestures';
 import {connectPointerInput, paperPoint} from '../playground/pointer-gestures';
+import {timeInteraction} from '../playground/interaction-timing';
 import {constraintMarkup, cornerHandles, faceColor, foldedFacets, intersectionIndicator, lineHandles, markMarkup, packetMarkup, paperMarkup, paperPixelUnit,
   paperViewBox, previewMarkup, styleSwatch} from '../playground/paper-view';
 import {MAX_POINTER_SAMPLES, type PilotGesture} from './gesture-plan';
 import {createMotorMirror, motorMessage, salient, sameScene, tracePoint,
-  type MotorEntry, type MotorMirror, type MotorTrial, type ScenePage} from './mirror';
+  type MotorEntry, type MotorMirror, type MotorTrial, type ScenePage, type TactilePreview} from './mirror';
 
 type State = {
   episode: number; revision?: string; inviteRevision?: string; leaseRevision?: string; lease?: string;
@@ -19,7 +20,7 @@ type State = {
   motorCursor?: number; motor?: Point; response?: {gesture: number; start: number; end?: number} | null;
   lastEnd?: {encounter: string; reason: string};
 };
-type Drawing = {id: number; revision: string; mode: 'drag' | 'trace' | 'move' | 'markAt'; points: Point[]};
+type Drawing = {id: number; revision: string; preview: ReturnType<MotorMirror['startPreview']>; mode: 'drag' | 'trace' | 'move' | 'markAt'; points: Point[]};
 type Outcome = {status: string; disposition: string; primitives: number; outcome: {outcome?: string} | null};
 type Submission = {id: string; episode?: string; start?: number; expected?: readonly MotorEntry[];
   actual: MotorEntry[]; result?: Outcome; prediction?: MotorTrial};
@@ -30,12 +31,29 @@ const key = 'clydie-submission';
 const saved = sessionStorage.getItem(key);
 let pending: Submission | undefined = saved ? {id: saved, actual: []} : undefined;
 let state: State | undefined, mirror: MotorMirror | undefined, scene: ScenePage | undefined;
-let epoch: string | undefined, aligned: string | undefined, drawing: Drawing | undefined, trial: MotorTrial | undefined;
+let epoch: string | undefined, aligned: string | undefined, drawing: Drawing | undefined, trial: TactilePreview | undefined;
+let hover: TactilePreview | undefined, hoverAt: Point | undefined;
+let pointerSample: {input: GesturePress; point?: Point} | undefined;
 let backupPaper: PaperState | undefined, mismatch = false, busy = false, polling = false, creaseView = false;
 let skipped: number | undefined, playbackTimer: number | undefined, pollingTimer: number | undefined;
 let trace: readonly Point[] = [], responseMessage = '', notice = '', lastEnd: string | undefined;
 let style: PaperStyle | undefined, lastPaper: PaperState | undefined, lastStyle: PaperStyle | undefined;
 let lastCrease = false;
+let displayPaper: ReturnType<typeof paperInView> | undefined;
+let marksKey: {paper: PaperState; unit: number; crease: boolean; confirmed?: number} | undefined;
+let confirmedMark: {paper: PaperState; id: number} | undefined;
+const layers = new Map<string, string>();
+const layerIds = ['paper-art', 'paper-marks', 'paper-handles', 'paper-preview', 'motor-overlay'];
+
+function setLayer(id: string, markup: string) {
+  if (layers.get(id) === markup) return;
+  layers.set(id, markup);
+  byId(id).innerHTML = markup;
+}
+
+function selectedMode() {
+  return document.querySelector<HTMLInputElement>('[name=mode]:checked')!.value as Drawing['mode'];
+}
 const endMessages: Record<string, string> = {'idle-timeout': 'Your turn expired.', 'hard-timeout': 'The encounter time expired.',
   quota: 'You used all ten moves.', 'episode-boundary': 'Clydie moved to a new sheet.', relinquished: 'The encounter ended.',
   'worker-stop': 'The playground stopped.', 'operator-disabled': 'The operator closed invitations.', error: 'This sheet could not be restored.'};
@@ -62,7 +80,7 @@ function playingResponse() {
 }
 
 function drawingPoint(input: GesturePress) {
-  const size = mirror?.view().experiment.final.size;
+  const size = mirror?.experiment().final.size;
   const point = size && paperPoint(paper, size, input.point);
   if (point) return {x: Math.min(2, Math.max(-1, point.x)), y: Math.min(2, Math.max(-1, point.y))};
 }
@@ -77,23 +95,28 @@ function gestureFor({mode, points}: Drawing, endpoint: Point): PilotGesture {
 
 function draw() {
   const authoritative = mirror?.view();
-  const previewTrial = trial ?? (pending?.episode === epoch && pending?.start === mirror?.cursor() ? pending?.prediction : undefined);
-  const view = previewTrial?.view ?? authoritative;
-  const physical = mismatch ? backupPaper : view?.experiment.final;
+  const prediction = pending?.episode === epoch && pending?.start === mirror?.cursor() ? pending?.prediction : undefined;
+  const markProbe = drawing?.mode === 'markAt' || Boolean(hover && !drawing);
+  const local = trial ?? hover;
+  const view = local?.view ?? prediction?.view ?? authoritative;
+  // Accepted material belongs to the verified mirror, including marks during a pending submission.
+  const physical = mismatch ? backupPaper : authoritative?.experiment.final;
   const appearance = style ?? authoritative?.experiment.appearance.paperStyle ?? 'classic';
-  const stateInView = physical && paperInView(physical);
-  if (!stateInView) {
-    for (const id of ['paper-art', 'paper-marks', 'paper-handles', 'paper-preview', 'motor-overlay']) byId(id).replaceChildren();
+  if (!physical) {
+    for (const id of layerIds) setLayer(id, '');
     lastPaper = undefined;
+    marksKey = undefined;
     return;
   }
+  if (physical !== lastPaper || !displayPaper) displayPaper = paperInView(physical);
+  const stateInView = displayPaper;
   if (physical !== lastPaper || appearance !== lastStyle || creaseView !== lastCrease) {
     lastPaper = physical;
     lastStyle = appearance;
     lastCrease = creaseView;
     paper.setAttribute('viewBox', paperViewBox(stateInView, creaseView));
     byId('paper-scene').setAttribute('transform', `translate(0 ${stateInView.size}) scale(1 -1)`);
-    byId('paper-art').innerHTML = paperMarkup(stateInView, appearance, creaseView);
+    setLayer('paper-art', paperMarkup(stateInView, appearance, creaseView));
     const count = stateInView.facets.length;
     byId('sheet-caption').textContent = `${count} ${count === 1 ? 'facet' : 'facets'}`;
     byId('legend').style.setProperty('--paper-front', faceColor(appearance, 'front'));
@@ -102,33 +125,72 @@ function draw() {
       '<span><i class="swatch front"></i> Front</span><span><i class="swatch back"></i> Reverse</span>';
   }
   const unit = paperPixelUnit(paper);
+  const last = mirror?.last();
+  const predictedEntries = prediction?.entries;
+  const predictedLast = predictedEntries?.at(predictedEntries.at(-1)?.command.kind === 'release' && predictedEntries.length > 1 ? -2 : -1);
+  const feedback = local?.feedback ?? predictedLast?.feedback ?? last?.feedback;
+  const hand = mismatch ? state?.motor : view?.motor;
+  const stroke = local?.stroke ?? trace;
+  const snapped = !mismatch && Boolean(view?.snapped);
   const guide = !creaseView && !mismatch ? view?.draft : undefined;
-  const endpoint = previewTrial?.after.validation?.status === 'accepted' ? previewTrial.after.experiment.final : view?.endpoint;
+  const endpoint = prediction?.after.validation?.status === 'accepted' ? prediction.after.experiment.final : view?.endpoint;
   const preview = guide && endpoint ? paperInView(endpoint) : undefined;
   const selection = guide && view?.selection;
-  byId('paper-preview').innerHTML = creaseView ? '' :
+  const verdict = view?.validation ?? local?.verdict ?? feedback?.validation;
+  const blocked = !mismatch && (verdict?.status === 'rejected' || verdict?.status === 'unverified');
+  const contact = !mismatch && view?.handMode === 'tracing' ? view.contact : undefined;
+  const contactPoint = contact ? view?.contactPoint ?? hand : hand;
+  const intersection = contact === 'intersection' ? view?.intersection : undefined;
+  const readyMark = markProbe && intersection;
+  const existingMark = markProbe && contact === 'mark';
+  const motionEvents = feedback?.events ?? [];
+  const pulse = mismatch || local ? '' : motionEvents.filter(event => event.kind === 'snap-acquired' || event.kind === 'snap-lost')
+    .map(event => intersectionIndicator(event.motor, unit,
+      event.kind === 'snap-acquired' ? 'tactile-snap-pulse' : 'tactile-snap-release')).join('');
+  const confirmed = !mismatch && confirmedMark?.paper === physical ? confirmedMark.id : undefined;
+  if (!marksKey || marksKey.paper !== physical || marksKey.crease !== creaseView || marksKey.unit !== unit || marksKey.confirmed !== confirmed) {
+    setLayer('paper-marks', markMarkup(creaseView ? physical : stateInView, unit, creaseView, confirmed));
+    marksKey = {paper:physical, crease:creaseView, unit, confirmed};
+  }
+  setLayer('paper-preview', creaseView ? '' :
     (byId<HTMLInputElement>('show-layers').checked ? `<g class="layer-outline">${foldedFacets(stateInView)}</g>` : '') +
     (selection && guide ? packetMarkup(stateInView, selection, guide, unit, guide.packet) : '') +
     previewMarkup(stateInView, guide, preview, undefined, unit, !selection) +
-    (mismatch ? '' : constraintMarkup(undefined, guide, view?.issue, [], unit) + intersectionIndicator(view?.intersection?.position, unit));
-  byId('paper-marks').innerHTML = markMarkup(creaseView && physical ? physical : stateInView, unit, creaseView);
-  // Accessible targets come from the same exposed-material interpreter as the gripper.
-  const grips = controlsReady() && !drawing && !creaseView ? mirror?.grips() : undefined;
-  byId('paper-handles').innerHTML = grips ? lineHandles(grips.lines, unit) + cornerHandles(grips.corners, unit) : '';
-  const feedback = previewTrial ? previewTrial.entries.filter(e => e.command.kind !== 'release').at(-1)?.feedback ?? previewTrial.entries.at(-1)?.feedback
-    : mirror?.last()?.feedback;
-  const hand = previewTrial ? feedback?.motor : mismatch ? state?.motor : view?.motor;
-  const stroke = previewTrial ? previewTrial.entries.reduce((line, entry) => entry.command.kind === 'release' ? line : tracePoint(entry, line), [] as readonly Point[]) : trace;
-  const blocked = feedback?.validation?.status === 'rejected' || Boolean(view?.issue?.status === 'rejected');
-  byId('motor-overlay').innerHTML = creaseView || !hand ? '' :
+    (mismatch ? '' : constraintMarkup(undefined, guide, view?.issue, [], unit) +
+      intersectionIndicator(snapped ? guide?.destination : undefined, unit, 'tactile-snap-landing') +
+      intersectionIndicator(readyMark ? readyMark.position : undefined, unit, 'tactile-mark-ready') +
+      intersectionIndicator(existingMark ? contactPoint : undefined, unit, 'tactile-mark-existing') +
+      intersectionIndicator(markProbe && !readyMark && !existingMark ? hand : undefined, unit, 'tactile-mark-unavailable') +
+      intersectionIndicator(!markProbe && contact ? contactPoint : undefined, unit, intersection ? 'tactile-mark-ready' : 'tactile-contact') +
+      intersectionIndicator(blocked ? guide?.anchor ?? hand : undefined, unit, 'tactile-resistance') + pulse));
+  const grips = controlsReady() && !drawing && !markProbe && !creaseView ? mirror?.grips() : undefined;
+  setLayer('paper-handles', grips ? lineHandles(grips.lines, unit) + cornerHandles(grips.corners, unit) : '');
+  setLayer('motor-overlay', creaseView || !hand ? '' :
     (stroke.length > 1 ? `<polyline class="motor-trace" points="${stroke.map(({x,y}) => `${x},${y}`).join(' ')}"/>` : '') +
-    `<circle class="motor-hand${feedback?.snapped ? ' is-snapped' : ''}${blocked ? ' is-blocked' : ''}" cx="${hand.x}" cy="${hand.y}" r="${6 * unit}"/>`;
+    `<circle class="motor-hand${snapped ? ' is-snapped' : ''}${blocked ? ' is-blocked' : ''}" cx="${hand.x}" cy="${hand.y}" r="${6 * unit}"/>`);
   paper.dataset.cursor = String(mirror?.cursor() ?? 0);
   paper.dataset.hand = view?.handMode ?? 'idle';
   paper.dataset.epoch = epoch ?? '';
-  paper.dataset.actor = drawing || (state?.turn === 'human' && !playingResponse()) ? 'human' : 'clydie';
-  paper.dataset.snap = String(Boolean(feedback?.snapped));
+  paper.dataset.actor = local || (state?.turn === 'human' && !playingResponse()) ? 'human' : 'clydie';
+  paper.dataset.snap = String(snapped);
   paper.dataset.gesture = drawing ? 'preview' : 'idle';
+  paper.dataset.verdict = verdict?.status ?? '';
+}
+
+function renderPreview() {
+  const verdict = trial?.view.validation ?? trial?.verdict;
+  const panel = byId('feedback');
+  const hoverMessage = hover?.view.contact === 'mark' ? 'This intersection is already marked.' :
+    hover?.view.intersection ? 'Intersection available to mark.' : 'No accessible intersection here.';
+  const feedback = trial ? trial.message || verdict?.reason || trial.view.issue?.reason || '' :
+    hover ? hoverMessage : playingResponse() ? responseMessage : notice;
+  if (panel.textContent !== feedback) panel.textContent = feedback;
+  const badge = byId('gesture-status');
+  badge.hidden = !verdict;
+  badge.className = `status-pill ${verdict?.status ?? ''}`;
+  badge.textContent = verdict?.status === 'accepted' ? (trial?.view.snapped ? 'Preview aligned' : 'Fold preview') :
+    verdict?.status === 'rejected' ? 'Blocked' : 'Unverified';
+  draw();
 }
 
 function render() {
@@ -158,21 +220,15 @@ function render() {
   paper.dataset.turn = playable ? 'human' : 'read-only';
   byId('folded-view').setAttribute('aria-pressed', String(!creaseView));
   byId('crease-view').setAttribute('aria-pressed', String(creaseView));
-  const verdict = trial?.after.validation ?? trial?.view.validation;
-  const feedback = trial ? [motorMessage(trial.entries.filter(entry => entry.command.kind !== 'release')),
-    verdict?.reason ?? trial.view.issue?.reason].filter(Boolean).join(' ') : watching ? responseMessage : notice;
-  byId('feedback').textContent = feedback;
-  const badge = byId('gesture-status');
-  badge.hidden = !verdict;
-  badge.className = `status-pill ${verdict?.status ?? ''}`;
-  badge.textContent = verdict?.status === 'accepted' ? 'Ready to release' : verdict?.status === 'rejected' ? 'Blocked' : 'Unverified';
-  draw();
+  renderPreview();
 }
 
 function cancelGesture(update = true) {
   const id = drawing?.id;
   drawing = undefined;
-  trial = undefined;
+  trial = hover = undefined;
+  hoverAt = undefined;
+  pointerSample = undefined;
   if (id !== undefined) pointer.ended(id);
   if (update) render();
 }
@@ -186,6 +242,7 @@ function resetSheet(next?: string) {
   aligned = undefined;
   mismatch = false;
   backupPaper = undefined;
+  confirmedMark = undefined;
   skipped = undefined;
   responseMessage = '';
   trace = [];
@@ -215,12 +272,18 @@ function advance() {
   const paced = playingResponse();
   let count = 0;
   let dwell = 42;
+  const started = performance.now();
   while (mirror.cursor() < current.next) {
     const i = mirror.cursor();
     const entry = current.entries[i - current.offset];
     const foreground = playingResponse();
     if (count && !paced && foreground) break;
     if (!mirror.apply(entry)) mismatch = true;
+    const acceptedMark = !mismatch && entry.command.kind === 'mark' && entry.feedback.validation?.status === 'accepted';
+    if (acceptedMark) {
+      const marked = mirror.experiment();
+      confirmedMark = {paper:marked.final, id:marked.attempts.length};
+    }
     trace = tracePoint(entry, trace);
     const significant = foreground && salient(entry);
     if (significant) {
@@ -231,7 +294,7 @@ function advance() {
       pending.actual.push(entry);
     }
     count++;
-    if (significant || foreground && count >= 8) break;
+    if (significant || acceptedMark || foreground && count >= 8 || performance.now() - started >= 8) break;
   }
   if (mirror.cursor() === current.next) {
     scene = undefined;
@@ -268,6 +331,7 @@ async function poll() {
     byId('login').hidden = true;
     byId('play').hidden = byId('turn').hidden = false;
     if (state.inviteRevision !== epoch) resetSheet(state.inviteRevision);
+    if (hover && (state.turn !== 'human' || aligned !== state.revision)) hover = hoverAt = undefined;
     if (drawing && (state.turn !== 'human' || state.revision !== drawing.revision)) {
       cancelGesture(false);
       notice = 'The turn changed. The preview was discarded.';
@@ -335,6 +399,7 @@ async function mutate(path: string, data: object) {
 
 function submit(gesture: PilotGesture, prediction?: MotorTrial) {
   if (!controlsReady() || !state || !mirror) return;
+  hover = hoverAt = undefined;
   const expected = prediction ?? mirror.trial(gesture);
   pending = {id: crypto.randomUUID(), episode: epoch, start: mirror.cursor(), expected: expected.entries, actual: [], prediction: expected};
   sessionStorage.setItem(key, pending.id);
@@ -346,9 +411,10 @@ const pointer = connectPointerInput(paper, {
   press(input) {
     const point = drawingPoint(input);
     if (!controlsReady() || drawing || !point || !state?.revision || !mirror) return;
-    const mode = document.querySelector<HTMLInputElement>('[name=mode]:checked')!.value as Drawing['mode'];
-    drawing = {id: input.id, mode, points: [point], revision: state.revision};
-    trial = mirror.trial(gestureFor(drawing, point));
+    const mode = selectedMode();
+    hover = hoverAt = undefined;
+    drawing = {id: input.id, mode, points: [point], revision: state.revision, preview:mirror.startPreview()};
+    trial = drawing.preview(gestureFor(drawing, point));
     render();
     return {};
   },
@@ -356,16 +422,23 @@ const pointer = connectPointerInput(paper, {
   noticeMovement(input) {
     if (drawing?.id !== input.id) return;
     const point = drawingPoint(input);
+    pointerSample = {input, point};
     if (!point) return;
     if (drawing.points.length < MAX_POINTER_SAMPLES - 1) drawing.points.push(point);
     else drawing.points[MAX_POINTER_SAMPLES - 2] = point;
   },
   move(input) {
-    if (drawing?.id !== input.id || !mirror) return;
-    const point = drawingPoint(input);
+    if (!mirror || (drawing && drawing.id !== input.id)) return;
+    if (!drawing && (!controlsReady() || selectedMode() !== 'markAt')) return;
+    const point = pointerSample?.input === input ? pointerSample.point : drawingPoint(input);
     if (!point) return;
-    trial = mirror.trial(gestureFor(drawing, point));
-    render();
+    if (drawing) trial = drawing.preview(gestureFor(drawing, point));
+    else {
+      if (hoverAt?.x === point.x && hoverAt.y === point.y) return;
+      hoverAt = point;
+      hover = mirror.startPreview()({kind:'markAt', at:point});
+    }
+    timeInteraction('render', renderPreview);
   },
   finish(input) {
     if (drawing?.id !== input.id) return;
@@ -377,7 +450,11 @@ const pointer = connectPointerInput(paper, {
     render();
   },
   cancelPointer(id) { if (drawing?.id === id) cancelGesture(); },
-  leave() {},
+  leave() {
+    if (!hover) return;
+    hover = hoverAt = undefined;
+    renderPreview();
+  },
 });
 
 byId<HTMLFormElement>('login').addEventListener('submit', async event => {
@@ -403,6 +480,10 @@ byId('skip-response').addEventListener('click', () => {
 });
 byId('cancel-gesture').addEventListener('click', () => cancelGesture());
 byId('show-layers').addEventListener('change', draw);
+for (const mode of document.querySelectorAll('[name=mode]')) mode.addEventListener('change', () => {
+  hover = hoverAt = undefined;
+  renderPreview();
+});
 window.addEventListener('keydown', event => { if (event.key === 'Escape' && drawing) cancelGesture(); });
 for (const [id, unfolded] of [['folded-view', false], ['crease-view', true]] as const) {
   byId(id).addEventListener('click', () => { cancelGesture(false); creaseView = unfolded; render(); });

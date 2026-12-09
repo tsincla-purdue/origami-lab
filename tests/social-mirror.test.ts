@@ -67,3 +67,19 @@ it('rebinds a checkpointed grip and snap to the continuing paper in a new mirror
   expect(mirror.view().experiment).toEqual(host.experiment());
   expect(mirror.view().experiment.final.facets).toHaveLength(2);
 });
+
+it('keeps incremental previews exact when the pointer sampler changes earlier actions', () => {
+  const mirror = newMirror();
+  const draw = mirror.startPreview();
+  const initial = mirror.view();
+  const points = Array.from({length:96}, (_, i) => ({x:1 - .99 * i / 95,y:.006 * Math.sin(i / 5)}));
+  for (const limit of [2, 18, 30, 31, 32, 33, 48, 31, 96]) {
+    const gesture = {kind:'drag', points:points.slice(0, limit)} as const;
+    const held = draw(gesture);
+    const canonical = mirror.trial(gesture);
+    expect(held.view).toEqual(canonical.view);
+    expect(held.feedback).toEqual(canonical.entries.at(-2)?.feedback);
+    expect(mirror.view()).toEqual(initial);
+    expect(mirror.cursor()).toBe(0);
+  }
+});

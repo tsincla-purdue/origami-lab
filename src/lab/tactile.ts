@@ -372,6 +372,18 @@ export function createTactileSession(initial: Experiment, options: TactileOption
     flip: () => command({kind: 'flip'}),
     unfold: () => command({kind: 'unfold'}),
   };
+  /** Browser-only branch state. It never enters the physical checkpoint or the motor journal. */
+  function previewCheckpoint() {
+    const restoreGrip = gestures.previewCheckpoint();
+    const saved = {experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft,
+      interpretations, verdict, events};
+    return () => {
+      restoreGrip();
+      ({experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft,
+        interpretations, verdict, events} = saved);
+    };
+  }
+
   return {
     hand,
     noOpReason,
@@ -389,16 +401,22 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       return {experiment, motor: position, handMode: mode === 'drag' ? 'dragging' : mode === 'trace' ? 'tracing' : 'idle',
         draft: accepted?.draft ?? draft, endpoint: accepted?.result.state, selection: gestures.selection(), issue,
         intersection: mode === 'trace' ? surface.intersection : undefined,
+        contact: mode === 'trace' ? surface.contact : undefined,
+        contactPoint: mode === 'trace' ? surface.position : undefined,
+        snapped: lock !== undefined,
         validation: verdict ?? (draft && (accepted?.result.validation ?? draftVerdict(options[0]?.result.validation)))};
     },
     preview<T>(inspect: () => T): T {
-      const saved = {experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing};
+      const restore = previewCheckpoint();
+      const wasPreviewing = previewing;
       previewing = true;
-      try { return gestures.preview(inspect); }
+      try { return inspect(); }
       finally {
-        ({experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft, interpretations, verdict, events, previewing} = saved);
+        restore();
+        previewing = wasPreviewing;
       }
     },
+    previewCheckpoint,
     // Host-only. The gesture model represents an accepted preview as a flat endpoint.
     appearance() {
       const grip = gestures.tracking();

@@ -108,7 +108,7 @@ function perpendicularMarker(draft: Draft, source: Line, unit: number) {
 
 export function constraintMarkup(pin: Vec | undefined, draft: Draft | undefined, issue: ConstraintIssue | undefined, landings: readonly Vec[], unit: number) {
   const constraint = draft?.constraint;
-  const line = constraint?.target ?? issue?.target;
+  const line = constraint?.target ?? (draft?.lineIntent?.kind === 'align-lines' ? draft.lineIntent.target.line : issue?.target);
   const source = draft?.lineIntent?.source.line ?? draft?.source ?? issue?.source;
   const others = new Set(landings);
   if (draft) others.delete(draft.destination);
@@ -133,10 +133,11 @@ export function lineHandles(lines: readonly Line[], unit: number): string {
   return lines.map(({a, b}) => `<line class="line-touch" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke-width="${2 * LINE_GRAB_RADIUS * unit}"/>`).join('');
 }
 
-export function markMarkup(state: PaperState, unit: number, unfolded = false): string {
+export function markMarkup(state: PaperState, unit: number, unfolded = false, confirmed?: number): string {
   const marks = unfolded ? state.marks?.map(mark => ({...mark, position: mark.point})) : visibleMaterialMarks(state);
   return (marks ?? []).map(({id, position}) =>
-    `<circle class="material-mark" data-mark-id="${id}" cx="${position.x}" cy="${position.y}" r="${3.5 * unit}"/>`).join('');
+    `<circle class="material-mark${confirmed === id ? ' mark-confirmed' : ''}" data-mark-id="${id}" cx="${position.x}" cy="${position.y}" r="${3.5 * unit}"/>` +
+    (confirmed === id ? circle(position, 10 * unit, 'mark-confirmation') : '')).join('');
 }
 
 export function markSelection(option: MarkOption | undefined, unit: number, ghost = false): string {
@@ -146,8 +147,8 @@ export function markSelection(option: MarkOption | undefined, unit: number, ghos
     circle(option.position, 8 * unit, ghost ? 'intersection-ghost' : 'intersection-selection') + '</g>';
 }
 
-export function intersectionIndicator(point: Vec | undefined, unit: number) {
-  return point ? circle(point, 8 * unit, 'intersection-ghost') : '';
+export function intersectionIndicator(point: Vec | undefined, unit: number, style = 'intersection-ghost') {
+  return point ? circle(point, 8 * unit, style) : '';
 }
 
 export type FoldGuide = Pick<Draft, 'line' | 'side'> & Partial<Pick<Draft, 'anchor' | 'destination' | 'snapped' | 'creaseSnapped'>>;
