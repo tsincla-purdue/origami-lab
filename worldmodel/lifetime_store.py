@@ -1,6 +1,8 @@
 """A single-writer lifetime journal and two recoverable checkpoint generations."""
 
 from contextlib import contextmanager
+import gzip
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -19,6 +21,11 @@ from .lifetime_social_storage import allowances, files, pages
 from .lifetime_extension import append_recovery, pending_anchor_recoveries, record_anchor_fallback
 
 KIND = "clydie-wm-developmental-lifetime"
+
+
+def gallery_entries(state):
+    gallery = state.get("stage282", {})
+    return [*gallery.get("gallery", []), *gallery.get("galleryAlternates", [])]
 
 
 def json_bytes(data):
@@ -182,6 +189,17 @@ class Store:
                     if identity not in verified:
                         self.verify_experience(row)
                         verified.add(identity)
+                for row in gallery_entries(state):
+                    digest = row["digest"]
+                    identity = ("construction", digest)
+                    if identity not in verified:
+                        path = self.root / "constructions" / f"{digest}.json.gz"
+                        packed = path.read_bytes()
+                        expected = row.get("compressedSha256")
+                        actual = sha256(packed if expected else gzip.decompress(packed)).hexdigest()
+                        if len(packed) != row["compressedBytes"] or actual != (expected or digest):
+                            raise ValueError("Construction specimen fingerprint disagrees.")
+                        verified.add(identity)
                 valid.append((index, state))
             except (ValueError, OSError, RuntimeError, EOFError) as error:
                 errors.append(f"generation {index}: {error}")
@@ -250,6 +268,13 @@ class Store:
         keep = [state for state in (self.active, self.previous) if state is not None]
         experiences = {self.root / row["directory"] for state in keep for row in state["replay"]}
         generations = {self.generation(state["index"]) for state in keep}
+        constructions = self.root / "constructions"
+        if constructions.is_dir():
+            retained = {f"{row['digest']}.json.gz" for state in keep
+                        for row in gallery_entries(state)}
+            for path in constructions.glob("*.json.gz"):
+                if path.name not in retained:
+                    path.unlink()
         committed = self.index
         for folder, known in (("experiences", experiences), ("generations", generations)):
             for path in (self.root / folder).iterdir():

@@ -227,7 +227,7 @@ class Catalogue:
             for i in np.flatnonzero(gaps <= cutoff + tolerance):
                 identity, action, key, past = rows[i]
                 kind = key[0]
-                if ((kind == "release" and agent.mode == "idle")
+                if ((kind == "release" and agent.mode == "idle" and not getattr(agent, "opening_cue", False))
                         or (kind in ("move", "beginTrace") and action.get("at") == agent.motor
                             and (kind == "move" or agent.mode == "tracing"))):
                     continue

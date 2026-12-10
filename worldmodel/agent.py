@@ -170,6 +170,9 @@ class Agent:
         if self.mode == "idle":
             choices = ("beginTrace", "beginDrag", "move", "mark", "flip", "unfold")
             weights = (38, 36, 8, 4, 7, 7)
+            if self.opening_cue:
+                choices += ("release",)
+                weights += (8,)
         else:
             choices = ("move", "release", "mark", "beginTrace", "beginDrag", "flip", "unfold")
             weights = (55, 24, 7, 3, 3, 4, 4)
@@ -181,6 +184,13 @@ class Agent:
                 at = {axis: self.rng.uniform(-1., 2.) for axis in ("x", "y")}
             action["at"] = at
         return action
+
+    @property
+    def opening_cue(self):
+        return (getattr(self, "opening_resistance", False) and self.mode == "idle" and self.sense
+                and self.sense["outcome"] is None and any(
+                    event["kind"] == "resistance" and event.get("outcome") == "unverified"
+                    for event in self.sense["events"]))
 
     def score_bayesian(self, actions, predictor_inputs):
         features = self.features(self.state[0].expand(len(actions), -1), predictor_inputs)
@@ -250,6 +260,8 @@ class Agent:
                "selectionMechanism": self.mechanism if self.control != "random" else "random",
                "randomExploration": exploratory, "motorBefore": self.motor, "handModeBefore": self.mode,
                "contactBefore": self.sense["contact"] if self.sense else None}
+        if getattr(self, "record_opening_offers", False):
+            log["unfoldOffered"] = any(action["action"] == "unfold" for action in actions)
         if spatial_log:
             spatial_log["selectedPath"] = self.spatial.path(actions[index])
             if self.log_mode == "full":

@@ -6,8 +6,9 @@ import {gestureActions, type PilotGesture} from './gesture-plan';
 export type MotorEntry = SharedScene['entries'][number];
 export type ScenePage = Pick<SharedScene, 'entries' | 'end'> & {
   episode: string; revision: string; offset: number; next: number;
-} & Partial<Pick<SharedScene, 'initial' | 'origin' | 'pixelsPerUnit' | 'sensoryVersion' | 'step' | 'material'>> & {
-  motor?: MotorEntry['feedback']['motor']; handMode?: string;
+} & Partial<Pick<SharedScene, 'initial' | 'origin' | 'pixelsPerUnit' | 'sensoryVersion' | 'step' | 'material' |
+  'mechanics' | 'openingRelaxations'>> & {
+  motor?: MotorEntry['feedback']['motor']; handMode?: string; underTension?: boolean;
 };
 
 /** Transport omits undefined properties. Allow rounding differences across JS engines. */
@@ -39,9 +40,10 @@ function sameAction(a: PreviewAction, b: PreviewAction) {
 }
 
 export function createMotorMirror(page: ScenePage) {
-  const {initial, origin, step, pixelsPerUnit, sensoryVersion} = page;
+  const {initial, origin, step, pixelsPerUnit, sensoryVersion, mechanics} = page;
   if (page.offset !== 0 || !initial || !step || !pixelsPerUnit || !sensoryVersion) throw new Error('Missing sheet origin.');
-  const session = createTactileSession(importExperiment(JSON.stringify(initial)), {pixelsPerUnit, sensoryVersion, checkpoint:origin?.checkpoint});
+  const session = createTactileSession(importExperiment(JSON.stringify(initial)), {pixelsPerUnit, sensoryVersion, mechanics,
+    checkpoint:origin?.checkpoint});
   let cursor = 0;
   let motor = origin?.checkpoint.motor ?? {x: 0, y: 0};
   let last: MotorEntry | undefined;
@@ -51,6 +53,7 @@ export function createMotorMirror(page: ScenePage) {
     grips: session.grips,
     cursor: () => cursor,
     last: () => last,
+    relaxOpening: session.relaxOpening,
     apply(entry: MotorEntry) {
       const observed = executeTactileCommand(session.hand, entry.command);
       motor = observed.motor;

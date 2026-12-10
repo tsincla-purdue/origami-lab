@@ -95,8 +95,10 @@ export class SocialTurns {
     const next = Math.min(offset + 1024, scene.end);
     return {episode, revision:this.revision, offset, next, end:scene.end, entries:scene.entries.slice(offset,next),
       ...(offset === 0 && {initial:scene.initial, origin:scene.origin, step:scene.step, pixelsPerUnit:scene.pixelsPerUnit,
-        sensoryVersion:scene.sensoryVersion}),
-      ...(next === scene.end && {material:scene.material, motor:boundary.motor, handMode:boundary.handMode})};
+        sensoryVersion:scene.sensoryVersion, ...(scene.mechanics && {mechanics:scene.mechanics})}),
+      ...(scene.openingRelaxations && {openingRelaxations:scene.openingRelaxations.filter(i => i >= offset && i <= next)}),
+      ...(next === scene.end && {material:scene.material, motor:boundary.motor, handMode:boundary.handMode,
+        ...(boundary.underTension !== undefined && {underTension:boundary.underTension})})};
   }
 
   invite(owner) {
@@ -198,14 +200,15 @@ export class SocialTurns {
   }
 
   publishBoundary(boundary) {
-    const {paper, creases, motor, handMode, remaining, physical, autonomous, scene} = boundary;
+    const {paper, creases, motor, handMode, remaining, physical, autonomous, scene, underTension} = boundary;
     this.boundaryState = boundary;
     this.revision = `${this.episode.nonce}:${physical}`;
     this.snapshot = {motor,handMode,remainingAutonomous:remaining,physical,autonomous,faces:paper ?? null,creases,
+      ...(underTension !== undefined && {underTension}),
       ...(scene && {motorCursor:scene.end})};
   }
 
-  async before(boundary, signal) {
+  async before(boundary, signal, relaxOpening) {
     const {remaining, commandBudget, autonomous} = boundary;
     this.publishBoundary(boundary);
     if (this.pending && this.clock() >= this.pending.expires) this.pending = undefined;
@@ -219,15 +222,21 @@ export class SocialTurns {
           start:autonomous,opened,hard:opened+this.rules.encounterMs, idle:opened+this.rules.idleMs};
         this.pending = undefined;
         this.phase = 'human';
+        if (relaxOpening) this.publishBoundary(relaxOpening());
       }
     }
     while (this.lease) {
       const reason = this.stopReason(signal);
-      if (reason) { this.closeEncounter(reason); break; }
+      if (reason) {
+        if (this.phase === 'human' && relaxOpening) this.publishBoundary(relaxOpening());
+        this.closeEncounter(reason);
+        break;
+      }
       if (this.phase === 'clydie' && autonomous >= this.lease.turnAt) {
         this.finishResponse();
         if (this.lease.gestures >= this.rules.gestures) { this.closeEncounter('quota'); break; }
         this.phase = 'human';
+        if (relaxOpening) this.publishBoundary(relaxOpening());
         this.lease.idle = this.clock()+this.rules.idleMs;
       }
       if (this.phase !== 'human') break;
@@ -279,6 +288,11 @@ export class SocialTurns {
     active.offset++;
     if (!more) {
       this.active = undefined;
+      if (evidence.complete && evidence.motor.at(-1)?.feedback.opening?.phase === 'pull'
+          && this.lease.gestures < this.rules.gestures) {
+        this.lease.idle = this.clock() + this.rules.idleMs;
+        return;
+      }
       this.phase = 'clydie';
       this.lease.turnAt = this.boundaryState.autonomous + this.rules.autonomousBout;
       if (this.boundaryState.scene) {

@@ -224,6 +224,8 @@ export function paperGeometry(paper: PaperState, exposedOnly = false) {
     pointReference,
     contains: (point: Vec) => hit(point) !== undefined,
     exposedFacet: (point: Vec) => faces[topLayer(point)]?.facet.id,
+    exposedCreases: (facetIds: ReadonlySet<number>) => grabLines().filter(reference =>
+      facetIds.has(reference.facetId) && creaseRefs.has(reference)),
     packetExposed(ids: ReadonlySet<number>) {
       return faces.every(({facet, poly}, layer) => !ids.has(facet.id) ||
         !faces.slice(0, layer).some(upper => !ids.has(upper.facet.id) && upper.facet.z > facet.z &&

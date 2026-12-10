@@ -8,6 +8,7 @@ import {TACTILE_VERSION, camera, compactExperiment, createExperiment, importExpe
   serializeExperiment, version}
   from '../.worldmodel-build/index.js';
 import {digest, packFrame, recordBytes, retinalSeed, visualEpisode} from './retinal-replay.mjs';
+import {constructionObservations} from './construction-observations.mjs';
 
 function connect(python, args, module = 'worldmodel.agent') {
   const child = spawn(python, ['-u', '-m', module, ...args], {stdio: ['pipe', 'pipe', 'inherit']});
@@ -203,6 +204,7 @@ export async function createPlayer(options) {
           ...(visuotactile && {visuotactile, appearanceSeed}),
           ...(lifetime?.materialEdges && {optics: 'material-edges-v1'}),
           ...(lifetime?.visualPredictor && {visualPredictor: lifetime.visualPredictor}),
+          ...(lifetime?.mechanics && {mechanics: lifetime.mechanics, mechanicsVersion: 'opening-refold-v1'}),
           ...(lifetime && {lifetimeEpisode: boundary.episodeIndex, lifetimeStart: boundary.start})},
         async decide(_view, request) {
           if (!social) await feedback(request);
@@ -226,9 +228,9 @@ export async function createPlayer(options) {
         if (i !== retinal.length) throw new Error('Noncontiguous live retinal observations.');
         retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i), lifetime?.materialEdges)));
       } : undefined, social && {
-        async before(state, request) {
+        async before(state, request, relaxOpening) {
           await feedback();
-          return social.before(displayBoundary(state), request);
+          return social.before(displayBoundary(state), request, relaxOpening && (() => displayBoundary(relaxOpening())));
         },
         ...(social.presenting && {present:state => { lastBoundary = state; }}),
         async forecast(action, request) {
@@ -247,13 +249,17 @@ export async function createPlayer(options) {
     const motorReplay = episode ? await writeEpisode(directory, episode, logMode) : null;
     if (visuotactile && motorReplay === 'verified') {
       const independent = [], scenes = [];
-      const replay = visualEpisode(canonicalCapture(episode), appearanceSeed, (frame, i, transition, scene) => {
+      const canonical = canonicalCapture(episode);
+      const construction = lifetime?.mechanics && constructionObservations(canonical, lifetime.constructionGallery);
+      const replay = visualEpisode(canonical, appearanceSeed, (frame, i, transition, scene) => {
         if (!packFrame(frame).equals(retinal[i])) throw new Error('Retinal replay disagrees with live play.');
         if (lifetime) {
           if (transition) independent.push(transition);
           scenes.push(scene ?? null);
         }
-      });
+        if (construction) construction.onFrame(transition);
+      }, construction ? construction.onDecision : undefined);
+      if (construction) await construction.write(directory);
       const data = Buffer.concat(retinal);
       if (replay.count !== retinal.length) throw new Error('Visual replay length disagrees with live play.');
       await writeFile(join(directory, 'retina.bin'), data);

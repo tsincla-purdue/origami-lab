@@ -32,7 +32,7 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "stage28", "stage281", "behavior", "captureSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "behavior", "captureSeconds",
             "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
@@ -44,6 +44,13 @@ def publish(runtime, phase):
     if "stage281" in active:
         head = active["stage281"]["head"]
         status["visualPredictor"] = {"version": head["version"], "validation": head["validation"]}
+    gallery = []
+    if "stage282" in active:
+        mechanics = active["stage282"]
+        status["paperMechanics"] = {key: mechanics[key] for key in ("version", "mechanics", "gallery", "totals")}
+        for row in mechanics["gallery"]:
+            label = f"Sheet {row['sheetStart']:,} · depth {row['depth']} · {row['reason']}"
+            gallery.append(f'<li><a href="constructions/{row["digest"]}.json.gz">{html.escape(label)}</a></li>')
     if getattr(store, "social_deployment", None):
         status["socialStoragePolicy"] = store.social_deployment
     if store.pending_anchors:
@@ -90,6 +97,7 @@ th,td{{padding:.45rem;border-bottom:1px solid #d1d7cc;text-align:left}} pre{{whi
 <tbody>{"".join(table)}</tbody></table>
 <h2>Retention and transfer</h2><ul>{"".join(history)}</ul>
 <h2>Recent behavior</h2><pre>{_json_html(status["lastEpisode"])}</pre>
+{f'<h2>Selected constructions</h2><ul>{"".join(gallery)}</ul>' if gallery else ''}
 <h2>Training and throughput</h2><pre>{_json_html({key: status[key] for key in (
     "explorationDecisionsPerSecond", "optimizerStepsPerSecond", "disk", "workerPeakResidentBytes") if key in status})}</pre>
 <h2>Retained replays</h2><ul>{"".join(links)}</ul>
