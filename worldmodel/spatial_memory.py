@@ -182,6 +182,10 @@ class SpatialMemory:
         reading_modes = observation["readings"]
         accepted_change = kind in ("release", "unfold", "flip", "mark") and any(
             row["sense"]["outcome"] == "accepted" for row in reading_modes)
+        if kind == "unfold" and not accepted_change and self.mode == observation["handMode"] != "idle":
+            # A failed explicit pull can leave the existing contact and grip intact.
+            self.tick += len(reading_modes)
+            return
         if accepted_change:
             self.trace.clear()
             self.epoch += 1

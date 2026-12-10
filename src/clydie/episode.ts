@@ -4,6 +4,7 @@ import {
 } from '../lab';
 import {executeTactileCommand as execute, type TactileCheckpoint} from '../lab/tactile';
 import {compactExperiment, type ExperimentRecord} from '../lab/experiment';
+import {LEGACY_MECHANICS_VERSION, openingResistance, recordedMechanics, type Mechanics, type MechanicsVersion} from '../lab/mechanics';
 import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
 import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
@@ -106,12 +107,14 @@ export interface Episode {
   initial: Experiment; decisions: Decision[]; trajectory: TactileTrajectory; overflow: Entry[];
   ending: Ending; inquiryNotebook: View['inquiryNotebook']; sensoryMemory: View['sensoryMemory']; experiment: Experiment;
   material?: {origin?: PaperHand; end: PaperHand};
+  openingRelaxations?: number[];
 }
 
 export type MotorReading = {sense: ReturnType<typeof observe>; handMode: View['handMode']};
-export type PaperHand = {checkpoint: TactileCheckpoint; last?: MotorReading};
+type Actor = 'human' | 'autonomous';
+export type PaperHand = {checkpoint: TactileCheckpoint; last?: MotorReading; openingActor?: Actor};
 
-export function paperHandMode({mode}: TactileCheckpoint): View['handMode'] {
+export function paperHandMode({mode}: Pick<TactileCheckpoint, 'mode'>): View['handMode'] {
   return mode === 'drag' ? 'dragging' : mode === 'trace' ? 'tracing' : 'idle';
 }
 
@@ -119,10 +122,10 @@ function handOrigin(origin?: PaperHand) {
   return origin && {motor: origin.checkpoint.motor, handMode: paperHandMode(origin.checkpoint)};
 }
 
-function paperHand(session: TactileSession, entry: Entry | undefined, origin?: PaperHand): PaperHand {
+function paperHand(session: TactileSession, entry: Entry | undefined, origin?: PaperHand, actor?: Actor): PaperHand {
   const checkpoint = session.checkpoint();
   const last = entry ? {sense: observe(entry.feedback, entry.command), handMode: paperHandMode(checkpoint)} : origin?.last;
-  return {checkpoint, ...(last && {last})};
+  return {checkpoint, ...(last && {last}), ...(checkpoint.tension !== undefined && actor && {openingActor: actor})};
 }
 
 export type DecisionReadings = {
@@ -134,13 +137,15 @@ export type SharedBoundary = {
   creases: {a: Point; b: Point}[];
   motor: Point; handMode: View['handMode']; remaining: number; commandBudget: number;
   physical: number; autonomous: number;
+  underTension?: boolean;
   scene?: SharedScene;
 };
 export type SharedScene = {initial: ExperimentRecord; origin?: PaperHand; step: number; pixelsPerUnit: number;
   sensoryVersion: TactileTrajectory['version']; entries: readonly Entry[]; end: number;
+  mechanics?: Mechanics; mechanicsVersion?: MechanicsVersion; openingRelaxations?: readonly number[];
   material: ReturnType<TactileSession['experiment']>['final']};
 export type SharedPlay = {
-  before(boundary: SharedBoundary, signal: AbortSignal): Promise<Action | undefined>;
+  before(boundary: SharedBoundary, signal: AbortSignal, relaxOpening?: () => SharedBoundary): Promise<Action | undefined>;
   forecast(action: Action, signal: AbortSignal): Promise<void>;
   present?: (boundary: SharedBoundary) => void;
 };
@@ -173,7 +178,10 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   // Keep the ordinary tactile session's independent diagnostic buffer bounded.
   const hostTrajectory = config.trajectoryLimit > defaults.trajectoryLimit;
   const origin = material?.origin;
-  const session = createTactileSession(initial, {...config, ...(hostTrajectory && {trajectoryLimit: 0}), checkpoint: origin?.checkpoint});
+  const mechanical = recordedMechanics(controller.metadata);
+  const resistant = openingResistance(mechanical.mechanics);
+  const session = createTactileSession(initial, {...config, ...(hostTrajectory && {trajectoryLimit: 0}), ...mechanical,
+    checkpoint: origin?.checkpoint});
   const preflight = controller.metadata.noOpPolicy === noOpPolicy ? session : undefined;
   const started = new Date().toISOString();
   const start = performance.now(), deadline = start + config.durationMs;
@@ -191,18 +199,29 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
 
   let ending: Ending | undefined;
   let autonomous = 0;
+  let actor = origin?.openingActor;
+  const openingRelaxations: number[] = [];
+  function relaxOpening() {
+    if (session.relaxOpening()) openingRelaxations.push(log.length);
+    return boundary();
+  }
   const sceneOrigin = shared?.present && material ? compactExperiment(initial) : initial;
   const boundary = (): SharedBoundary => ({paper: session.appearance(),
     creases: session.experiment().final.creases.map(({a,b}) => ({a,b})), motor: memory.motor, handMode: memory.handMode,
     remaining: config.maxDecisions - autonomous, commandBudget: config.maxCommands - log.length,
-    physical: decisions.length, autonomous,
+    physical: decisions.length, autonomous, ...(resistant && {underTension: session.underTension()}),
     ...(shared?.present && {scene: {initial: sceneOrigin, ...(origin && {origin}), step: config.step, pixelsPerUnit: config.pixelsPerUnit,
-      sensoryVersion: TACTILE_VERSION, entries: log, end: log.length, material: session.experiment().final}})});
+      sensoryVersion: TACTILE_VERSION, entries: log, end: log.length, material: session.experiment().final,
+      ...mechanical, ...(resistant && {openingRelaxations})}})});
   while (!(ending = hostLimit())) {
     if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
-    const human = shared && await shared.before(boundary(), signal ? AbortSignal.any([duration, signal]) : duration);
+    const human = shared && await shared.before(boundary(), signal ? AbortSignal.any([duration, signal]) : duration,
+      resistant ? relaxOpening : undefined);
     if ((ending = hostLimit())) break;
     const decision: Decision = {view: memory.view(correction), motorStart: log.length, motorCount: 0};
+    const nextActor = human ? 'human' : 'autonomous';
+    if (actor !== nextActor && session.underTension()) relaxOpening();
+    actor = nextActor;
     decisions.push(decision);
     if (human) decision.source = 'human';
     else autonomous++;
@@ -264,7 +283,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       log.push({command, feedback});
       decision.motorCount++;
       const sense = observe(feedback, command);
-      memory.record(asAction(command), sense);
+      memory.record(asAction(command), sense, resistant ? paperHandMode({mode: session.mode()}) : undefined);
       if (call) senses.push(sense);
       if (onReadings || onAppearance) readings.push({sense, handMode: memory.handMode});
     }
@@ -282,18 +301,22 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     }
     if (choice.action === 'stop' && stopStatus !== 'pending') { ending = 'agent-stop'; break; }
   }
+  if (resistant && ending !== 'decision-limit') relaxOpening();
   shared?.present?.(boundary());
   const trajectory: TactileTrajectory = hostTrajectory ? {
     version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit,
     entries: log.slice(0, config.trajectoryLimit), truncated: log.length > config.trajectoryLimit,
+    ...mechanical,
   } : session.trajectory() ?? {
     version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0,
+    ...mechanical,
   };
   return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
     ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(episodeMemoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
     settings: config, initial, decisions, trajectory, overflow: log.slice(trajectory.entries.length),
     ending, inquiryNotebook: memory.inquiryNotebook, sensoryMemory: memory.sensoryMemory, experiment: session.experiment(),
-    ...(material && {material: {...(origin && {origin}), end: paperHand(session, log.at(-1), origin)}})};
+    ...(openingRelaxations.length && {openingRelaxations}),
+    ...(material && {material: {...(origin && {origin}), end: paperHand(session, log.at(-1), origin, actor)}})};
 }
 
 // JSON object key order can change when a saved record passes through another tool.
@@ -325,8 +348,24 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
   if (record.version === 1 && onAppearance) throw new Error('Visual replay needs decision-level motor actions.');
   const material = record.version === 1 ? undefined : record.material;
   const origin = material?.origin;
+  const mechanical = record.version === 1 ? {} : recordedMechanics(record.controller);
+  const recorded = recordedMechanics(trajectory, LEGACY_MECHANICS_VERSION);
+  if (mechanical.mechanics !== recorded.mechanics || mechanical.mechanicsVersion !== recorded.mechanicsVersion) {
+    throw new Error('Tactile trajectory mechanics disagree with its controller.');
+  }
+  const resistant = openingResistance(mechanical.mechanics);
+  const relaxations = record.version === 1 ? [] : record.openingRelaxations ?? [];
+  if (relaxations.some((cursor, i) => !resistant || !Number.isInteger(cursor) ||
+      cursor < 0 || cursor > trajectory.entries.length || (i > 0 && cursor <= relaxations[i - 1]))) {
+    throw new Error('Invalid recorded opening relaxation.');
+  }
+  let actor = origin?.openingActor;
+  const pendingRelaxations = new Set(relaxations);
   const session = createTactileSession(initial, {pixelsPerUnit: config.pixelsPerUnit, sensoryVersion: trajectory.version,
-    checkpoint: origin?.checkpoint});
+    ...mechanical, checkpoint: origin?.checkpoint});
+  function relaxAt(cursor: number) {
+    if (pendingRelaxations.delete(cursor) && !session.relaxOpening()) throw new Error('Replay found no opening tension to relax.');
+  }
   onAppearance?.(session.appearance());
   function replayMotor({command, feedback}: Entry) {
     const actual = execute(session.hand, command);
@@ -404,6 +443,10 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
     const interrupted = record.ending === 'duration' || record.ending === 'host-stop' ||
       (record.ending === 'motor-limit' && trajectory.entries.length === config.maxCommands);
     for (const [decisionIndex, d] of record.decisions.entries()) {
+      relaxAt(d.motorStart);
+      const nextActor = d.source === 'human' ? 'human' : 'autonomous';
+      if (actor !== nextActor && session.underTension()) throw new Error('Replay found tension carried between actors.');
+      actor = nextActor;
       if (record.version >= 3 && agentStopped) throw new Error('Replay disagrees with recorded stop decision.');
       const view = memory.view(correction);
       if (sortedJSON(d.view) !== sortedJSON(view)) throw new Error('Replay disagrees with recorded controller view.');
@@ -440,7 +483,7 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
             throw new Error(`Recorded command at motor index ${i} disagrees with the choice's motor path.`);
           }
           const sense = observe(replayMotor(trajectory.entries[i]), command);
-          memory.record(asAction(command), sense);
+          memory.record(asAction(command), sense, resistant ? paperHandMode({mode: session.mode()}) : undefined);
           if (call) senses.push(sense);
           if (onAppearance) readings.push({sense, handMode: memory.handMode});
         }
@@ -483,10 +526,12 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
     if (sortedJSON(record.sensoryMemory) !== sortedJSON(memory.sensoryMemory) ||
         sortedJSON(record.inquiryNotebook) !== sortedJSON(memory.inquiryNotebook)) throw new Error('Replay disagrees with final memory.');
   }
+  relaxAt(trajectory.entries.length);
+  if (pendingRelaxations.size) throw new Error('Replay found an unconsumed opening relaxation.');
   const final = 'compactHistory' in record.experiment
     ? compactExperiment(session.experiment(), record.experiment.compactHistory) : session.experiment();
   if (sortedJSON(final) !== sortedJSON(record.experiment)) throw new Error('Replay disagrees with canonical experiment.');
-  if (material && sortedJSON(paperHand(session, trajectory.entries.at(-1), origin)) !== sortedJSON(material.end)) {
+  if (material && sortedJSON(paperHand(session, trajectory.entries.at(-1), origin, actor)) !== sortedJSON(material.end)) {
     throw new Error('Replay disagrees with the terminal paper hand.');
   }
   return {status: 'verified' as const};

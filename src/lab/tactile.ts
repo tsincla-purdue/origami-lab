@@ -8,6 +8,8 @@ import {
 } from './experiment';
 import { paperInView } from './paper-pose';
 import { realizeMarkedPerpendicular } from './proof-geometry';
+import {LEGACY_MECHANICS_VERSION, MECHANICS_VERSION, creaseResponse, openingResistance, recordedMechanics,
+  type Mechanics, type MechanicsVersion} from './mechanics';
 
 export type TactileContact = SurfaceContact;
 export type TactileSnap = 'point' | 'line' | 'axis' | 'opening';
@@ -26,6 +28,8 @@ export interface TactileFeedback {
   readonly snapped: boolean;
   readonly events: readonly TactileEvent[];
   readonly validation?: Validation;
+  /** Host diagnostics. The projection exposes only the ordinary sensed events. */
+  readonly opening?: {readonly phase: 'pull' | 'opened' | 'impossible' | 'invalidated' | 'relaxed'; readonly heldGrip?: true};
 }
 
 export interface TactileHand {
@@ -49,6 +53,8 @@ export interface TactileTrajectory {
   readonly pixelsPerUnit: number;
   readonly entries: readonly {readonly command: TactileCommand; readonly feedback: TactileFeedback}[];
   readonly truncated: boolean;
+  readonly mechanics?: Mechanics;
+  readonly mechanicsVersion?: MechanicsVersion;
 }
 
 export const TACTILE_VERSION = 3;
@@ -61,6 +67,7 @@ export interface TactileCheckpoint {
   readonly issue?: ConstraintIssue;
   readonly lock?: string;
   readonly verdict?: Validation;
+  readonly tension?: number;
 }
 
 export interface TactileOptions {
@@ -70,6 +77,8 @@ export interface TactileOptions {
   /** Retain this many commands in a separate replayable log, up to 2048. Defaults to zero. */
   readonly trajectoryLimit?: number;
   readonly checkpoint?: TactileCheckpoint;
+  readonly mechanics?: Mechanics;
+  readonly mechanicsVersion?: MechanicsVersion;
 }
 
 type SurfaceSample = NonNullable<ReturnType<ReturnType<typeof createGestureInterpreter>['surfaceAt']>>;
@@ -99,6 +108,9 @@ export function executeTactileCommand(hand: TactileHand, command: TactileCommand
 export function createTactileSession(initial: Experiment, options: TactileOptions = {}) {
   let experiment = initial;
   const version = options.sensoryVersion ?? TACTILE_VERSION;
+  const mechanical = recordedMechanics(options, MECHANICS_VERSION);
+  const resistanceEnabled = openingResistance(mechanical.mechanics);
+  const matchReversal = mechanical.mechanicsVersion === MECHANICS_VERSION;
   if (version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported tactile sensory version.');
   const pixelsPerUnit = options.pixelsPerUnit ?? 400;
   const logLimit = options.trajectoryLimit ?? 0;
@@ -124,10 +136,12 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   let truncated = false;
   let loggedEvents = 0;
   let previewing = false;
+  let tension: number | undefined;
 
   const gestures = createGestureInterpreter({
     transform: () => transform,
     exposedOnly: true,
+    conditionedCreases: creaseResponse(mechanical.mechanics),
     snapping: () => true,
     openingMotions: () => openingMotions(experiment),
     show(next, _, problem) {
@@ -135,8 +149,8 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       draft = next;
       issue = problem;
     },
-    commit(next) {
-      const interpretations = interpretGesture(experiment, next);
+    commit(next, openings) {
+      const interpretations = interpretGesture(experiment, next, matchReversal ? openings : undefined);
       const proposal = uniqueAccepted(next, interpretations);
       if (proposal && canFlip(experiment)) {
         experiment = commitInterpretation(experiment, proposal);
@@ -165,7 +179,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
 
   function currentInterpretations(next: Draft) {
     if (next !== interpretedDraft) {
-      interpretations = interpretGesture(experiment, next);
+      interpretations = interpretGesture(experiment, next, matchReversal ? gestures.tracking()?.openings : undefined);
       interpretedDraft = next;
     }
     return interpretations;
@@ -248,7 +262,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         if (mode === 'trace' && atCurrentPosition(action.at)) return 'stationary-trace';
         break;
       case 'release':
-        if (!mode && !lock && !draft && !gestures.pinned()) return 'idle-release';
+        if (tension === undefined && !mode && !lock && !draft && !gestures.pinned()) return 'idle-release';
         break;
     }
   }
@@ -256,6 +270,12 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   function command(action: TactileCommand): TactileFeedback {
     events = [];
     verdict = undefined;
+    let opening: TactileFeedback['opening'];
+    if (action.kind !== 'unfold' && tension !== undefined) {
+      if ('at' in action) checkPosition(action.at);
+      tension = undefined;
+      opening = {phase: 'relaxed'};
+    }
     switch (action.kind) {
       case 'drag':
       case 'trace':
@@ -321,6 +341,31 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         }
         break;
       case 'unfold':
+        if (resistanceEnabled) {
+          const pending = tension;
+          tension = undefined;
+          const target = activeFoldAttempts(experiment).at(-1);
+          if (!canFlip(experiment)) verdict = historyFull();
+          else if (target === undefined) verdict = rejected('no-active-fold', 'There is no active fold to unfold.');
+          else if ((pending !== undefined && pending !== target) || !canUnfold(experiment)) {
+            verdict = unverified('unfold-unverified', 'The latest active fold could not be verified for reversal.');
+          }
+          if (verdict) {
+            opening = {phase: pending === undefined ? 'impossible' : 'invalidated',
+              ...(mode === 'drag' && {heldGrip: true})};
+          } else if (pending === undefined) {
+            end();
+            tension = target;
+            resistance(unverified('opening-tension', 'Flap under tension. Pull again to open, or release to let it settle.'));
+            opening = {phase: 'pull'};
+          } else {
+            experiment = recordUnfold(experiment, pending);
+            verdict = experiment.attempts.at(-1)!.validation;
+            syncPaper();
+            opening = {phase: 'opened'};
+          }
+          break;
+        }
         end();
         if (!canFlip(experiment)) verdict = historyFull();
         else if (canUnfold(experiment)) {
@@ -335,17 +380,18 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         break;
     }
     if (verdict && verdict.status !== 'accepted') resistance(verdict);
-    const feedback = {motor: position, proximity: mode === 'trace' ? surface.proximity : gestures.snapObservation().proximity,
+    const feedback: TactileFeedback = {motor: position, proximity: mode === 'trace' ? surface.proximity : gestures.snapObservation().proximity,
       ...(surface.landmark && {landmark: surface.landmark}), contact: surface.contact, snapped: lock !== undefined, events, validation: verdict};
+    const observed = opening ? {...feedback, opening} : feedback;
     if (!previewing && logLimit && !truncated) {
       if (entries.length >= logLimit || loggedEvents + events.length > MAX_LOG_EVENTS) truncated = true;
       else {
-        entries.push(structuredClone({command: action, feedback}));
+        entries.push(structuredClone({command: action, feedback: observed}));
         loggedEvents += events.length;
       }
     }
     // The controller must not be able to mutate the motor position or feedback retained by the session.
-    return structuredClone(feedback);
+    return structuredClone(observed);
   }
 
   if (options.checkpoint) {
@@ -361,6 +407,8 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       gestures.restoreGrip(input(grippedAt), saved.grip.state);
     }
     ({draft, issue, lock, verdict} = saved);
+    if (resistanceEnabled && !mode && saved.tension !== undefined &&
+        saved.tension === activeFoldAttempts(experiment).at(-1) && canUnfold(experiment)) tension = saved.tension;
   }
 
   const hand: TactileHand = {
@@ -376,21 +424,28 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   function previewCheckpoint() {
     const restoreGrip = gestures.previewCheckpoint();
     const saved = {experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft,
-      interpretations, verdict, events};
+      interpretations, verdict, events, tension};
     return () => {
       restoreGrip();
       ({experiment, position, mode, grippedAt, surface, lock, draft, issue, interpretedDraft,
-        interpretations, verdict, events} = saved);
+        interpretations, verdict, events, tension} = saved);
     };
   }
 
   return {
     hand,
     noOpReason,
+    mode: () => mode,
+    underTension: () => tension !== undefined,
+    relaxOpening() {
+      const wasTense = tension !== undefined;
+      tension = undefined;
+      return wasTense;
+    },
     checkpoint(): TactileCheckpoint {
       const state = gestures.gripState();
       return structuredClone({motor: position, mode, ...(state && grippedAt && {grip: {at: grippedAt, state}}),
-        draft, issue, lock, verdict});
+        draft, issue, lock, verdict, ...(tension !== undefined && {tension})});
     },
     experiment: () => experiment,
     grips: () => ({corners: gestures.corners(), lines: gestures.grabLines().map(({line}) => line)}),
@@ -403,7 +458,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
         intersection: mode === 'trace' ? surface.intersection : undefined,
         contact: mode === 'trace' ? surface.contact : undefined,
         contactPoint: mode === 'trace' ? surface.position : undefined,
-        snapped: lock !== undefined,
+        snapped: lock !== undefined, ...(tension !== undefined && {underTension: true}),
         validation: verdict ?? (draft && (accepted?.result.validation ?? draftVerdict(options[0]?.result.validation)))};
     },
     preview<T>(inspect: () => T): T {
@@ -424,7 +479,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       return draft && uniqueAccepted(draft, currentInterpretations(draft))?.result.state;
     },
     trajectory: (): TactileTrajectory | undefined => logLimit
-      ? structuredClone({version, pixelsPerUnit, entries, truncated})
+      ? structuredClone({version, pixelsPerUnit, entries, truncated, ...mechanical})
       : undefined,
   };
 }
@@ -434,7 +489,8 @@ export function replayTactileTrajectory(initial: Experiment, trajectory: Tactile
   if ((trajectory.version !== 1 && trajectory.version !== 2 && trajectory.version !== 3) || trajectory.entries.length > MAX_LOG_ENTRIES) {
     throw new Error('Unsupported tactile trajectory.');
   }
-  const session = createTactileSession(initial, {pixelsPerUnit: trajectory.pixelsPerUnit, sensoryVersion: trajectory.version});
+  const session = createTactileSession(initial, {pixelsPerUnit: trajectory.pixelsPerUnit, sensoryVersion: trajectory.version,
+    ...recordedMechanics(trajectory, LEGACY_MECHANICS_VERSION)});
   const feedback = trajectory.entries.map(({command}) => executeTactileCommand(session.hand, command));
   return {experiment: session.experiment(), feedback};
 }

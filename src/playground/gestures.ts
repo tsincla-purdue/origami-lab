@@ -109,7 +109,7 @@ export interface GripState {
 export interface GestureCallbacks {
   snapping: () => boolean;
   show: (draft?: Draft, hover?: Vec, issue?: ConstraintIssue) => void;
-  commit: (draft: Draft) => void;
+  commit: (draft: Draft, openings: readonly Draft[]) => void;
   openingMotions: () => ReturnType<typeof openingMotions>;
   markedPerpendicular: (moving: number, through: number, crease: number, facetId: number) =>
     {line: Line; landing: Vec} | undefined;
@@ -119,6 +119,7 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
   transform: () => Mat | undefined;
   ended?: (id: number) => void;
   exposedOnly?: boolean;
+  conditionedCreases?: boolean;
 }) {
   const {transform, exposedOnly} = callbacks;
   let state: PaperState | undefined;
@@ -230,22 +231,31 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     return {...draft, capture};
   }
 
-  function previewSnap(options: readonly SnapCandidate<Draft>[], radius: number, press: Drag, target: Vec, map: Mat): Draft | undefined {
+  function previewSnap(options: readonly SnapCandidate<Draft>[], radius: number, press: Drag, target: Vec, map: Mat,
+    conditioned?: () => SnapCandidate<Draft>[]): Draft | undefined {
     const openings = options.filter(option => option.value.opening);
     // A fold onto the very same hinge is the geometric description of the opening.
     // Keep separate axes in the normal competition and use the same hysteresis.
-    const candidatesForSnap = options.filter(({value}) => value.opening ||
+    const respectsOpening = ({value}: SnapCandidate<Draft>) => value.opening ||
       !openings.some(option => (option.score <= radius || option.key === press.snapKey) &&
-        sameAxis(option.value.line, value.line)));
+        sameAxis(option.value.line, value.line));
+    const candidatesForSnap = options.filter(respectsOpening);
     // An axis can score well through retained crease points even when its reflected
     // landing misses the hand. Near an opening, compare actual landings in pixels.
     const directOpening = openings.find(opening => opening.score <= radius / 4 &&
       candidatesForSnap.every(option => option === opening ||
         distance(apply(map, option.value.destination), target) > opening.score + 1));
-    const [primary, ...nearby] = directOpening ? [directOpening] : selectSnap(candidatesForSnap, radius, press.snapKey);
+    let selected = directOpening ? [directOpening] : selectSnap(candidatesForSnap, radius, press.snapKey);
+    if (conditioned && !directOpening && (!selected.length || press.snapKey?.startsWith('axis/crease/'))) {
+      const supported = conditioned().filter(respectsOpening);
+      const held = supported.find(option => option.key === press.snapKey && option.score <= releaseRadius(radius));
+      if (held) selected = selectSnap([...candidatesForSnap, held], radius, held.key);
+      else if (!selected.length) selected = selectSnap(supported, radius * 1.10);
+    }
+    const [primary, ...nearby] = selected;
     if (exposedOnly) {
       const range = releaseRadius(radius);
-      const score = options.reduce((best, option) => Math.min(best, option.score), range);
+      const score = options.reduce((best, option) => Math.min(best, option.score), Math.min(primary?.score ?? range, range));
       observation = {key: primary?.key, proximity: 1 - score / range};
     }
     press.snapKey = primary?.key;
@@ -411,7 +421,8 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     if (tool === 'corner') {
       const fold = cornerFold(anchor, destination, map, drag.minimum);
       if (fold && geometry && snapping) {
-        const {pointReference} = geometry;
+        const paper = geometry;
+        const {pointReference} = paper;
         targets ??= geometry.snapPoints();
         const points = pointDrafts(drag, target, map, [...drag.hingeLandings, ...targets], magnet);
         const marked = markedDrafts(drag, target, map, magnet);
@@ -424,7 +435,22 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
         // compare both constraints and let an already acquired axis hold through jitter.
         const candidates = points.some(({score}) => score <= magnet / 2) && !drag.snapKey?.startsWith('axis/')
           ? points : [...points, ...creases];
-        const snapped = previewSnap([...openings, ...marked, ...candidates], magnet, drag, target, map);
+        const locked = drag.snapKey;
+        const conditioned = callbacks.conditionedCreases && (() => {
+          const {packet} = material();
+          if (!packet) return [];
+          const supported = paper.exposedCreases(new Set(packet.facetIds)).flatMap(({line, facetId}) =>
+            creasePairs(fold.line, [line.a, line.b], map, radius, anchor, target)
+              .map(({key, score, value, solution}) => ({
+                key: key.replace('axis/', 'axis/crease/'), score: score * magnet / radius,
+                value: {...solution!, tool, anchor, snapped: [], creaseSnapped: true, ...material(),
+                  capture: {kind: 'through-points',
+                    points: [pointReference(value.a, facetId), pointReference(value.b, facetId)]} as const},
+              }))).sort((a, b) => Number(b.key === locked) - Number(a.key === locked) || a.score - b.score);
+          return supported.filter((option, index) =>
+            supported.findIndex(other => sameAxis(other.value.line, option.value.line)) === index);
+        });
+        const snapped = previewSnap([...openings, ...marked, ...candidates], magnet, drag, target, map, conditioned || undefined);
         if (snapped) return snapped;
       }
       return fold && {...fold, tool, anchor, destination, snapped: [], capture: {kind: 'freehand'}, ...material()};
@@ -588,13 +614,13 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     }
     const wasTap = !drag.moved && distance(drag.start, event.point) < drag.minimum;
     const draft = projection(event);
-    const anchor = drag.tapAnchor;
+    const {tapAnchor: anchor, openings} = drag;
     release();
     if (tool === 'corner') {
       if (draft) {
         held = draft;
         callbacks.show(held);
-        callbacks.commit(draft);
+        callbacks.commit(draft, openings);
       } else {
         if (wasTap && !exposedOnly) {
           chooseCorner(anchor);

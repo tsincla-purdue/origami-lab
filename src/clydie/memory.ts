@@ -36,7 +36,7 @@ export function createMemory(limits: Limits, origin?: Pick<View, 'motor' | 'hand
   let handMode: View['handMode'] = origin?.handMode ?? 'idle', motor = origin?.motor ?? {x: 0, y: 0};
   let nextMotorIndex = 0, noteCount = 0;
   const recent: SensoryStep[] = [], sensoryMemory: SensoryFact[] = [], inquiryNotebook: View['inquiryNotebook'] = [];
-  function record(action: Action, sense: Sense) {
+  function record(action: Action, sense: Sense, observedMode?: View['handMode']) {
     const {motor: position, ...reading} = sense;
     const last = sensoryMemory.at(-1);
     recent.push({motorIndex: nextMotorIndex, action, sense, delta: delta(last?.reading, reading)});
@@ -48,6 +48,10 @@ export function createMemory(limits: Limits, origin?: Pick<View, 'motor' | 'hand
     }
     nextMotorIndex++;
     motor = position;
+    if (observedMode !== undefined) {
+      handMode = observedMode;
+      return;
+    }
     switch (action.action) {
       case 'beginTrace': handMode = 'tracing'; break;
       case 'beginDrag': handMode = sense.outcome === 'rejected' ? 'idle' : 'dragging'; break;

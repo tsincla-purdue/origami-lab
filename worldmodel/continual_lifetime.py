@@ -20,6 +20,7 @@ from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
 from .evaluate_temporal import horizon_report, train_summary
 from .lifetime_diagnostics import assess
+from .lifetime_construction import MECHANICS_VERSION, accumulate_sheets, observe_episode, update_gallery
 from .lifetime_experience import (LEARN_FIELDS, MOTOR_OBSERVATIONS, PairedAgent, autonomous_contact_categories,
                                   behavior, merge_metrics, replay_cache, selected_gain_histogram, summary_metrics,
                                   verify_online)
@@ -27,7 +28,7 @@ from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_paper import DEFAULT as DEFAULT_PAPER_DECISIONS, PaperLifetime
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
-                              detailed_selection, observations, retrieval_specimen)
+                              detailed_selection, material_transformations, observations, retrieval_specimen)
 from .lifetime_social_storage import POLICY, deployment
 from .next_view import NextView
 from .visual_curiosity import VisualCuriosity
@@ -122,6 +123,21 @@ class Lifetime:
         self.agent.initial_fingerprint = self.inputs["bayes"]
         self.agent.on_episode_start = self.start_episode
         self.sheet_memory = None
+        self.mechanics = args.mechanics
+        mechanical_state = (store.active or {}).get("stage282")
+        if mechanical_state and (mechanical_state["version"], mechanical_state["mechanics"]) != (
+                MECHANICS_VERSION, self.mechanics):
+            raise ValueError("Resume with the recorded Stage 2.8.2 mechanics and version.")
+        if self.mechanics and mechanical_state is None:
+            paper = self.paper.next()
+            if paper and paper["carry"]:
+                raise ValueError("Activate Stage 2.8.2 at a fresh paper boundary.")
+        self.construction_sheet = mechanical_state.get("sheet") if mechanical_state else None
+        self.construction_gallery = mechanical_state.get("gallery", []) if mechanical_state else []
+        self.construction_alternates = mechanical_state.get("galleryAlternates", []) if mechanical_state else []
+        self.construction_totals = mechanical_state.get("totals", {}) if mechanical_state else {}
+        self.agent.opening_resistance = self.mechanics in ("resistance", "both")
+        self.agent.record_opening_offers = self.mechanics is not None
         self.visual_key = "stage281" if args.stage281 else "stage28" if args.stage28 else None
         active = store.active or {}
         for stage in ("stage28", "stage281"):
@@ -184,6 +200,10 @@ class Lifetime:
                 "replay": self.replay, "cumulative": self.cumulative, "evaluations": self.evaluations,
                 **({self.visual_key: {"head": self.agent.visual_curiosity.state_dict(), "sheet": self.sheet_memory}}
                    if self.agent.visual_curiosity is not None else {}),
+                **({"stage282": {"version": MECHANICS_VERSION, "mechanics": self.mechanics,
+                                 "sheet": self.construction_sheet, "gallery": self.construction_gallery,
+                                 "galleryAlternates": self.construction_alternates, "totals": self.construction_totals}}
+                   if self.mechanics else {}),
                 **({"paper": self.committed_paper} if self.committed_paper else {})}
 
     def evaluation(self, index, decisions):
@@ -279,6 +299,9 @@ class Lifetime:
         predictor = self.agent.next_view.version if self.agent.next_view is not None else None
         if host["controller"].get("visualPredictor") != predictor:
             raise ValueError("Visual predictor version differs from the worker policy.")
+        if (host["controller"].get("mechanics"), host["controller"].get("mechanicsVersion")) != (
+                self.mechanics, MECHANICS_VERSION if self.mechanics else None):
+            raise ValueError("Paper mechanics differ from the worker policy.")
         if (host["controller"]["lifetimeEpisode"] != index - 1
                 or host["controller"]["lifetimeStart"] != self.agent.start_count
                 or host["controller"]["appearanceSeed"] != retina["seed"]
@@ -400,6 +423,9 @@ class Lifetime:
         self.committed_paper, paper_record = self.paper.verify(directory, host, self.agent.start_count, self.agent.executed)
         available = data["available"].tolist() if data is not None else []
         transforms = data["transform"].tolist() if data is not None else []
+        construction = read_json(directory / "construction.json") if self.mechanics else None
+        accepted_by_source = (material_transformations(sources, rows, construction["rows"])
+                              if construction is not None else None)
         own = [source != "human" for source in sources]
         episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], transforms, available,
                                           own if mixed else None) if n else {})
@@ -415,7 +441,8 @@ class Lifetime:
             if mixed:
                 checked_human_evidence(self.store.db, lineage, nonce, index, log["decisions"])
             social = {"schema": 2, "episodeNonce": nonce, "lineage": lineage, "index": INDEX,
-                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0)),
+                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0),
+                                     accepted_by_source=accepted_by_source),
                       "catalogueReloadMilliseconds": self.agent.social_catalogue.reload_ms,
                       "encounters": marker.get("encounters", []),
                       "physicalExecuted": sum(decision["motorCount"] > 0 for decision in host["decisions"])}
@@ -468,14 +495,16 @@ class Lifetime:
         self.replay = replay
         own_logs = [row for row in log["decisions"] if row.get("source") != "human"] if mixed else log["decisions"]
         motor = ({} if mixed else {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS})
-        if mixed:
-            contact_categories = autonomous_contact_categories(rows, sources)
+        contact_categories = (autonomous_contact_categories(rows, sources) if mixed else
+                              host["worldmodelBehavior"]["contactCategories"])
+        if accepted_by_source is None and mixed:
+            accepted_by_source = social["acceptedTransformations"]
+        if accepted_by_source is not None:
             accepted_transformations = Counter()
-            for source, outcomes in social["acceptedTransformations"].items():
+            for source, outcomes in accepted_by_source.items():
                 if source != "human":
                     accepted_transformations.update(outcomes)
         else:
-            contact_categories = host["worldmodelBehavior"]["contactCategories"]
             accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
         behavior_view = behavior(rows, log["decisions"], sources if mixed else None,
                                  public["initial"] if mixed or host.get("material") else None)
@@ -523,6 +552,18 @@ class Lifetime:
             record["stage281"] = self.agent.next_view.episode_metrics(samples)
             capture_cpu = capture_cpu_end - self.episode_cpu_start
             record["stage281"]["workerCpuMsPerDecision"] = 1000 * capture_cpu / len(rows) if rows else None
+        if construction is not None:
+            sheet_start = self.committed_paper["start"] if self.committed_paper else self.agent.start_count
+            self.construction_sheet, measures = observe_episode(
+                self.construction_sheet, construction, [row for row in log["decisions"] if row.get("complete")],
+                rows, sources, initial_mode=public["initial"]["handMode"],
+                start=sheet_start, start_count=self.agent.start_count, index=index, continuing=continuing)
+            self.construction_gallery, self.construction_alternates, gallery = update_gallery(
+                self.store, self.construction_gallery + self.construction_alternates, construction["specimens"], directory,
+                sheet_start, index, self.agent.start_count, sources)
+            self.construction_totals = accumulate_sheets(self.construction_totals, measures["finishedSheets"])
+            record["stage282"] = {"version": MECHANICS_VERSION, "mechanics": self.mechanics,
+                                  **measures, "gallery": gallery}
         self.store.publish(self.state(index), record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
@@ -567,6 +608,9 @@ def options():
     visual = parser.add_mutually_exclusive_group()
     visual.add_argument("--stage28", action="store_true")
     visual.add_argument("--stage281", action="store_true")
+    visual.add_argument("--stage282", action="store_true")
+    parser.add_argument("--mechanics", choices=("baseline", "resistance", "crease", "both"))
+    parser.add_argument("--no-construction-gallery", action="store_true")
     parser.add_argument("--social", action="store_true")
     parser.add_argument("--retrieval-off", action="store_true")
     parser.add_argument("--observational-probe", action="store_true")
@@ -580,6 +624,11 @@ def options():
     administrative.add_argument("--authorize-paper-lifetime", action="store_true")
     parser.add_argument("--from-decisions", type=int)
     args = parser.parse_args()
+    if not args.stage282 and (args.mechanics or args.no_construction_gallery):
+        parser.error("Paper mechanics and construction gallery options require --stage282.")
+    if args.stage282:
+        args.mechanics = args.mechanics or "both"
+        args.stage281 = True
     schedule = [int(value) for value in args.milestones.split(",")]
     args.milestones = sorted(set(schedule))
     extension = args.authorize_extension or args.check_extension

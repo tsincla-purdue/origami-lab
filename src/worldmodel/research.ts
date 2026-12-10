@@ -63,7 +63,7 @@ export function explorationMetrics(episode: Episode) {
       contact ||= sense.contact !== null || sense.events.some(e => e.kind === 'contact');
       if (sense.outcome) increment(outcomes, sense.outcome);
       failed ||= sense.outcome === 'rejected' || sense.outcome === 'unverified' ||
-        sense.events.some(e => e.kind === 'resistance' || e.kind === 'grip-failed');
+        sense.events.some(e => e.kind === 'grip-failed' || (e.kind === 'resistance' && feedback.opening?.phase !== 'pull'));
       if (command.kind === 'drag') {
         grips++;
         acquired = sense.events.some(e => e.kind === 'grip-acquired');

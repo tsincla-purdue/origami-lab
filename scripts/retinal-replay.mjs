@@ -14,13 +14,13 @@ export function packFrame(frame) {
   return record;
 }
 
-export function visualEpisode(episode, seed, onFrame) {
+export function visualEpisode(episode, seed, onFrame, onDecision) {
   const outlined = episode.controller?.optics === 'material-edges-v1';
   let index = 0;
   let previousScene;
   const available = {observations: 0, activeDrags: 0, unavailableActiveDrags: 0};
   const sceneChanges = [], transformations = [];
-  const verified = replayEpisode(episode, undefined, (paper, result) => {
+  const verified = replayEpisode(episode, onDecision, (paper, result) => {
     const transition = result && executed(result);
     const frame = retinalFrame(paper, retinalSchedule(seed, index), outlined);
     if (transition?.next.handMode === 'dragging') {

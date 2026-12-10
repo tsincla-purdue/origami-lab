@@ -12,7 +12,7 @@ const numbers = {
   'replay-decisions': '50000', 'trace-every': '40', 'retain-traces': '20', 'retain-diagnostics': '10',
   'storage-mib': '4096', 'min-free-mib': '1024', 'social-storage-mib': String(storagePolicy.defaultSocialMiB),
 };
-const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions'];
+const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions', 'mechanics'];
 const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage', 'authorize-paper-lifetime'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
@@ -20,11 +20,17 @@ const {values} = parseArgs({options: {
   ...Object.fromEntries(adminFlags.map(name => [name, {type: 'boolean'}])),
   milestones: {type: 'string', default: '10000,50000,100000'},
   stage28: {type: 'boolean'}, stage281: {type: 'boolean'}, social: {type: 'boolean'}, 'retrieval-off': {type: 'boolean'},
+  stage282: {type: 'boolean'}, 'no-construction-gallery': {type: 'boolean'},
   'invitations-disabled': {type: 'boolean'},
   indefinite: {type: 'boolean'}, 'skip-diagnostics': {type: 'boolean'}, inspect: {type: 'boolean'},
 }});
 const admin = adminFlags.filter(flag => values[flag]);
-if (values.stage28 && values.stage281) throw new Error('Choose one visual intervention.');
+if ([values.stage28, values.stage281, values.stage282].filter(Boolean).length > 1) throw new Error('Choose one intervention.');
+const mechanics = values.stage282 ? values.mechanics ?? 'both' : undefined;
+if ((values.mechanics || values['no-construction-gallery']) && !values.stage282 ||
+    (mechanics && !['baseline', 'resistance', 'crease', 'both'].includes(mechanics))) {
+  throw new Error('Choose baseline, resistance, crease or both with --stage282.');
+}
 if (admin.length > 1 || (values.inspect && admin.length)) throw new Error('Choose one administrative operation.');
 if (values.inspect) {
   if (!values.output) throw new Error('Provide --output.');
@@ -59,6 +65,8 @@ if (values['skip-diagnostics']) args.push('--skip-diagnostics');
 if (values.social) args.push('--social');
 if (values.stage28) args.push('--stage28');
 if (values.stage281) args.push('--stage281');
+if (mechanics) args.push('--stage282', '--mechanics', mechanics);
+if (values['no-construction-gallery']) args.push('--no-construction-gallery');
 if (values['retrieval-off']) args.push('--retrieval-off');
 if (probe !== null) args.push('--observational-probe');
 if (admin.length) {
@@ -68,8 +76,9 @@ if (admin.length) {
   process.exit(code ?? 1);
 }
 let stop = false, pilot;
-const lifetime = {args, materialEdges: Boolean(values.stage28 || values.stage281),
-  ...(values.stage281 && {visualPredictor: 'next-view-v1'})};
+const lifetime = {args, materialEdges: Boolean(values.stage28 || values.stage281 || values.stage282),
+  ...((values.stage281 || values.stage282) && {visualPredictor: 'next-view-v1'}),
+  ...(mechanics && {mechanics, constructionGallery: !values['no-construction-gallery']})};
 for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => {
   stop = true;
   lifetime.social?.disable();

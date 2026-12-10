@@ -18,6 +18,7 @@ type State = {
   sheet?: {age: number; decisions: number};
   pending: boolean; deferred: boolean; busy: boolean; remainingGestures?: number; csrf: string;
   motorCursor?: number; motor?: Point; response?: {gesture: number; start: number; end?: number} | null;
+  underTension?: boolean;
   lastEnd?: {encounter: string; reason: string};
 };
 type Drawing = {id: number; revision: string; preview: ReturnType<MotorMirror['startPreview']>; mode: 'drag' | 'trace' | 'move' | 'markAt'; points: Point[]};
@@ -170,6 +171,7 @@ function draw() {
     `<circle class="motor-hand${snapped ? ' is-snapped' : ''}${blocked ? ' is-blocked' : ''}" cx="${hand.x}" cy="${hand.y}" r="${6 * unit}"/>`);
   paper.dataset.cursor = String(mirror?.cursor() ?? 0);
   paper.dataset.hand = view?.handMode ?? 'idle';
+  paper.dataset.tension = String(view?.underTension === true);
   paper.dataset.epoch = epoch ?? '';
   paper.dataset.actor = local || (state?.turn === 'human' && !playingResponse()) ? 'human' : 'clydie';
   paper.dataset.snap = String(snapped);
@@ -183,7 +185,8 @@ function renderPreview() {
   const hoverMessage = hover?.view.contact === 'mark' ? 'This intersection is already marked.' :
     hover?.view.intersection ? 'Intersection available to mark.' : 'No accessible intersection here.';
   const feedback = trial ? trial.message || verdict?.reason || trial.view.issue?.reason || '' :
-    hover ? hoverMessage : playingResponse() ? responseMessage : notice;
+    hover ? hoverMessage : !mismatch && mirror?.view().underTension ? 'Flap under tension.' :
+      playingResponse() ? responseMessage : notice;
   if (panel.textContent !== feedback) panel.textContent = feedback;
   const badge = byId('gesture-status');
   badge.hidden = !verdict;
@@ -211,11 +214,16 @@ function render() {
   byId('quota').hidden = state.remainingGestures === undefined;
   byId('moves').textContent = String(state.remainingGestures ?? '—');
   byId<HTMLFieldSetElement>('actions').disabled = !playable;
-  const hand = mirror?.view().handMode;
+  const view = mirror?.view();
+  const hand = view?.handMode;
+  const tension = view?.underTension === true && !mismatch;
   byId('move-mode').hidden = hand === 'idle' || !hand;
   const continuing = byId('move-mode').querySelector('input')!;
   if (byId('move-mode').hidden && continuing.checked) document.querySelector<HTMLInputElement>('[value=drag]')!.checked = true;
-  document.querySelector<HTMLButtonElement>('[data-action=release]')!.disabled = hand === 'idle';
+  const release = document.querySelector<HTMLButtonElement>('[data-action=release]')!;
+  release.disabled = hand === 'idle' && !tension;
+  release.textContent = tension ? 'Let settle' : 'Release';
+  document.querySelector<HTMLButtonElement>('[data-action=unfold]')!.textContent = tension ? 'Pull again' : 'Unfold';
   byId('cancel-gesture').hidden = !drawing;
   paper.dataset.turn = playable ? 'human' : 'read-only';
   byId('folded-view').setAttribute('aria-pressed', String(!creaseView));
@@ -278,6 +286,7 @@ function advance() {
     const entry = current.entries[i - current.offset];
     const foreground = playingResponse();
     if (count && !paced && foreground) break;
+    if (current.openingRelaxations?.includes(i)) mirror.relaxOpening();
     if (!mirror.apply(entry)) mismatch = true;
     const acceptedMark = !mismatch && entry.command.kind === 'mark' && entry.feedback.validation?.status === 'accepted';
     if (acceptedMark) {
@@ -297,12 +306,14 @@ function advance() {
     if (significant || acceptedMark || foreground && count >= 8 || performance.now() - started >= 8) break;
   }
   if (mirror.cursor() === current.next) {
+    if (current.openingRelaxations?.includes(current.next)) mirror.relaxOpening();
     scene = undefined;
     if (current.next === current.end) {
       backupPaper = current.material;
       const view = mirror.view();
       mismatch ||= !sameScene(view.experiment.final, current.material) ||
-        !sameScene(view.motor, current.motor) || view.handMode !== current.handMode;
+        !sameScene(view.motor, current.motor) || view.handMode !== current.handMode ||
+        Boolean(view.underTension) !== Boolean(current.underTension);
       if (mismatch) notice = 'The motor replay differs from the host. Showing the host sheet. Reload to retry.';
       else aligned = current.revision;
     }
@@ -314,7 +325,11 @@ function advance() {
 }
 
 async function refreshScene(next: State) {
-  if (!next.inviteRevision || next.motorCursor === undefined || scene || aligned === next.revision) return;
+  if (!next.inviteRevision || next.motorCursor === undefined || scene) return;
+  if (aligned === next.revision) {
+    if (next.underTension === false && mirror?.relaxOpening()) notice = 'Flap settled.';
+    return;
+  }
   const previous = mirror?.cursor() ?? 0;
   const data = await request<ScenePage>(`/api/scene/${next.inviteRevision}/${previous}`);
   if (epoch !== data.episode || data.offset !== previous) return;
