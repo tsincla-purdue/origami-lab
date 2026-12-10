@@ -1,6 +1,6 @@
 # Stage 2.8.2 — Opening and refolding
 
-Stage 2.8.2 uses the Stage 2.8.1 learner and its action vocabulary. The host records the mechanical version as `opening-refold-v1`. Geometry, fold IDs, construction measures and gallery rankings stay on the host. Clydie receives the existing tactile and retinal observations.
+Stage 2.8.2 uses the Stage 2.8.1 learner and its action vocabulary. The reviewed hinge correction uses `opening-refold-v2`. Geometry, fold IDs, construction measures and gallery rankings stay on the host. Clydie receives the existing tactile and retinal observations.
 
 | Invocation | Explicit unfold | Crease acquisition |
 |---|---|---|
@@ -10,7 +10,7 @@ Stage 2.8.2 uses the Stage 2.8.1 learner and its action vocabulary. The host rec
 | `--stage282 --mechanics crease` | Original | Conditioned |
 | `--stage282 --mechanics both` or `--stage282` | Two pulls | Conditioned |
 
-All four Stage 2.8.2 settings collect the same measures. An activated checkpoint binds its mechanics and version. Resume with the same setting. The standalone playground uses its original mechanics.
+All four Stage 2.8.2 settings collect the same measures. An activated checkpoint binds its mechanics and version. Resume with the same setting and version. The new runner rejects a live `opening-refold-v1` checkpoint. Saved episodes with `opening-refold-v1` mechanics still replay under those rules. Tactile trajectories that carry an arm without a version field also replay as `opening-refold-v1`. Stage 2.8.1 and the standalone playground keep their original mechanics.
 
 ## What the hand feels
 
@@ -21,6 +21,8 @@ The first pull counts as a completed decision with zero material changes and zer
 A complete same-sheet handoff carries the target and its actor. Fresh paper, an interrupted handoff, an invalid target and a transfer between the visitor and Clydie clear tension. Native and retrieved proposals belong to the same autonomous actor. The shared pilot displays “Flap under tension,” “Pull again,” and “Let settle.” A visitor with a gesture available can make that second choice within the same turn. Each press counts as an ordinary gesture.
 
 Conditioned corner drags first use ordinary snap selection. An additional candidate can come from a positive-length portion of a real crease exposed on the selected packet. The host clips material creases to facets and removes upper-layer coverage before offering that axis. The extra acquisition band is 1.10 times the original threshold. The original release threshold applies to a held axis. When an eligible opening takes precedence on that axis, gesture selection excludes the competing crease and retires its lock. Other axes keep their normal snap competition. The normal solver and validation path still decide whether the released operation is legal.
+
+For all four v2 arms, after snap selection the host checks the resolved axis, moving side and complete facet packet against the active flap. A match uses the existing reversal preview and commit, even when the pointer stops outside the raw opening radius or retreats with a crease lock held. The opening checks still enforce obstruction and reversal order. A different packet on the same line remains a separate fold interpretation. An accepted reversal restores the prior mesh, removes one active fold and retains the crease.
 
 ## Construction measurements and gallery
 
@@ -53,7 +55,28 @@ Keep the entire `constructions/` directory with each stopped lifetime backup or 
 
 Keep the worker stopped during recovery. Find the missing `constructions/<digest>.json.gz` named by the generation scan. Restore the exact compressed file from a verified backup of the same lifetime. Compare its byte count and compressed SHA-256 with the recorded `compressedBytes` and `compressedSha256` or the backup manifest. The SHA-256 of the decompressed JSON must equal `<digest>`. Then run the existing `--validate-plan` operation with the lifetime's authorized settings and original inputs. Confirm that `verifiedCheckpointGenerations` lists both expected generations and `recoveryRequired` is `false` before resuming. If the file is unavailable, use the existing full-lifetime restore from a complete verified backup.
 
-## PR #67 correction checks
+## Active hinge review checks
+
+These are samples spaced by `.001` on a unit square at step `.01` and 400 pixels per unit. The first drag is `(1, 0)` to `(0, 0)`. The second starts at `(0, 0)` and ends at `(x, 0)`.
+
+| Version and arm | Genuine second fold | Flat counted as depth two | Verified drag opening |
+|---|---|---|---|
+| 2.8.1 throughout, plus baseline and resistance at `197a299` | `.945–.959` | `.960–.967` | `.968–.980` |
+| Crease and both at `197a299` | `.945–.956` | `.957–.967` | `.968–.980` |
+| v2 baseline and resistance | `.945–.959` | None in sweep | `.960–.980` |
+| v2 crease and both | `.945–.956` | None in sweep | `.957–.980` |
+
+The v2 baseline deliberately diverges from 2.8.1 when a proposed fold exactly reverses the active flap. The first changed committed operation in the baseline sweep was decision six at `.960`, at motor record 200. Both disposable baseline continuations, with and without gallery collection, matched the pinned 2.8.1 run through 2,510 decisions and a fresh-sheet crossing. Motor, tactile, retinal, forecast, paper and decoded learned state all matched in that run.
+
+On the reviewed head the both arm at `.958` and on the retreat from `.958` to `.945` recorded two active folds. Two explicit pulls then restored the half-fold. With v2 each path commits one fold and one drag opening, finishes flat with one retained crease, and preserves the flat sheet on later pulls. The original `.980` opening, a release and retreat after saved-grip resume, a distinct packet on the same hinge, and refusals for a covered or out-of-order opening also passed. The shared pilot reproduced the `.958` failure on the reviewed head and verified preview, host commit and motor replay with v2. The four v2 galleries reopened the first fold at depth one. The saved v1 capture still replays and its former depth-two specimen still imports.
+
+The disposable social lifetime exercised native, retrieved and human releases at `.958`. After resuming with a held grip, one retrieved release opened, one native release folded, and one human release opened. The ledger and the social report agreed, and the autonomous total was one fold and one opening. The new runner rejected a v1 checkpoint copy before play.
+
+The sweep measures controlled landings. It gives no estimate of how often a reversal was misclassified in trained play. Verification used disposable fixtures and preserved the prior results.
+
+The hinge revision passed 306 TypeScript tests, 83 world-model Python tests, 11 independent material-audit tests and 66 Playwright tests. Type checking, both runner builds and the dedicated shared-pilot browser fixture passed.
+
+## Earlier PR #67 correction checks
 
 The six-action unit-square fixture uses the runner's interpolated moves at step `.01` and 400 pixels per unit. The second drag lands at `(.98, 0)`. Each table entry gives the release result, final active depth and gallery peak depth.
 

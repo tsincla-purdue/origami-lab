@@ -1,11 +1,12 @@
 import {expect, it} from 'vitest';
 import {observe, replayEpisode, runEpisode, type PaperHand} from '../src/clydie/episode';
 import type {Action} from '../src/clydie/protocol';
-import {createExperiment, createTactileSession, importExperiment, recordFlip, recordMove, recordUnfold,
+import {createExperiment, createTactileSession, importExperiment, recordFlip, recordMove, recordUnfold, replayTactileTrajectory,
   type Experiment, type TactileHand} from '../src/lab';
 import {foldSegments, materialOverlap} from '../src/lab/construction';
-import {compactExperiment} from '../src/lab/experiment';
-import {MECHANICS_VERSION, type Mechanics} from '../src/lab/mechanics';
+import {compactExperiment, openingMotions} from '../src/lab/experiment';
+import {LEGACY_MECHANICS_VERSION, MECHANICS_VERSION, type Mechanics, type MechanicsVersion} from '../src/lab/mechanics';
+import {interpretGesture} from '../src/playground/intent';
 import {createMotorMirror} from '../src/social/mirror';
 import {explorationMetrics} from '../src/worldmodel/research';
 import type {Vec} from '../vendor/origamio/src/geometry';
@@ -81,8 +82,8 @@ it('preserves a flat grip and its snap after a failed pull, then refolds from th
   expect(blocked.experiment()).toBe(full);
 });
 
-const controller = (actions: Action[], mechanics: Mechanics = 'resistance') => ({
-  metadata: {type: 'fixture', mechanics, mechanicsVersion: MECHANICS_VERSION},
+const controller = (actions: Action[], mechanics: Mechanics = 'resistance', mechanicsVersion: MechanicsVersion = MECHANICS_VERSION) => ({
+  metadata: {type: 'fixture', mechanics, mechanicsVersion},
   async decide() { return {raw: JSON.stringify(actions.shift())}; },
 });
 
@@ -90,6 +91,7 @@ const armSettings = {maxCommands: 1000, step: .01, pixelsPerUnit: 400};
 const halfFoldDrag: Action[] = [{action: 'beginDrag', at: at(1, 0)}, {action: 'move', at: at(0, 0)}, {action: 'release'}];
 const openingGrip: Action = {action: 'beginDrag', at: at(0, 0)};
 const openingLanding: Action = {action: 'move', at: at(.98, 0)};
+const conditionedLanding: Action = {action: 'move', at: at(.958, 0)};
 const release: Action = {action: 'release'};
 
 it.each<Mechanics>(['baseline', 'resistance', 'crease', 'both'])(
@@ -104,33 +106,60 @@ it.each<Mechanics>(['baseline', 'resistance', 'crease', 'both'])(
     expect(episode.experiment.final.creases).toHaveLength(1);
   });
 
-it.each<Mechanics>(['crease', 'both'])('retires a held same-axis crease across resumption and the %s pilot mirror', async mechanics => {
-  const prefix = [...halfFoldDrag, openingGrip, {action: 'move', at: at(.958, 0)} as const];
+it.each([['baseline', 960], ['resistance', 960], ['crease', 957], ['both', 957]] as const)(
+  'separates new folds from exact reversals in the interpolated %s sweep', async (mechanics, firstOpening) => {
+    for (let landing = 945; landing <= 980; landing++) {
+      const x = landing / 1000;
+      const actions: Action[] = [...halfFoldDrag, openingGrip, {action: 'move', at: at(x, 0)}, release];
+      const episode = await runEpisode(controller(actions, mechanics), {...armSettings, maxDecisions: actions.length});
+      const {attempts, final} = episode.experiment;
+      expect(attempts).toHaveLength(2);
+      if (landing >= firstOpening) {
+        expect(attempts[1].operation, `landing ${x}`).toBe('unfold');
+        expect(final.facets).toEqual(episode.initial.final.facets);
+        expect(final.foldCount).toBe(0);
+        expect(final.creases).toEqual(attempts[0].state.creases);
+        expect(final.creases).toHaveLength(1);
+      } else {
+        expect(attempts[1].validation.code, `landing ${x}`).toBe('packet-fold');
+        expect(final.foldCount).toBe(2);
+        expect(final.creases).toHaveLength(2);
+      }
+    }
+  }, 30_000);
+
+it.each<Mechanics>(['crease', 'both'])('opens from a restored %s crease lock on release or retreat', async mechanics => {
+  const prefix = [...halfFoldDrag, openingGrip, conditionedLanding];
   const first = await runEpisode(controller([...prefix], mechanics), {...armSettings, maxDecisions: prefix.length},
     createExperiment(), undefined, undefined, undefined, undefined, {});
-  const saved = JSON.parse(JSON.stringify({initial: compactExperiment(first.experiment), origin: first.material!.end}));
+  const saved: {initial: ReturnType<typeof compactExperiment>; origin: PaperHand} =
+    JSON.parse(JSON.stringify({initial: compactExperiment(first.experiment), origin: first.material!.end}));
   expect(saved.origin.checkpoint.lock).toMatch(/^axis\/crease\//);
   const initial = importExperiment(JSON.stringify(saved.initial));
-  const continuation = [openingLanding, release];
-  const options = {...armSettings, maxDecisions: continuation.length};
-  const resumed = await runEpisode(controller([...continuation], mechanics), options, initial,
-    undefined, undefined, undefined, undefined, {origin: saved.origin});
-  const uninterrupted = await runEpisode(controller([...prefix, ...continuation], mechanics),
-    {...armSettings, maxDecisions: prefix.length + continuation.length});
-  expect(resumed.trajectory.entries).toEqual(uninterrupted.trajectory.entries.slice(first.trajectory.entries.length));
-  expect(replayEpisode(JSON.parse(JSON.stringify(resumed))).status).toBe('verified');
-  const mirror = createMotorMirror({...saved, offset: 0, end: 0, next: 0, entries: [], episode: 'fixture', revision: '0',
-    sensoryVersion: resumed.trajectory.version, step: .01, pixelsPerUnit: 400, mechanics});
-  for (const entry of resumed.trajectory.entries.slice(0, -1)) expect(mirror.apply(entry)).toBe(true);
-  expect(resumed.trajectory.entries.slice(0, -1).flatMap(entry => entry.feedback.events)).toEqual(expect.arrayContaining([
-    expect.objectContaining({kind: 'snap-lost'}),
-    expect.objectContaining({kind: 'snap-acquired', constraint: 'opening'}),
-  ]));
-  expect(mirror.trial({kind: 'release'}).after.experiment.final.foldCount).toBe(0);
-  expect(mirror.apply(resumed.trajectory.entries.at(-1)!)).toBe(true);
-  expect(mirror.experiment().final).toEqual(resumed.experiment.final);
-  expect(resumed.experiment.final.foldCount).toBe(0);
-  expect(resumed.experiment.attempts.at(-1)?.operation).toBe('unfold');
+  for (const move of [undefined, at(.945, 0), at(.98, 0)]) {
+    const continuation: Action[] = move ? [{action: 'move', at: move}, release] : [release];
+    const options = {...armSettings, maxDecisions: continuation.length};
+    const resumed = await runEpisode(controller([...continuation], mechanics), options, initial,
+      undefined, undefined, undefined, undefined, {origin: saved.origin});
+    const uninterrupted = await runEpisode(controller([...prefix, ...continuation], mechanics),
+      {...armSettings, maxDecisions: prefix.length + continuation.length});
+    expect(resumed.trajectory.entries).toEqual(uninterrupted.trajectory.entries.slice(first.trajectory.entries.length));
+    expect(replayEpisode(JSON.parse(JSON.stringify(resumed))).status).toBe('verified');
+    const mirror = createMotorMirror({...saved, offset: 0, end: 0, next: 0, entries: [], episode: 'fixture', revision: '0',
+      sensoryVersion: resumed.trajectory.version, step: .01, pixelsPerUnit: 400, mechanics, mechanicsVersion: MECHANICS_VERSION});
+    for (const entry of resumed.trajectory.entries.slice(0, -1)) expect(mirror.apply(entry)).toBe(true);
+    if (move?.x === .98) {
+      expect(resumed.trajectory.entries.slice(0, -1).flatMap(entry => entry.feedback.events)).toEqual(expect.arrayContaining([
+        expect.objectContaining({kind: 'snap-lost'}),
+        expect.objectContaining({kind: 'snap-acquired', constraint: 'opening'}),
+      ]));
+    }
+    expect(mirror.trial({kind: 'release'}).after.experiment.final.foldCount).toBe(0);
+    expect(mirror.apply(resumed.trajectory.entries.at(-1)!)).toBe(true);
+    expect(mirror.experiment().final).toEqual(resumed.experiment.final);
+    expect(resumed.experiment.final.foldCount).toBe(0);
+    expect(resumed.experiment.attempts.at(-1)?.operation).toBe('unfold');
+  }
 
   const direct = createTactileSession(initial, {mechanics, pixelsPerUnit: 400});
   direct.hand.beginDrag(at(0, 0));
@@ -139,6 +168,57 @@ it.each<Mechanics>(['crease', 'both'])('retires a held same-axis crease across r
   direct.hand.move(at(.98, 0));
   expect(direct.checkpoint().lock).toMatch(/^opening\//);
   expect(direct.hand.release().validation?.code).toBe('unfold');
+});
+
+it('leaves the sheet flat on later pulls and replays the original version by its recorded rules', async () => {
+  const actions = [...halfFoldDrag, openingGrip, conditionedLanding, release, unfold, unfold];
+  const config = {...armSettings, maxDecisions: actions.length};
+  const revised = await runEpisode(controller([...actions], 'both'), config);
+  expect(revised.trajectory.entries.slice(-2).map(entry => entry.feedback.opening?.phase)).toEqual(['impossible', 'impossible']);
+  expect(revised.experiment.attempts.map(a => a.operation ?? 'fold')).toEqual(['fold', 'unfold']);
+  expect(revised.experiment.final.facets).toEqual(revised.initial.final.facets);
+  expect(replayEpisode(revised).status).toBe('verified');
+
+  const old = await runEpisode(controller([...actions], 'both', LEGACY_MECHANICS_VERSION), config);
+  const {mechanicsVersion: _, ...legacyTrajectory} = old.trajectory;
+  const legacy = {...old, trajectory: legacyTrajectory};
+  expect(legacy.experiment.attempts.map(a => a.operation ?? 'fold')).toEqual(['fold', 'fold', 'unfold']);
+  expect(legacy.experiment.final.facets).toEqual(legacy.experiment.attempts[0].state.facets);
+  expect(replayEpisode(legacy).status).toBe('verified');
+  expect(replayTactileTrajectory(legacy.initial, legacyTrajectory).experiment).toEqual(old.experiment);
+  expect(() => replayEpisode({...legacy, controller: revised.controller})).toThrow(/mechanics disagree/);
+});
+
+it('distinguishes a different packet on the same hinge and preserves blocked reversal verdicts', () => {
+  const first = recordMove(createExperiment(), {...half, side: 1});
+  const second = recordMove(first, {line: [[.75, 0], [.75, 1]], side: 1});
+  const stack = createTactileSession(second, {mechanics: 'both'});
+  stack.hand.beginDrag(at(1, 1));
+  stack.hand.move(at(.535, 1));
+  expect(stack.checkpoint().lock).toMatch(/^axis\//);
+  const draft = stack.checkpoint().draft!;
+  const {line, packet, foldAttempt} = openingMotions(second)[0];
+  const options = interpretGesture(second, draft, [{...draft, line, packet, opening: {foldAttempt}}]);
+  expect(options[0]).toMatchObject({draft: {opening: {foldAttempt}}, result: {validation: {code: 'unfold'}}});
+  const alternative = options.find(option => option.move && option.result.validation.status === 'accepted');
+  expect(alternative?.move?.packet?.facetIds).toEqual([1, 2, 3]);
+  expect(alternative?.draft.line).toEqual(draft.line);
+  expect(alternative?.result.state.foldCount).toBe(3);
+  expect(stack.hand.release().validation?.code).toBe('competing-interpretations');
+  expect(stack.experiment()).toBe(second);
+
+  const covered = recordMove(createExperiment(), {line: [[.75, 0], [.75, 1]], side: 1, placement: 'bottom'});
+  const ordered = recordMove(recordMove(createExperiment(), {line: [[.5, 1], [1, .5]], side: 1}),
+    {line: [[0, .25], [.25, 0]], side: -1});
+  for (const [paper, from, to, code] of [[covered, at(1.5, 0), at(.035, 0), 'opening-covered'],
+    [ordered, at(.5, .5), at(.975, .975), 'unfold-order']] as const) {
+    const blocked = createTactileSession(paper, {mechanics: 'both'});
+    blocked.hand.beginDrag(from);
+    expect(blocked.hand.move(to).validation?.code).toBe(code);
+    expect(blocked.checkpoint().lock).toMatch(/^axis\//);
+    expect(blocked.hand.release().validation?.code).toBe(code);
+    expect(blocked.experiment()).toBe(paper);
+  }
 });
 
 it('scores a first pull as progress while keeping impossible pulls and grip failures', async () => {

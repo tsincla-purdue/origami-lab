@@ -7,7 +7,7 @@ from hashlib import sha256
 
 from .lifetime_store import atomic_bytes, gallery_entries
 
-MECHANICS_VERSION = "opening-refold-v1"
+MECHANICS_VERSION = "opening-refold-v2"
 GALLERY_BYTES = 32 * 1024 ** 2
 SLOTS = {"depth": 12, "creases": 4}
 

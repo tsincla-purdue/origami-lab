@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {mkdir, mkdtemp, open, rm, writeFile} from 'node:fs/promises';
 import {dirname, join, resolve} from 'node:path';
-import {TACTILE_VERSION, camera, compactExperiment, createExperiment, importExperiment, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
+import {MECHANICS_VERSION, TACTILE_VERSION, camera, compactExperiment, createExperiment, importExperiment, explorationMetrics, initialObservation, object, parseChoice, replayEpisode, retinalFrame,
   retinalSchedule, runEpisode, surfaces,
   serializeExperiment, version}
   from '../.worldmodel-build/index.js';
@@ -204,7 +204,7 @@ export async function createPlayer(options) {
           ...(visuotactile && {visuotactile, appearanceSeed}),
           ...(lifetime?.materialEdges && {optics: 'material-edges-v1'}),
           ...(lifetime?.visualPredictor && {visualPredictor: lifetime.visualPredictor}),
-          ...(lifetime?.mechanics && {mechanics: lifetime.mechanics, mechanicsVersion: 'opening-refold-v1'}),
+          ...(lifetime?.mechanics && {mechanics: lifetime.mechanics, mechanicsVersion: MECHANICS_VERSION}),
           ...(lifetime && {lifetimeEpisode: boundary.episodeIndex, lifetimeStart: boundary.start})},
         async decide(_view, request) {
           if (!social) await feedback(request);

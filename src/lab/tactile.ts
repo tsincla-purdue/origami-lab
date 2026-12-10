@@ -8,7 +8,8 @@ import {
 } from './experiment';
 import { paperInView } from './paper-pose';
 import { realizeMarkedPerpendicular } from './proof-geometry';
-import {creaseResponse, openingResistance, type Mechanics} from './mechanics';
+import {LEGACY_MECHANICS_VERSION, MECHANICS_VERSION, creaseResponse, openingResistance, recordedMechanics,
+  type Mechanics, type MechanicsVersion} from './mechanics';
 
 export type TactileContact = SurfaceContact;
 export type TactileSnap = 'point' | 'line' | 'axis' | 'opening';
@@ -53,6 +54,7 @@ export interface TactileTrajectory {
   readonly entries: readonly {readonly command: TactileCommand; readonly feedback: TactileFeedback}[];
   readonly truncated: boolean;
   readonly mechanics?: Mechanics;
+  readonly mechanicsVersion?: MechanicsVersion;
 }
 
 export const TACTILE_VERSION = 3;
@@ -76,6 +78,7 @@ export interface TactileOptions {
   readonly trajectoryLimit?: number;
   readonly checkpoint?: TactileCheckpoint;
   readonly mechanics?: Mechanics;
+  readonly mechanicsVersion?: MechanicsVersion;
 }
 
 type SurfaceSample = NonNullable<ReturnType<ReturnType<typeof createGestureInterpreter>['surfaceAt']>>;
@@ -105,7 +108,9 @@ export function executeTactileCommand(hand: TactileHand, command: TactileCommand
 export function createTactileSession(initial: Experiment, options: TactileOptions = {}) {
   let experiment = initial;
   const version = options.sensoryVersion ?? TACTILE_VERSION;
-  const resistanceEnabled = openingResistance(options.mechanics);
+  const mechanical = recordedMechanics(options, MECHANICS_VERSION);
+  const resistanceEnabled = openingResistance(mechanical.mechanics);
+  const matchReversal = mechanical.mechanicsVersion === MECHANICS_VERSION;
   if (version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported tactile sensory version.');
   const pixelsPerUnit = options.pixelsPerUnit ?? 400;
   const logLimit = options.trajectoryLimit ?? 0;
@@ -136,7 +141,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
   const gestures = createGestureInterpreter({
     transform: () => transform,
     exposedOnly: true,
-    conditionedCreases: creaseResponse(options.mechanics),
+    conditionedCreases: creaseResponse(mechanical.mechanics),
     snapping: () => true,
     openingMotions: () => openingMotions(experiment),
     show(next, _, problem) {
@@ -144,8 +149,8 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       draft = next;
       issue = problem;
     },
-    commit(next) {
-      const interpretations = interpretGesture(experiment, next);
+    commit(next, openings) {
+      const interpretations = interpretGesture(experiment, next, matchReversal ? openings : undefined);
       const proposal = uniqueAccepted(next, interpretations);
       if (proposal && canFlip(experiment)) {
         experiment = commitInterpretation(experiment, proposal);
@@ -174,7 +179,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
 
   function currentInterpretations(next: Draft) {
     if (next !== interpretedDraft) {
-      interpretations = interpretGesture(experiment, next);
+      interpretations = interpretGesture(experiment, next, matchReversal ? gestures.tracking()?.openings : undefined);
       interpretedDraft = next;
     }
     return interpretations;
@@ -474,7 +479,7 @@ export function createTactileSession(initial: Experiment, options: TactileOption
       return draft && uniqueAccepted(draft, currentInterpretations(draft))?.result.state;
     },
     trajectory: (): TactileTrajectory | undefined => logLimit
-      ? structuredClone({version, pixelsPerUnit, entries, truncated, ...(options.mechanics && {mechanics: options.mechanics})})
+      ? structuredClone({version, pixelsPerUnit, entries, truncated, ...mechanical})
       : undefined,
   };
 }
@@ -485,7 +490,7 @@ export function replayTactileTrajectory(initial: Experiment, trajectory: Tactile
     throw new Error('Unsupported tactile trajectory.');
   }
   const session = createTactileSession(initial, {pixelsPerUnit: trajectory.pixelsPerUnit, sensoryVersion: trajectory.version,
-    mechanics: trajectory.mechanics});
+    ...recordedMechanics(trajectory, LEGACY_MECHANICS_VERSION)});
   const feedback = trajectory.entries.map(({command}) => executeTactileCommand(session.hand, command));
   return {experiment: session.experiment(), feedback};
 }

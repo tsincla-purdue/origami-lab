@@ -95,7 +95,8 @@ export class SocialTurns {
     const next = Math.min(offset + 1024, scene.end);
     return {episode, revision:this.revision, offset, next, end:scene.end, entries:scene.entries.slice(offset,next),
       ...(offset === 0 && {initial:scene.initial, origin:scene.origin, step:scene.step, pixelsPerUnit:scene.pixelsPerUnit,
-        sensoryVersion:scene.sensoryVersion, ...(scene.mechanics && {mechanics:scene.mechanics})}),
+        sensoryVersion:scene.sensoryVersion, ...(scene.mechanics && {mechanics:scene.mechanics}),
+        ...(scene.mechanicsVersion && {mechanicsVersion:scene.mechanicsVersion})}),
       ...(scene.openingRelaxations && {openingRelaxations:scene.openingRelaxations.filter(i => i >= offset && i <= next)}),
       ...(next === scene.end && {material:scene.material, motor:boundary.motor, handMode:boundary.handMode,
         ...(boundary.underTension !== undefined && {underTension:boundary.underTension})})};

@@ -4,7 +4,7 @@ import {
 } from '../lab';
 import {executeTactileCommand as execute, type TactileCheckpoint} from '../lab/tactile';
 import {compactExperiment, type ExperimentRecord} from '../lab/experiment';
-import {openingResistance, recordedMechanics, type Mechanics} from '../lab/mechanics';
+import {LEGACY_MECHANICS_VERSION, openingResistance, recordedMechanics, type Mechanics, type MechanicsVersion} from '../lab/mechanics';
 import {boredomPolicy, createCuriosity, curiosityConfig, type Prediction} from './curiosity';
 import {actionCuePolicy, boredomCuePolicy, confirmStopPolicy, decode, groundedRetryCorrection, groundedRetryPolicy, motorMessages, rejectedTurn,
   rememberTurn, toolExchange, type HistoryTurn, type StopStatus, type ToolExchange} from './interaction';
@@ -142,7 +142,7 @@ export type SharedBoundary = {
 };
 export type SharedScene = {initial: ExperimentRecord; origin?: PaperHand; step: number; pixelsPerUnit: number;
   sensoryVersion: TactileTrajectory['version']; entries: readonly Entry[]; end: number;
-  mechanics?: Mechanics; openingRelaxations?: readonly number[];
+  mechanics?: Mechanics; mechanicsVersion?: MechanicsVersion; openingRelaxations?: readonly number[];
   material: ReturnType<TactileSession['experiment']>['final']};
 export type SharedPlay = {
   before(boundary: SharedBoundary, signal: AbortSignal, relaxOpening?: () => SharedBoundary): Promise<Action | undefined>;
@@ -178,9 +178,9 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   // Keep the ordinary tactile session's independent diagnostic buffer bounded.
   const hostTrajectory = config.trajectoryLimit > defaults.trajectoryLimit;
   const origin = material?.origin;
-  const mechanics = recordedMechanics(controller.metadata);
-  const resistant = openingResistance(mechanics);
-  const session = createTactileSession(initial, {...config, ...(hostTrajectory && {trajectoryLimit: 0}), mechanics,
+  const mechanical = recordedMechanics(controller.metadata);
+  const resistant = openingResistance(mechanical.mechanics);
+  const session = createTactileSession(initial, {...config, ...(hostTrajectory && {trajectoryLimit: 0}), ...mechanical,
     checkpoint: origin?.checkpoint});
   const preflight = controller.metadata.noOpPolicy === noOpPolicy ? session : undefined;
   const started = new Date().toISOString();
@@ -212,7 +212,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
     physical: decisions.length, autonomous, ...(resistant && {underTension: session.underTension()}),
     ...(shared?.present && {scene: {initial: sceneOrigin, ...(origin && {origin}), step: config.step, pixelsPerUnit: config.pixelsPerUnit,
       sensoryVersion: TACTILE_VERSION, entries: log, end: log.length, material: session.experiment().final,
-      ...(mechanics && {mechanics}), ...(resistant && {openingRelaxations})}})});
+      ...mechanical, ...(resistant && {openingRelaxations})}})});
   while (!(ending = hostLimit())) {
     if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
     const human = shared && await shared.before(boundary(), signal ? AbortSignal.any([duration, signal]) : duration,
@@ -306,10 +306,10 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
   const trajectory: TactileTrajectory = hostTrajectory ? {
     version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit,
     entries: log.slice(0, config.trajectoryLimit), truncated: log.length > config.trajectoryLimit,
-    ...(mechanics && {mechanics}),
+    ...mechanical,
   } : session.trajectory() ?? {
     version: TACTILE_VERSION, pixelsPerUnit: config.pixelsPerUnit, entries: [], truncated: log.length > 0,
-    ...(mechanics && {mechanics}),
+    ...mechanical,
   };
   return {version: mode === 'hermes-tools' ? 7 : mode === 'native-tools' ? 6 : mode === 'structured' ? 2 : 4,
     ...(predictor && {curiosity: structuredClone(curiosityConfig)}), memoryPolicy: structuredClone(episodeMemoryPolicy), started, elapsedMs: Math.round(performance.now() - start), controller: controller.metadata,
@@ -348,9 +348,12 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
   if (record.version === 1 && onAppearance) throw new Error('Visual replay needs decision-level motor actions.');
   const material = record.version === 1 ? undefined : record.material;
   const origin = material?.origin;
-  const mechanics = record.version === 1 ? undefined : recordedMechanics(record.controller);
-  if (mechanics !== trajectory.mechanics) throw new Error('Tactile trajectory mechanics disagree with its controller.');
-  const resistant = openingResistance(mechanics);
+  const mechanical = record.version === 1 ? {} : recordedMechanics(record.controller);
+  const recorded = recordedMechanics(trajectory, LEGACY_MECHANICS_VERSION);
+  if (mechanical.mechanics !== recorded.mechanics || mechanical.mechanicsVersion !== recorded.mechanicsVersion) {
+    throw new Error('Tactile trajectory mechanics disagree with its controller.');
+  }
+  const resistant = openingResistance(mechanical.mechanics);
   const relaxations = record.version === 1 ? [] : record.openingRelaxations ?? [];
   if (relaxations.some((cursor, i) => !resistant || !Number.isInteger(cursor) ||
       cursor < 0 || cursor > trajectory.entries.length || (i > 0 && cursor <= relaxations[i - 1]))) {
@@ -359,7 +362,7 @@ export function replayEpisode(record: RecordedEpisode | HistoricalEpisode,
   let actor = origin?.openingActor;
   const pendingRelaxations = new Set(relaxations);
   const session = createTactileSession(initial, {pixelsPerUnit: config.pixelsPerUnit, sensoryVersion: trajectory.version,
-    mechanics, checkpoint: origin?.checkpoint});
+    ...mechanical, checkpoint: origin?.checkpoint});
   function relaxAt(cursor: number) {
     if (pendingRelaxations.delete(cursor) && !session.relaxOpening()) throw new Error('Replay found no opening tension to relax.');
   }

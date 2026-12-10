@@ -109,7 +109,7 @@ export interface GripState {
 export interface GestureCallbacks {
   snapping: () => boolean;
   show: (draft?: Draft, hover?: Vec, issue?: ConstraintIssue) => void;
-  commit: (draft: Draft) => void;
+  commit: (draft: Draft, openings: readonly Draft[]) => void;
   openingMotions: () => ReturnType<typeof openingMotions>;
   markedPerpendicular: (moving: number, through: number, crease: number, facetId: number) =>
     {line: Line; landing: Vec} | undefined;
@@ -614,13 +614,13 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     }
     const wasTap = !drag.moved && distance(drag.start, event.point) < drag.minimum;
     const draft = projection(event);
-    const anchor = drag.tapAnchor;
+    const {tapAnchor: anchor, openings} = drag;
     release();
     if (tool === 'corner') {
       if (draft) {
         held = draft;
         callbacks.show(held);
-        callbacks.commit(draft);
+        callbacks.commit(draft, openings);
       } else {
         if (wasTap && !exposedOnly) {
           chooseCorner(anchor);

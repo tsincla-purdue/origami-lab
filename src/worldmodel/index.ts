@@ -9,3 +9,4 @@ export {diagnosticController} from './diagnostic';
 export {camera, centeredRetina, rasterize, surfaces, retinalFrame, retinalSchedule} from './retina';
 export {activeFoldAttempts, compactExperiment} from '../lab/experiment';
 export {foldSegments, materialOverlap} from '../lab/construction';
+export {MECHANICS_VERSION} from '../lab/mechanics';

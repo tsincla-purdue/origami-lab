@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {chromium} from 'playwright';
-import {createExperiment, createTactileSession, importExperiment, replayEpisode, runEpisode} from '../.worldmodel-build/index.js';
+import {MECHANICS_VERSION, createExperiment, createTactileSession, importExperiment, replayEpisode, runEpisode} from '../.worldmodel-build/index.js';
 import {constructionObservations} from './construction-observations.mjs';
 import {onPaper, waitHuman} from './pilot-browser.mjs';
 import {visualEpisode} from './retinal-replay.mjs';
@@ -41,7 +41,7 @@ assert.equal(paper.hand.release().validation?.status, 'accepted');
 let choices = 0;
 const visible = state => ({...state, paper: state.paper?.facets ?? null});
 const run = runEpisode({
-  metadata: {type: 'fixture', mechanics: 'both', mechanicsVersion: 'opening-refold-v1'},
+  metadata: {type: 'fixture', mechanics: 'both', mechanicsVersion: MECHANICS_VERSION},
   async decide() {
     if (finish) return {raw: JSON.stringify({action: 'stop'})};
     return {raw: JSON.stringify({action: choices++ ? 'mark' : 'unfold'})};
@@ -104,7 +104,7 @@ try {
   }
   await pointerDrag([1, 0], [[0, 0]], 5);
   assert.equal((await state()).faces.length, 2);
-  await pointerDrag([0, 0], [[.958, 0], [.98, 0]], 4, async () => {
+  await pointerDrag([0, 0], [[.958, 0]], 4, async () => {
     assert.equal(await page.locator('.fold-endpoint .paper-facet').count(), 1);
   });
   assert.equal((await state()).faces.length, 1);
