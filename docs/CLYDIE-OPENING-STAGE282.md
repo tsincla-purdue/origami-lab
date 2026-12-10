@@ -16,15 +16,19 @@ All four Stage 2.8.2 settings collect the same measures. An activated checkpoint
 
 With resistance enabled, the first valid explicit pull drops the previous grip or tracing contact, puts the hand at rest, and leaves the material and attempt history intact. The existing resistance event carries `unverified` while the primitive outcome is null. A failed pull reports the usual rejection or unverified outcome and retains the hand and any draft, snap or grip memory. The next pull by the same actor revalidates the original target. Each accepted opening consumes one active fold. Release can let the tension settle from idle. Another action settles the flap before executing. Dragging a flap open still uses the existing release checks.
 
+The first pull counts as a completed decision with zero material changes and zero failures. The offline repeated-failure measure still counts failed pulls and grips. Releasing tension adds no accepted material transformation.
+
 A complete same-sheet handoff carries the target and its actor. Fresh paper, an interrupted handoff, an invalid target and a transfer between the visitor and Clydie clear tension. Native and retrieved proposals belong to the same autonomous actor. The shared pilot displays “Flap under tension,” “Pull again,” and “Let settle.” A visitor with a gesture available can make that second choice within the same turn. Each press counts as an ordinary gesture.
 
-Conditioned corner drags first use ordinary snap selection. An additional candidate can come from a positive-length portion of a real crease exposed on the selected packet. The host clips material creases to facets and removes upper-layer coverage before offering that axis. The extra acquisition band is 1.10 times the original threshold. The original release threshold applies to a held axis, and the ordinary opening, point and line candidates retain their acquisition priority. The normal solver and validation path still decide whether the released fold is legal.
+Conditioned corner drags first use ordinary snap selection. An additional candidate can come from a positive-length portion of a real crease exposed on the selected packet. The host clips material creases to facets and removes upper-layer coverage before offering that axis. The extra acquisition band is 1.10 times the original threshold. The original release threshold applies to a held axis. When an eligible opening takes precedence on that axis, gesture selection excludes the competing crease and retires its lock. Other axes keep their normal snap competition. The normal solver and validation path still decide whether the released operation is legal.
 
 ## Construction measurements and gallery
 
 The lifetime ledger samples depth after every completed autonomous decision and records accepted operations in their verified order, with human operations attributed separately. Fold exposures and folded bouts use autonomous decision differences, including time spent under another active fold. A fold surviving the last sample is censored one decision beyond it. The ledger records depth transitions after reaching one, folded-start opportunities, individual first-pull follow-through, snap events and completed or censored durations. Starting flat, the ledger checks the depth sum, exposure sum and fold balance when a sheet ends.
 
 Crease reuse is measured on the original material sheet. The evaluator merges duplicate and overlapping collinear segments, measures positive-length overlap against the pre-action creases, and tracks overlap with hinges that have already been opened. Line distance and minimum overlap length both use `1e-8` sheet units. Partial overlap keeps its fraction. The evaluator distinguishes openings committed on release from explicit openings.
+
+In 2.8.2 the per-source social report and autonomous behavior totals count verified folds, openings and flips at their committing decision. A release opening is credited to the source of that release even when the grip started in another episode or with another actor. Learning still uses the existing transformation flags.
 
 The report links to compact experiment prefixes through the retained operations. Up to 12 distinct sheets are selected by greatest active depth and four additional sheets by distinct crease segments made in one fold. The earliest occurrence wins ties. A depth winner's crease candidate is kept as an alternate so it can fill a crease slot if the sheet is displaced. Published entries, alternates and files needed for checkpoint fallback share a 32 MiB compressed budget. Insufficient gallery or storage headroom is recorded as a skip. Use `--no-construction-gallery` to stop new admissions while continuing to collect the same measures. The ordinary specimens are retained by their existing policy. This selected gallery cannot estimate frequencies. To open a gallery entry, decompress its `.json.gz` to JSON and import it in Origami Lab.
 
@@ -43,7 +47,34 @@ The report links to compact experiment prefixes through the retained operations.
 
 4. Inspect the opening opportunities and actual responses, refolds, fresh axes, time folded without an opening and retained constructions from early and late sheets. The proposed four 50,000-decision pilots and any Stage 3 planning require separate review.
 
-## Disposable verification
+### Back up and restore gallery files
+
+Keep the entire `constructions/` directory with each stopped lifetime backup or copy, together with its ledger, generations and replay files. This includes alternates and files reachable only from the previous committed generation. Selected entries and alternates are checkpoint dependencies. A missing file shared by both generations can prevent either from loading.
+
+Keep the worker stopped during recovery. Find the missing `constructions/<digest>.json.gz` named by the generation scan. Restore the exact compressed file from a verified backup of the same lifetime. Compare its byte count and compressed SHA-256 with the recorded `compressedBytes` and `compressedSha256` or the backup manifest. The SHA-256 of the decompressed JSON must equal `<digest>`. Then run the existing `--validate-plan` operation with the lifetime's authorized settings and original inputs. Confirm that `verifiedCheckpointGenerations` lists both expected generations and `recoveryRequired` is `false` before resuming. If the file is unavailable, use the existing full-lifetime restore from a complete verified backup.
+
+## PR #67 correction checks
+
+The six-action unit-square fixture uses the runner's interpolated moves at step `.01` and 400 pixels per unit. The second drag lands at `(.98, 0)`. Each table entry gives the release result, final active depth and gallery peak depth.
+
+| Arm | Reviewed `6a4f4dc` | Revised |
+|---|---|---|
+| Baseline | `unfold` / 0 / 1 | `unfold` / 0 / 1 |
+| Resistance | `unfold` / 0 / 1 | `unfold` / 0 / 1 |
+| Crease | `packet-fold` / 2 / 2 | `unfold` / 0 / 1 |
+| Both | `packet-fold` / 2 / 2 | `unfold` / 0 / 1 |
+
+The revised arms each committed one fold and one drag opening, finished on the original flat material with one retained crease, and reopened the archived first fold. The `(.958, 0)` to `(.98, 0)` path retired the conditioned lock after a saved-grip resume, in the direct hand test and in the shared pilot's pointer preview and commit. Verified motor replay matched the resumed outcome. The opened crease still captures a refold at `(.042, 0)` and a fresh fold remains reachable at `(.046, 0)`.
+
+The `pull`, `opened`, `impossible` fixture saved failure flags `[false, false, true]`. A cancelled pull followed by another pull in the same tactile context produced zero repeated unsuccessful actions in the offline analysis. At `(.98, .006)`, all four arms preserved the existing learning flags and distinguished the fold from the opening. On a disposable social lifetime, a native release opened in the first capture. In the resumed capture, a retrieved release opened from the saved grip, a native release folded and a human release opened. The resumed autonomous total was one fold and one opening, and the construction ledger separately counted the human opening.
+
+The recovery fixture removed a gallery file shared by two real checkpoints, tested both a selected entry and an alternate, and verified that each exact restoration made both generations readable again.
+
+The two baseline copies again matched the pinned Stage 2.8.1 result over 2,510 decisions, including the fresh-paper crossing and decoded learned state. The four-fold fixture again reopened the archived peak at eight facets and seven crease segments after the excursion returned to flat.
+
+The revision passed 300 TypeScript tests, 83 world-model Python tests, 11 independent material-audit tests, and 66 Playwright tests. Type checking, the world-model and social builds, and the dedicated shared-pilot browser fixture passed. Verification used disposable inputs. The private production checkpoint and recordings were unavailable.
+
+## Initial implementation verification
 
 - Passed 293 TypeScript tests, 81 Python tests and 66 Playwright browser tests. Both the world-model and shared-pilot builds passed.
 - The 2,500-decision Stage 2.8.1 parent used seed 17, one Python thread, 250-decision episodes, one optimizer step every four episodes, a 1,000-decision replay capacity and test weights. The merged `045eeca` checkout and two baseline copies matched motor, tactile, retinal, forecast and material fingerprints and decoded learned state for 2,510 continuation decisions through a fresh-paper crossing. The baseline copies had the gallery enabled and disabled.

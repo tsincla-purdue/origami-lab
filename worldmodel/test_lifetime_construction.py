@@ -1,6 +1,7 @@
 """Stage 2.8.2 measurements and construction publication."""
 
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 
 from .lifetime_construction import begin_sheet, gallery_path, observe_episode, update_gallery
+from .lifetime_social import material_transformations, observations
 from .lifetime_store import KIND, Store, save_checkpoint
 from .observation import CONTACTS, LANDMARKS, OUTCOMES, PROBE_LABELS, TOKEN_DIM, encode
 from .spatial_memory import SpatialMemory
@@ -38,6 +40,51 @@ def work(ops, previous=None, *, start_at=0, episode=1, continuing=False, opening
 
 
 class ConstructionTests(unittest.TestCase):
+    def test_social_openings_follow_the_committing_source_after_a_grip_handoff(self):
+        def decision(i, action, mode="idle"):
+            return {"decision": i, "action": {"action": action},
+                    "next": {"handMode": mode, "readings": [{"sense": {"contact": None, "events": []}}]}}
+
+        def evidence(i, depth, *ops, opening=None):
+            return {"decision": i, "operations": list(ops), "depth": depth, "opening": opening,
+                    "actorRelaxation": False, "snapAcquisitions": 0, "snapLosses": 0}
+
+        def episode(initial_active, rows, verified, sources, flags, previous=None):
+            raw = {"initialDepth": len(initial_active), "initialActive": initial_active, "rows": verified,
+                   "finalDepth": verified[-1]["depth"], "terminalRelaxation": False}
+            choices = [{"decision": row["decision"], "unfoldOffered": True, "randomExploration": False} for row in rows]
+            next_sheet, ledger = observe_episode(previous, raw, choices, rows, sources,
+                                                  initial_mode="dragging" if previous else "idle",
+                                                  start=0, start_count=previous["last"] if previous else 0,
+                                                  index=2 if previous else 1, continuing=previous is None)
+            by_source = material_transformations(sources, rows, verified)
+            social = observations(sources, rows, flags, [], 0, accepted_by_source=by_source)
+            return next_sheet, ledger, social["acceptedTransformations"]
+
+        native, retrieved, human = "autonomous-native", "autonomous-retrieved", "human"
+        fold = {"kind": "fold", "index": 1, "depth": 1, "distinct": 1, "overlap": 0., "openedOverlap": 0.}
+        unfold = {"kind": "unfold", "index": 2, "depth": 0, "fold": 1}
+        first_rows = [decision(0, "release"), decision(1, "unfold"), decision(2, "release"),
+                      decision(3, "beginDrag", "dragging"), decision(4, "move", "dragging")]
+        first_ops = [evidence(0, 1, fold), evidence(1, 1, opening={"phase": "pull"}),
+                     evidence(2, 1, opening={"phase": "relaxed"}), evidence(3, 1), evidence(4, 1)]
+        held, _, first_sources = episode([], first_rows, first_ops, [native] * 5, [True, False, False, False, False])
+        self.assertEqual(first_sources, {native: {"fold": 1}})
+        for source in (native, retrieved, human):
+            with self.subTest(source=source):
+                tail = [decision(0, "release"), decision(1, "move")]
+                _, ledger, split = episode([1], tail, [evidence(0, 0, unfold), evidence(1, 0)],
+                                            [source, native], [True, False], held)
+                self.assertEqual(split, {source: {"unfold": 1}})
+                sheet, = ledger["finishedSheets"]
+                self.assertEqual(sheet["counts"]["fold"], 1)
+                self.assertEqual(sheet["finalDepth"], 0)
+                actor_counts = sheet["human"] if source == human else sheet["counts"]
+                self.assertEqual(actor_counts["unfold"], 1)
+                self.assertEqual(actor_counts["dragOpenings"], 1)
+                self.assertEqual(observations([source], tail[:1], [True], [], 0)["acceptedTransformations"],
+                                 {source: {"fold": 1}})
+
     def test_depth_four_excursion_counts_every_fold_and_exposure(self):
         folds = [{"kind": "fold", "depth": n, "index": n, "distinct": 1, "overlap": 0., "openedOverlap": 0.}
                  for n in range(1, 5)]
@@ -108,6 +155,41 @@ class ConstructionTests(unittest.TestCase):
             self.assertTrue(store.recovery_required)
             self.assertEqual(store.active["stage282"]["gallery"], published)
             store.db.close()
+
+    def test_missing_construction_shared_by_both_generations_requires_restoring_exact_file(self):
+        config = {"retainTraces": 2, "retainDiagnostics": 2, "storageBytes": 1 << 30, "minFreeBytes": 0}
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = Store(root, config)
+            store.prepare()
+            candidates = []
+            for reason, score, depth in (("depth", 4, 4), ("creases", 3, 2)):
+                (root / f"construction-{reason}.json").write_text(f'{{"depth":{depth}}}')
+                candidates.append({"reason": reason, "score": score, "depth": depth, "index": depth, "decision": 0})
+            gallery, alternates, _ = update_gallery(store, [], candidates, root, 0, 1, 0, ["autonomous-native"])
+            self.assertEqual(len(gallery), 1)
+            self.assertEqual(len(alternates), 1)
+            for index in (0, 1):
+                store.publish({"index": index, "replay": [],
+                               "stage282": {"gallery": gallery, "galleryAlternates": alternates}}, {})
+            store.db.close()
+            for entry in gallery + alternates:
+                with self.subTest(reason=entry["reason"]):
+                    file = gallery_path(store, entry["digest"])
+                    backup = file.read_bytes()
+                    file.unlink()
+                    with self.assertRaisesRegex(RuntimeError, r"No complete lifetime generation\..*generation 1:.*generation 0:"):
+                        Store(root, config, existing=True)
+                    with sqlite3.connect(root / "lifetime.sqlite3") as db:
+                        self.assertEqual(db.execute("SELECT idx FROM ledger ORDER BY idx").fetchall(), [(0,), (1,)])
+                    file.write_bytes(backup)
+                    recovered = Store(root, config, existing=True)
+                    try:
+                        self.assertEqual(recovered.index, 1)
+                        self.assertFalse(recovered.recovery_required)
+                        self.assertEqual(recovered.previous["index"], 0)
+                    finally:
+                        recovered.db.close()
 
     def test_gallery_reassigns_a_displaced_sheet_to_its_best_crease_prefix(self):
         config = {"retainTraces": 2, "retainDiagnostics": 2, "storageBytes": 1 << 30, "minFreeBytes": 0}

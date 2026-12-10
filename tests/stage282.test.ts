@@ -7,6 +7,7 @@ import {foldSegments, materialOverlap} from '../src/lab/construction';
 import {compactExperiment} from '../src/lab/experiment';
 import {MECHANICS_VERSION, type Mechanics} from '../src/lab/mechanics';
 import {createMotorMirror} from '../src/social/mirror';
+import {explorationMetrics} from '../src/worldmodel/research';
 import type {Vec} from '../vendor/origamio/src/geometry';
 
 const at = (x: number, y: number): Vec => ({x, y});
@@ -80,9 +81,80 @@ it('preserves a flat grip and its snap after a failed pull, then refolds from th
   expect(blocked.experiment()).toBe(full);
 });
 
-const controller = (actions: Action[]) => ({
-  metadata: {type: 'fixture', mechanics: 'resistance', mechanicsVersion: MECHANICS_VERSION},
+const controller = (actions: Action[], mechanics: Mechanics = 'resistance') => ({
+  metadata: {type: 'fixture', mechanics, mechanicsVersion: MECHANICS_VERSION},
   async decide() { return {raw: JSON.stringify(actions.shift())}; },
+});
+
+const armSettings = {maxCommands: 1000, step: .01, pixelsPerUnit: 400};
+const halfFoldDrag: Action[] = [{action: 'beginDrag', at: at(1, 0)}, {action: 'move', at: at(0, 0)}, {action: 'release'}];
+const openingGrip: Action = {action: 'beginDrag', at: at(0, 0)};
+const openingLanding: Action = {action: 'move', at: at(.98, 0)};
+const release: Action = {action: 'release'};
+
+it.each<Mechanics>(['baseline', 'resistance', 'crease', 'both'])(
+  'commits a drag opening over a same-axis snap in the %s arm', async mechanics => {
+    const actions = [...halfFoldDrag, openingGrip, openingLanding, release];
+    const episode = await runEpisode(controller(actions, mechanics), {...armSettings, maxDecisions: actions.length});
+    expect(episode.decisions[4].motorCount).toBeGreaterThan(90);
+    expect(replayEpisode(episode).status).toBe('verified');
+    expect(episode.experiment.attempts.map(a => [a.operation ?? 'fold', a.state.foldCount])).toEqual([['fold', 1], ['unfold', 0]]);
+    expect(episode.experiment.final.facets).toEqual(episode.initial.final.facets);
+    expect(episode.experiment.final.creases).toEqual(episode.experiment.attempts[0].state.creases);
+    expect(episode.experiment.final.creases).toHaveLength(1);
+  });
+
+it.each<Mechanics>(['crease', 'both'])('retires a held same-axis crease across resumption and the %s pilot mirror', async mechanics => {
+  const prefix = [...halfFoldDrag, openingGrip, {action: 'move', at: at(.958, 0)} as const];
+  const first = await runEpisode(controller([...prefix], mechanics), {...armSettings, maxDecisions: prefix.length},
+    createExperiment(), undefined, undefined, undefined, undefined, {});
+  const saved = JSON.parse(JSON.stringify({initial: compactExperiment(first.experiment), origin: first.material!.end}));
+  expect(saved.origin.checkpoint.lock).toMatch(/^axis\/crease\//);
+  const initial = importExperiment(JSON.stringify(saved.initial));
+  const continuation = [openingLanding, release];
+  const options = {...armSettings, maxDecisions: continuation.length};
+  const resumed = await runEpisode(controller([...continuation], mechanics), options, initial,
+    undefined, undefined, undefined, undefined, {origin: saved.origin});
+  const uninterrupted = await runEpisode(controller([...prefix, ...continuation], mechanics),
+    {...armSettings, maxDecisions: prefix.length + continuation.length});
+  expect(resumed.trajectory.entries).toEqual(uninterrupted.trajectory.entries.slice(first.trajectory.entries.length));
+  expect(replayEpisode(JSON.parse(JSON.stringify(resumed))).status).toBe('verified');
+  const mirror = createMotorMirror({...saved, offset: 0, end: 0, next: 0, entries: [], episode: 'fixture', revision: '0',
+    sensoryVersion: resumed.trajectory.version, step: .01, pixelsPerUnit: 400, mechanics});
+  for (const entry of resumed.trajectory.entries.slice(0, -1)) expect(mirror.apply(entry)).toBe(true);
+  expect(resumed.trajectory.entries.slice(0, -1).flatMap(entry => entry.feedback.events)).toEqual(expect.arrayContaining([
+    expect.objectContaining({kind: 'snap-lost'}),
+    expect.objectContaining({kind: 'snap-acquired', constraint: 'opening'}),
+  ]));
+  expect(mirror.trial({kind: 'release'}).after.experiment.final.foldCount).toBe(0);
+  expect(mirror.apply(resumed.trajectory.entries.at(-1)!)).toBe(true);
+  expect(mirror.experiment().final).toEqual(resumed.experiment.final);
+  expect(resumed.experiment.final.foldCount).toBe(0);
+  expect(resumed.experiment.attempts.at(-1)?.operation).toBe('unfold');
+
+  const direct = createTactileSession(initial, {mechanics, pixelsPerUnit: 400});
+  direct.hand.beginDrag(at(0, 0));
+  direct.hand.move(at(.958, 0));
+  expect(direct.checkpoint().lock).toMatch(/^axis\/crease\//);
+  direct.hand.move(at(.98, 0));
+  expect(direct.checkpoint().lock).toMatch(/^opening\//);
+  expect(direct.hand.release().validation?.code).toBe('unfold');
+});
+
+it('scores a first pull as progress while keeping impossible pulls and grip failures', async () => {
+  const episode = await runEpisode(controller([unfold, unfold, unfold]), {maxDecisions: 3}, folded());
+  expect(episode.trajectory.entries.map(entry => entry.feedback.opening?.phase)).toEqual(['pull', 'opened', 'impossible']);
+  expect(explorationMetrics(episode).decisionDetails.map(row => row.failed)).toEqual([false, false, true]);
+
+  const repeated = await runEpisode(controller([release, unfold, release, unfold, release,
+    {action: 'beginDrag', at: at(-.4, -.4)}]), {maxDecisions: 6}, folded());
+  const details = explorationMetrics(repeated).decisionDetails;
+  expect(details[1].before).toEqual(details[3].before);
+  expect(details.map(row => row.failed)).toEqual([false, false, false, false, false, true]);
+  expect(repeated.experiment.attempts).toHaveLength(1);
+  const legacy = await runEpisode({metadata: {type: 'fixture'}, async decide() { return {raw: JSON.stringify(unfold)}; }},
+    {maxDecisions: 2}, folded());
+  expect(explorationMetrics(legacy).decisionDetails.map(row => row.failed)).toEqual([false, true]);
 });
 
 it('carries tension in an ordinary handoff and mirrors it without consuming speculative pulls', async () => {
@@ -153,6 +225,7 @@ it('widens only a supported exposed crease and releases at the original threshol
     expect(results(pristine, x, 'crease')).toEqual(results(pristine, x, 'baseline'));
   }
   expect(results(initial, .046, 'crease')).toEqual(results(initial, .046, 'baseline'));
+  expect(results(initial, .046, 'crease').reuse).toBe(0);
   const session = createTactileSession(initial, {mechanics: 'crease'});
   session.hand.beginDrag(at(1, 0));
   expect(session.hand.move(at(.043, 0)).snapped).toBe(true);

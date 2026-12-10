@@ -313,7 +313,20 @@ def retrieval_statistics(details):
     return totals
 
 
-def observations(sources, rows, transformations, logs, gestures):
+def material_transformations(sources, rows, verified):
+    """Attribute accepted material operations to the decision that committed them."""
+    outcomes = {}
+    for source, row, material in zip(sources, rows, verified, strict=True):
+        if row["decision"] != material["decision"]:
+            raise ValueError("Material operations do not match the completed decisions.")
+        for operation in material["operations"]:
+            kind = operation["kind"]
+            if kind in ("fold", "unfold", "flip"):
+                outcomes.setdefault(source, Counter())[kind] += 1
+    return outcomes
+
+
+def observations(sources, rows, transformations, logs, gestures, *, accepted_by_source=None):
     outcomes, sensorimotor = {}, {}
     for source, row, transformed in zip(sources, rows, transformations, strict=True):
         action = row["action"]["action"]
@@ -324,8 +337,10 @@ def observations(sources, rows, transformations, logs, gestures):
         flags["gripAcquisitions"] += "grip-acquired" in events
         flags["snapAcquisitions"] += "snap-acquired" in events
         flags["contactDecisions"] += "contact" in events or any(s["contact"] for s in senses)
-        if transformed:
+        if accepted_by_source is None and transformed:
             outcomes.setdefault(source, Counter())["fold" if action == "release" else action] += 1
+    if accepted_by_source is not None:
+        outcomes = accepted_by_source
     return {
         "sourceCounts": dict(Counter(sources)), "physicalCompleted": len(sources), "gestures": gestures,
         "acceptedTransformations": {key: dict(value) for key, value in outcomes.items()},

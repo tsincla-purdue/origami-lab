@@ -236,9 +236,10 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
     const openings = options.filter(option => option.value.opening);
     // A fold onto the very same hinge is the geometric description of the opening.
     // Keep separate axes in the normal competition and use the same hysteresis.
-    const candidatesForSnap = options.filter(({value}) => value.opening ||
+    const respectsOpening = ({value}: SnapCandidate<Draft>) => value.opening ||
       !openings.some(option => (option.score <= radius || option.key === press.snapKey) &&
-        sameAxis(option.value.line, value.line)));
+        sameAxis(option.value.line, value.line));
+    const candidatesForSnap = options.filter(respectsOpening);
     // An axis can score well through retained crease points even when its reflected
     // landing misses the hand. Near an opening, compare actual landings in pixels.
     const directOpening = openings.find(opening => opening.score <= radius / 4 &&
@@ -246,7 +247,7 @@ export function createGestureInterpreter(callbacks: GestureCallbacks & {
         distance(apply(map, option.value.destination), target) > opening.score + 1));
     let selected = directOpening ? [directOpening] : selectSnap(candidatesForSnap, radius, press.snapKey);
     if (conditioned && !directOpening && (!selected.length || press.snapKey?.startsWith('axis/crease/'))) {
-      const supported = conditioned();
+      const supported = conditioned().filter(respectsOpening);
       const held = supported.find(option => option.key === press.snapKey && option.score <= releaseRadius(radius));
       if (held) selected = selectSnap([...candidatesForSnap, held], radius, held.key);
       else if (!selected.length) selected = selectSnap(supported, radius * 1.10);

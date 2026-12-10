@@ -28,7 +28,7 @@ from .lifetime_extension import authorize, check_plan, recovery_history
 from .lifetime_paper import DEFAULT as DEFAULT_PAPER_DECISIONS, PaperLifetime
 from .lifetime_specimens import migrate, preserve, selection
 from .lifetime_social import (INDEX, Catalogue, autonomous_ranges, autonomous_segments, checked_human_evidence,
-                              detailed_selection, observations, retrieval_specimen)
+                              detailed_selection, material_transformations, observations, retrieval_specimen)
 from .lifetime_social_storage import POLICY, deployment
 from .next_view import NextView
 from .visual_curiosity import VisualCuriosity
@@ -423,6 +423,9 @@ class Lifetime:
         self.committed_paper, paper_record = self.paper.verify(directory, host, self.agent.start_count, self.agent.executed)
         available = data["available"].tolist() if data is not None else []
         transforms = data["transform"].tolist() if data is not None else []
+        construction = read_json(directory / "construction.json") if self.mechanics else None
+        accepted_by_source = (material_transformations(sources, rows, construction["rows"])
+                              if construction is not None else None)
         own = [source != "human" for source in sources]
         episode_counts = (summary_metrics(self.agent.errors, rows, data["scene"], transforms, available,
                                           own if mixed else None) if n else {})
@@ -438,7 +441,8 @@ class Lifetime:
             if mixed:
                 checked_human_evidence(self.store.db, lineage, nonce, index, log["decisions"])
             social = {"schema": 2, "episodeNonce": nonce, "lineage": lineage, "index": INDEX,
-                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0)),
+                      **observations(sources, rows, transforms, log["decisions"], marker.get("gestures", 0),
+                                     accepted_by_source=accepted_by_source),
                       "catalogueReloadMilliseconds": self.agent.social_catalogue.reload_ms,
                       "encounters": marker.get("encounters", []),
                       "physicalExecuted": sum(decision["motorCount"] > 0 for decision in host["decisions"])}
@@ -491,14 +495,16 @@ class Lifetime:
         self.replay = replay
         own_logs = [row for row in log["decisions"] if row.get("source") != "human"] if mixed else log["decisions"]
         motor = ({} if mixed else {k: host["worldmodelBehavior"][k] for k in MOTOR_OBSERVATIONS})
-        if mixed:
-            contact_categories = autonomous_contact_categories(rows, sources)
+        contact_categories = (autonomous_contact_categories(rows, sources) if mixed else
+                              host["worldmodelBehavior"]["contactCategories"])
+        if accepted_by_source is None and mixed:
+            accepted_by_source = social["acceptedTransformations"]
+        if accepted_by_source is not None:
             accepted_transformations = Counter()
-            for source, outcomes in social["acceptedTransformations"].items():
+            for source, outcomes in accepted_by_source.items():
                 if source != "human":
                     accepted_transformations.update(outcomes)
         else:
-            contact_categories = host["worldmodelBehavior"]["contactCategories"]
             accepted_transformations = host["worldmodelBehavior"]["acceptedMaterialTransformations"]
         behavior_view = behavior(rows, log["decisions"], sources if mixed else None,
                                  public["initial"] if mixed or host.get("material") else None)
@@ -546,8 +552,7 @@ class Lifetime:
             record["stage281"] = self.agent.next_view.episode_metrics(samples)
             capture_cpu = capture_cpu_end - self.episode_cpu_start
             record["stage281"]["workerCpuMsPerDecision"] = 1000 * capture_cpu / len(rows) if rows else None
-        if self.mechanics:
-            construction = read_json(directory / "construction.json")
+        if construction is not None:
             sheet_start = self.committed_paper["start"] if self.committed_paper else self.agent.start_count
             self.construction_sheet, measures = observe_episode(
                 self.construction_sheet, construction, [row for row in log["decisions"] if row.get("complete")],
