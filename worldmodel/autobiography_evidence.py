@@ -88,7 +88,10 @@ def publish(store, memory, index, raw, public, construction=None):
             frames = {k: v for k, v in frames.items() if k in sources}
         elif detail == "none":
             frames = {}
-        packed = gzip.compress(json_bytes(dict(frames=frames, events=events)), compresslevel=1, mtime=0)
+        raw_view = json_bytes(dict(frames=frames, events=events))
+        if len(raw_view) > 240 * 1024**2:
+            continue
+        packed = gzip.compress(raw_view, compresslevel=1, mtime=0)
         if len(packed) > CONFIG["budget"]:
             continue
         digest = sha256(packed).hexdigest()
@@ -96,7 +99,10 @@ def publish(store, memory, index, raw, public, construction=None):
             store.check_budget(len(packed) + 64 * 1024**2)
             folder.mkdir(exist_ok=True)
             atomic_bytes(folder / (digest + ".gz"), packed)
+            if detail != "all":
+                memory.count("evidenceReduced")
             return dict(digest=digest, bytes=len(packed), detail=detail)
         except (RuntimeError, OSError):
             continue
+    memory.count("evidenceSkipped")
     return None

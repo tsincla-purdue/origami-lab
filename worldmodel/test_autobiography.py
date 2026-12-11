@@ -11,7 +11,8 @@ import torch
 
 from . import test_next_view as fixtures
 from .autobiography import CONFIG, cue_index, gaps, rank, sensory, unit
-from .autobiography_evidence import load
+from .autobiography_evidence import load, publish
+from .retinal_data import RECORD
 from .autobiography_policy import PersonalPolicy, offers, rerank
 from .export_autobiography import render
 from .test_spatial import move
@@ -182,6 +183,21 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(agent.bayes.count, count)
             agent.observe(action, fixture.steps[2][1], visual=fixture.frame(3))
             self.assertEqual(agent.bayes.count, count + 1)
+
+    def test_disk_pressure_sheds_only_display_data(self):
+        m = memory()
+        m.frames = {}
+        before = m.rng.getstate()
+        with TemporaryDirectory() as d:
+
+            def full(_):
+                raise RuntimeError("low space")
+
+            store = SimpleNamespace(root=Path(d), check_budget=full)
+            self.assertIsNone(publish(store, m, 1, bytes(RECORD.itemsize), dict(initial={}, transitions=[])))
+            self.assertEqual(m.stats["evidenceSkipped"], 1)
+            self.assertEqual(m.rng.getstate(), before)
+            self.assertFalse(list(Path(d).iterdir()))
 
     def test_export_escaping_and_missing_optional_evidence(self):
         with TemporaryDirectory() as d:
