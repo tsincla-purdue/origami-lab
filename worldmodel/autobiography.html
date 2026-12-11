@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Clydie · Encounters</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ed;color:#1c3433;font:15px/1.45 system-ui,sans-serif}
+header{background:#133d3b;color:#fff;padding:16px 3%;display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1,h2{font:normal 29px Georgia,serif}h3,label,summary{font-size:13px;font-weight:650}
+header small{color:#c2e2d8}small{display:block;color:#475f60}main{display:grid;grid-template-columns:268px 1fr;max-width:1600px;margin:auto}
+aside{border-right:1px solid #c8cfca;padding:16px;height:calc(100vh - 92px);overflow:auto;position:sticky;top:0}
+article{min-width:0;padding:18px 3%}button,select,input{font:inherit;color:inherit;background:#fffefa;border:1px solid #bac6c1;border-radius:5px;padding:6px 9px;max-width:100%;accent-color:#0c6861}
+button,select,summary{cursor:pointer}button:hover,button[aria-current=true]{background:#daeee4;border-color:#127269}
+:focus-visible{outline:3px solid #d86824;outline-offset:2px}aside input,aside select{width:100%;margin:4px 0}button.card{display:flex;gap:10px;width:100%;text-align:left;align-items:center;margin:7px 0;padding:8px}
+canvas{width:100%;display:block;background:#173534;border-radius:4px}.card canvas{width:62px;flex:none}.bar,.controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.bar{justify-content:space-between}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.panel{padding:13px;background:#fffefa;border:1px solid #d2d8ce;border-radius:8px;min-width:0}
+.screen{display:grid;grid-template-columns:minmax(120px,215px) 1fr;gap:12px;align-items:center;margin:9px 0}.controls input{flex:1;min-width:55px;width:70px}
+strong,.accent{color:#964119}#reveal{background:#106359;color:white;padding:7px 19px}table{border-collapse:collapse;width:100%;font:13px/1.55 ui-monospace,monospace;white-space:nowrap}
+td,th{text-align:right;padding:5px;border-bottom:1px solid #dde1da}th:first-child,td:first-child,td:nth-child(2){text-align:left}.scroll{overflow:auto}
+details{margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}footer{margin-top:14px;color:#486460;font-size:13px}
+@media(max-width:1130px){.screen{grid-template-columns:1fr}.screen canvas{width:min(100%,205px);margin:auto}}
+@media(max-width:800px){main,.pair{grid-template-columns:1fr}aside{position:static;height:auto}#list{display:flex;overflow:auto}.card{min-width:226px}aside select{width:48%}}
+</style>
+<header><div><small>ORIGAMI LAB　 /　 CLYDIE 3.1</small><h1>Encounters &amp; recollections</h1></div><div id="meta"></div></header>
+<main><aside><h2>Collection</h2>
+<input id="search" aria-label="Memory ID or decision" placeholder="ID or decision">
+<select id="kind" aria-label="Admission"><option>All admissions</option><option>ordinary</option><option>interesting</option></select>
+<select id="filter" aria-label="Recollection"><option>All recollections</option><option>never recalled</option><option>associative</option><option>spontaneous</option><option>ignored offer</option><option>changed rank</option><option>observed approach</option><option>miss</option><option>missing detail</option><option>blind</option></select>
+<select id="source" aria-label="Proposal source"><option>All sources</option><option>native</option><option>social</option><option>personal</option></select>
+<input id="interval" type="number" min="0" placeholder="Min. sheet gap in decisions" aria-label="Minimum sheet gap in decisions">
+<small id="count"></small><div id="list"></div></aside><article id="detail"></article></main>
+<script>
+'use strict';
+const data=/*DATA*/;
+const $=id=>document.getElementById(id), fmt=x=>x==null?'—':Number(x).toFixed(4);
+const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const frame=(r,end=0)=>data.frames[r.episode+'/'+(r.physical+end)];
+const changed=r=>r.winners.some(w=>w.index!==r.winners[0].index);
+const name=a=>a.action+(a.at?' ('+a.at.x.toFixed(2)+', '+a.at.y.toFixed(2)+')':'');
+const keys=f=>Object.keys(f).filter(k=>f[k]).join(' · ');
+const metrics=d=>Object.entries(d||{}).map(([k,v])=>k+' '+fmt(v)).join(' · ')||'—';
+let item,event,positions=[0,0],timer,revealed=false;
+$('meta').innerHTML='<b>'+esc(data.scripted?'SCRIPTED EXAMPLE':data.arm.toUpperCase()+' ARM')+'</b>　 Generation '+data.generation+
+ '<small>Decisions '+data.start+'–'+(data.end-1)+' · schema '+data.schema+' · '+data.items.length+' of '+data.total+' retained · '+data.missing+' frame gaps</small>';
+function draw(canvas,f,path=[],options=[]){
+ const g=canvas.getContext('2d'), n=canvas.width=canvas.height=320;
+ g.fillStyle='#173534';g.fillRect(0,0,n,n);
+ if(f?.image){
+  const pixels=atob(f.image);
+  for(let i=0;i<1024;i++){let v=pixels.charCodeAt(i);g.fillStyle='rgb('+[v,v,v]+')';g.fillRect(i%32*10,Math.floor(i/32)*10,10,10)}
+ }else{g.fillStyle='white';g.font='20px system-ui';g.fillText(f?'Blind interval':'Frame missing',24,48)}
+ function point(p){return [(p.x+1.0625)*n/3.125,(2.0625-p.y)*n/3.125]}
+ if(!f)return;
+ g.strokeStyle='#009e9a';g.lineWidth=3;g.beginPath();
+ for(const r of path){const p=frame(r)?.pose;if(p)g.lineTo(...point(p))}
+ g.lineTo(...point(f.pose));g.stroke();
+ options.forEach((w,i)=>{if(!w.action.at)return;
+  g.strokeStyle=g.fillStyle=['#0075cf','#bc4a08','#982e8a'][i];g.lineWidth=4;g.setLineDash(i?[7,4]:[]);
+  g.beginPath();g.moveTo(...point(f.pose));g.lineTo(...point(w.action.at));g.stroke();
+  g.font='bold 23px system-ui';const [x,y]=point(w.action.at);g.fillText(i+1,x-8+i*9,y-4)});
+ g.setLineDash([]);g.beginPath();g.arc(...point(f.pose),6,0,7);g.fillStyle='#ffbb33';g.fill();g.strokeStyle='#29251a';g.stroke();
+}
+function matches(m){
+ const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, gap=Number($('interval').value);
+ if(q&&!m.id.toLowerCase().includes(q)&&!m.path.some(r=>r.decision===+q)&&!m.events.some(e=>+q>=e.start&&+q<(e.end??data.end)))return false;
+ if($('kind').selectedIndex&&m.kind!==$('kind').value)return false;
+ if($('source').selectedIndex&&!m.path.some(r=>r.flags[$('source').value]))return false;
+ if(gap&&!m.events.some(e=>e.sheet-m.sheet>=gap))return false;
+ if(!$('filter').selectedIndex)return true;
+ if(filter==='never recalled')return !m.recalls;
+ if(filter==='blind')return m.path.some(r=>!r.visible)||m.events.some(e=>e.rows?.some(r=>!r.visible));
+ if(filter==='missing detail')return m.events.length<m.recalls||m.events.some(e=>!e.rows)||m.path.some(r=>!frame(r));
+ return m.events.some(e=>e.kind===filter||filter==='miss'&&['expired','stalled'].includes(e.reason)||
+ filter==='observed approach'&&Object.keys(e.initial).some(k=>e.best[k]<e.initial[k])||
+ e.rows?.some(r=>filter==='changed rank'&&changed(r)||filter==='ignored offer'&&r.offers.length&&!r.flags.personal));
+}
+function collection(){
+ const ms=data.items.filter(matches);$('count').textContent=ms.length+' shown · oldest first';$('list').replaceChildren();
+ for(const m of ms){
+  const b=document.createElement('button'), last=m.path.at(-1);b.className='card';b.setAttribute('aria-current',m===item);
+  b.innerHTML='<canvas></canvas><span><b>'+esc(m.id)+'</b> · '+esc(m.kind)+'<small>Sheet '+m.sheet+' · age '+(data.end-m.birth)+'<br>Interest '+fmt(m.score)+' · '+m.recalls+' recalls'+(!last.visible?'<br>Touch only':'')+'</small></span>';
+  draw(b.firstChild,frame(last,1));b.onclick=()=>select(m);$('list').append(b);
+ }
+}
+function panel(i,title){
+ return '<section class="panel"><h3>'+title+'</h3><div class="screen"><canvas id="c'+i+'"></canvas><div id="sense'+i+'"></div></div><div class="controls"><button data-step="-1" aria-label="Previous '+title+'">←</button><button data-play="'+i+'">Play</button><button data-step="1" aria-label="Next '+title+'">→</button><input aria-label="'+title+' frame" type="range" min="0" id="range'+i+'"></div></section>';
+}
+function select(m,e){
+ stop();item=m;event=e||m.events.find(x=>x.rows?.some(changed))||m.events[0];revealed=false;
+ const rows=event?.rows, first=rows?.findIndex(changed);
+ positions=[event?.step??0,first>0?first:0];
+ history.replaceState(null,'','#'+encodeURIComponent(m.id)+'/'+(event?.start??''));
+ collection();
+ $('detail').innerHTML='<div class="bar"><h2>'+esc(m.id)+'　·　Sheet '+m.sheet+'</h2><small>Source '+m.path[0].decision+'–'+m.path.at(-1).decision+' · admitted at '+m.birth+'</small></div>'+
+ '<div class="bar"><label>Recall history　<select id="history">'+m.events.map(x=>'<option>'+x.start+' · '+esc(x.kind)+(x.rows?'':' · summary only')+'</option>').join('')+'</select></label><small>'+m.events.length+' / '+m.recalls+' events · '+m.events.filter(x=>x.rows).length+' detailed</small></div>'+
+ '<div id="reason"></div><div class="pair">'+panel(0,'Original encounter')+(rows?.length?panel(1,'Later encounter'):'<section class="panel" id="gap"></section>')+'</div><div id="choice"></div>'+
+ '<footer>Four exposures averaged at 32 × 32. Gold marks the hand. The line traces recorded poses, including through blindness. Arrows step the later encounter. Shift + arrows step the source. No evaluator reconstruction included.</footer>'+
+ '<details><summary>Admission and coverage</summary><pre id="notes"></pre></details>';
+ $('notes').textContent=JSON.stringify({interest:m.score,components:m.parts,priority:m.priority,coverage:data.coverage,counts:data.counts},null,2);
+ $('history').disabled=!event;
+ if(event){$('history').selectedIndex=m.events.indexOf(event);$('history').onchange=()=>select(m,m.events[$('history').selectedIndex]);
+ $('reason').textContent=event.kind==='spontaneous'?'Spontaneous · no triggering cue':'Associated with source step '+(event.step+1)+' · cue distance '+fmt(event.gap)}
+ if($('gap'))$('gap').textContent=event?'Playback detail unavailable. '+(event.reason||'Censored')+' · best distances '+metrics(event.best):m.recalls?'Recall evidence missing':'Never recalled';
+ document.querySelectorAll('.controls').forEach((controls,i)=>{
+  controls.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(i,+b.dataset.step));
+  const slider=$('range'+i);slider.max=(i?rows:m.path).length;slider.oninput=()=>step(i,+slider.value-positions[i]);
+  controls.querySelector('[data-play]').onclick=()=>play(i);
+ });
+ paint(0);if(rows?.length)paint(1);
+}
+function stop(){clearInterval(timer);timer=null;document.querySelectorAll('[data-play]').forEach(b=>b.textContent='Play')}
+function play(i){
+ if(timer)return stop();
+ document.querySelector('[data-play="'+i+'"]').textContent='Pause';
+ timer=setInterval(()=>{if(positions[i]>=+$('range'+i).max)return stop();step(i,1)},matchMedia('(prefers-reduced-motion: reduce)').matches?1700:950)
+}
+function step(i,d){
+ if(!$('range'+i))return;
+ positions[i]=Math.min(+$('range'+i).max,Math.max(0,positions[i]+d));
+ if(i)revealed=d>0;paint(i);
+}
+function paint(i){
+ const path=i?event.rows:item.path,j=positions[i],end=Number(j===path.length),r=path[j-end],f=frame(r,end);
+ $('range'+i).value=j;draw($('c'+i),f,path.slice(0,j),i&&!end?r.winners:[]);
+ $('sense'+i).textContent=(end?'After ':'Before ')+r.decision+' · '+r.episode+'/'+r.physical+' · '+(f?(f.image?'Visible':'Blind')+' · '+f.mode+' · contact '+(f.contact??'none')+' · proximity '+fmt(f.proximity)+' · snap '+(f.snap??'—')+' · '+f.events.join(', '):'Evidence missing');
+ if(!i){$('sense0').append(document.createElement('small'));$('sense0').lastChild.textContent=name(r.action)+' · '+keys(r.flags);return}
+ choice(r);
+}
+function choice(r){
+ const w=r.winners,labels=['1 Ordinary','2 + movement','3 + consequence','Executed'];
+ const rows=[...w,r.actual].map((x,i)=>'<tr><td>'+labels[i]+'</td><td>#'+x.index+' '+esc(name(x.action))+'</td>'+
+ [x.terms.tactileGain,x.terms.visualGain,x.terms.attention,i===2||i===3&&data.arm==='full'?x.bonus:0,i===2||i===3&&data.arm==='full'?x.augmented:x.ordinary,x.margin].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>').join('');
+ $('choice').innerHTML='<section class="panel"><div class="bar"><h2>Choice '+r.decision+'</h2><button id="reveal">'+(revealed?'Hide outcome':'Reveal outcome')+'</button></div>'+
+ '<p id="verdict"></p><small id="strength"></small><div class="scroll"><table><tr><th>Ranking</th><th>Movement</th><th>Touch</th><th>Vision</th><th>Attention</th><th>Bonus</th><th>Score</th><th>Margin</th></tr>'+rows+'</table></div><small id="offers"></small><div id="result"></div></section>';
+ $('verdict').textContent=(r.random?'Random draw · no rank credit. ':!changed(r)?'Same winner in all rankings. ':(w[0].index!==w[1].index?'Movement changed the winner. ':'')+(w[1].index!==w[2].index?'Sensory preference changed the winner. ':''))+
+ (data.arm==='control'?'Rankings 2 and 3 are shadow comparisons.':data.arm==='motor'?'Ranking 3 is a shadow comparison.':'Ranking 3 is live.');
+ $('strength').textContent='Strength '+fmt(r.strength)+' · IQR '+fmt(r.scale)+' · '+keys(r.flags)+(r.zero?' · '+r.zero:'')+(r.flags.personal&&!r.flags.personalOnly?' · overlapping offer':'');
+ $('offers').textContent='Personal offers · '+(r.offers.map(o=>name(o.action)+' from step '+(o.step+1)).join(' / ')||'none');
+ $('reveal').onclick=()=>{revealed=!revealed;choice(r);$('reveal').focus()};
+ if(!revealed)return;
+ const out=$('result');
+ out.innerHTML='<h3 id="ending"></h3><small>Forecast → observation · vision uses the first available view, potentially after intervening actions.</small><div class="scroll"><table><tr><th>Decision</th><th>Touch</th><th>Next view</th><th>Return at</th><th>After action</th></tr>'+
+ event.rows.map(x=>'<tr><td>'+x.decision+'</td><td>'+fmt(x.actual.forecast.touch)+' → '+fmt(x.observed.touch)+'</td><td>'+fmt(x.actual.forecast.vision)+' → '+fmt(x.nextDistance)+'</td><td>'+(x.nextView??'censored')+'</td><td>'+(x.visible?'Visible':'Blind')+'</td></tr>').join('')+'</table></div><p id="progress"></p><details><summary>Distances, matches and forecast errors</summary><pre id="errors"></pre></details>';
+ $('ending').textContent='Recall · '+(event.reason||'active at snapshot')+' · already present: '+(event.present.join(', ')||'none');
+ $('progress').textContent='Initial '+metrics(event.initial)+' → best '+metrics(event.best)+'. Comparison '+(event.comparison?event.comparison.id+' · '+metrics(event.comparison.initial)+' → '+metrics(event.comparison.best):'unmatched or unavailable');
+ $('errors').textContent=JSON.stringify({before:r.before,staleAnchor:r.stale,errors:r.errors,final:event.final,samples:event.samples,matches:event.matches},null,2);
+}
+for(const id of ['search','filter','kind','source','interval'])$(id).oninput=collection;
+document.onkeydown=e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.shiftKey||!event?.rows?0:1,e.key==='ArrowLeft'?-1:1)}};
+const [id,start]=location.hash.slice(1).split('/'),initial=data.items.find(m=>encodeURIComponent(m.id)===id)||data.items.find(m=>m.events.some(e=>e.rows?.some(changed)))||data.items[0];
+if(initial)select(initial,initial.events.find(e=>e.start===+start));else $('detail').textContent='No memories admitted yet.';
+</script></html>
