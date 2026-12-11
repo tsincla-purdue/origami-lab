@@ -595,7 +595,7 @@ class Lifetime:
             sheet = memory.s["sheet"]
             if not continuing:
                 memory.boundary("sheet")
-            ref = autobiography_evidence.publish(self.store, memory, index, raw, public)
+            ref = autobiography_evidence.publish(self.store, memory, index, raw, public, construction)
             state["stage31"] = dict(**memory.state(), evidence=ref)
             record["stage31"] = dict(schema=1, arm=memory.arm, sheet=sheet, counts=dict(memory.stats),
                                      retained=len(memory.s["pool"]), evidence=ref)

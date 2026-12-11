@@ -82,7 +82,7 @@ if (admin.length) {
   process.exit(code ?? 1);
 }
 let stop = false, pilot;
-const lifetime = {args, materialEdges: Boolean(values.stage28 || values.stage281 || values.stage282),
+const lifetime = {args, stage31: values.stage31, materialEdges: Boolean(values.stage28 || values.stage281 || values.stage282),
   ...((values.stage281 || values.stage282) && {visualPredictor: 'next-view-v1'}),
   ...(mechanics && {mechanics, constructionGallery: !values['no-construction-gallery']})};
 for (const event of ['SIGINT', 'SIGTERM']) process.on(event, () => {

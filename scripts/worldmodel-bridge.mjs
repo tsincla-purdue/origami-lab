@@ -250,7 +250,7 @@ export async function createPlayer(options) {
     if (visuotactile && motorReplay === 'verified') {
       const independent = [], scenes = [];
       const canonical = canonicalCapture(episode);
-      const construction = lifetime?.mechanics && constructionObservations(canonical, lifetime.constructionGallery);
+      const construction = lifetime?.mechanics && constructionObservations(canonical, lifetime.constructionGallery, Boolean(lifetime.stage31));
       const replay = visualEpisode(canonical, appearanceSeed, (frame, i, transition, scene) => {
         if (!packFrame(frame).equals(retinal[i])) throw new Error('Retinal replay disagrees with live play.');
         if (lifetime) {
