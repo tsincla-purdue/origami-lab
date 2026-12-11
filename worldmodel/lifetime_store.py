@@ -275,6 +275,10 @@ class Store:
             for path in constructions.glob("*.json.gz"):
                 if path.name not in retained:
                     path.unlink()
+        assets = {(state.get("stage31", {}).get("evidence") or {}).get("digest") for state in keep}
+        for path in (self.root / "autobiography").glob("*.gz"):
+            if path.stem not in assets:
+                path.unlink()
         committed = self.index
         for folder, known in (("experiences", experiences), ("generations", generations)):
             for path in (self.root / folder).iterdir():
