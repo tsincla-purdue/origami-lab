@@ -308,7 +308,7 @@ class Memory:
         if reason=="sheet":
             if s["block"]:
                 self.flush()
-            s.update(sheet=s["now"], blocks=0, shared=False)
+            s.update(sheet=s["now"], blocks=0, shared=False, socialSetup=False, personalSetup=False)
             self.index = None
         else:
             s["shared"] = True

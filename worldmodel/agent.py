@@ -249,6 +249,11 @@ class Agent:
                     counts += extra_counts
                 if retrieval:
                     retrieval["milliseconds"] = (perf_counter() - retrieval_started) * 1000
+            social_end = len(actions)
+            personal = getattr(self, "autobiography", None)
+            if personal:
+                actions, motors, values, contexts, counts = personal.expand(
+                    self, actions, motors, values, contexts, counts, native, retrieval)
             features, q, ig, progress, habituated, scores = values
         else:
             predictions = ensemble_predictions(self.heads, states, predictor_inputs)
@@ -296,7 +301,7 @@ class Agent:
                     i = offer["candidateIndex"]
                     offer.update(candidate_log(i), rank=order.index(i) + 1, selected=actions[i] == actions[index])
                 log["socialRetrieval"] = {**retrieval, "nativeCandidates": native, "totalCandidates": len(actions),
-                                          "exclusiveSelection": index >= native}
+                                          "exclusiveSelection": native <= index < social_end}
             log["sensorimotorContext"] = contexts[index]
             if self.log_mode == "full":
                 log["candidates"] = [candidate_log(i) for i in range(len(actions))]

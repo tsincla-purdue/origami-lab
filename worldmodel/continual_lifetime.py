@@ -15,7 +15,7 @@ import numpy as np
 import torch
 
 from . import checkpoint, autobiography_evidence
-from .autobiography import Memory
+from .autobiography_policy import PersonalPolicy
 from .agent import serve
 from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
@@ -184,7 +184,7 @@ class Lifetime:
             paper = self.paper.next()
             if not saved and (not mechanical_state or not visual_state or (paper and paper["carry"])):
                 raise ValueError("Activate Stage 3.1 on a verified combined fresh-sheet boundary.")
-            self.memory = self.agent.autobiography = Memory(
+            self.memory = self.agent.autobiography = PersonalPolicy(
                 args.stage31, args.seed, inputs["foundation"], store.index, self.agent.executed,
                 fingerprint(store.generation(store.index)), saved)
             evidence = autobiography_evidence.load(store.root, saved and saved.get("evidence"))
@@ -330,6 +330,8 @@ class Lifetime:
                 or self.agent.executed - self.agent.start_count != sum(source != "human" for source in self.agent.sources)):
             raise ValueError("The replay counters, host identity or retinal schedule disagree.")
         completed = [row for row in log["decisions"] if row.get("complete")]
+        if self.memory and [r.get("stage31") for r in completed if r.get("source")!="human"] != self.agent.personal_logs:
+            raise ValueError("Personal proposal attribution differs from live choices.")
         attributed = ["human" if row.get("source") == "human" else (
             "autonomous-retrieved" if row.get("socialRetrieval", {}).get("exclusiveSelection") else "autonomous-native")
             for row in completed]
