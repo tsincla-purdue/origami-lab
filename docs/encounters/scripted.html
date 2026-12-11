@@ -1,151 +1,788 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>Clydie · Encounters</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f4ed;color:#1c3433;font:15px/1.45 system-ui,sans-serif}
-header{background:#133d3b;color:#fff;padding:16px 3%;display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
-h1,h2,h3,p{margin:0}h1,h2{font:normal 29px Georgia,serif}h3,label,summary{font-size:13px;font-weight:650}
-header small{color:#c2e2d8}small{display:block;color:#475f60}main{display:grid;grid-template-columns:268px 1fr;max-width:1600px;margin:auto}
-aside{border-right:1px solid #c8cfca;padding:16px;height:calc(100vh - 92px);overflow:auto;position:sticky;top:0}
-article{min-width:0;padding:18px 3%}button,select,input{font:inherit;color:inherit;background:#fffefa;border:1px solid #bac6c1;border-radius:5px;padding:6px 9px;max-width:100%;accent-color:#0c6861}
-button,select,summary{cursor:pointer}button:hover,button[aria-current=true]{background:#daeee4;border-color:#127269}
-:focus-visible{outline:3px solid #d86824;outline-offset:2px}aside input,aside select{width:100%;margin:4px 0}button.card{display:flex;gap:10px;width:100%;text-align:left;align-items:center;margin:7px 0;padding:8px}
-canvas{width:100%;display:block;background:#173534;border-radius:4px}.card canvas{width:62px;flex:none}.bar,.controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:6px 0}.bar{justify-content:space-between}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.panel{padding:13px;background:#fffefa;border:1px solid #d2d8ce;border-radius:8px;min-width:0}
-.screen{display:grid;grid-template-columns:minmax(120px,215px) 1fr;gap:12px;align-items:center;margin:9px 0}.controls input{flex:1;min-width:55px;width:70px}
-strong,.accent{color:#964119}#reveal{background:#106359;color:white;padding:7px 19px}table{border-collapse:collapse;width:100%;font:13px/1.55 ui-monospace,monospace;white-space:nowrap}
-td,th{text-align:right;padding:5px;border-bottom:1px solid #dde1da}th:first-child,td:first-child,td:nth-child(2){text-align:left}.scroll{overflow:auto}
-details{margin:10px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}footer{margin-top:14px;color:#486460;font-size:13px}
-@media(max-width:1130px){.screen{grid-template-columns:1fr}.screen canvas{width:min(100%,205px);margin:auto}}
-@media(max-width:800px){main,.pair{grid-template-columns:1fr}aside{position:static;height:auto}#list{display:flex;overflow:auto}.card{min-width:226px}aside select{width:48%}}
-</style>
-<header><div><small>ORIGAMI LAB　 /　 CLYDIE 3.1</small><h1>Encounters &amp; recollections</h1></div><div id="meta"></div></header>
-<main><aside><h2>Collection</h2>
-<input id="search" aria-label="Memory ID or decision" placeholder="ID or decision">
-<select id="kind" aria-label="Admission"><option>All admissions</option><option>ordinary</option><option>interesting</option></select>
-<select id="filter" aria-label="Recollection"><option>All recollections</option><option>never recalled</option><option>associative</option><option>spontaneous</option><option>ignored offer</option><option>changed rank</option><option>observed approach</option><option>miss</option><option>missing detail</option><option>blind</option></select>
-<select id="source" aria-label="Proposal source"><option>All sources</option><option>native</option><option>social</option><option>personal</option></select>
-<input id="interval" type="number" min="0" placeholder="Min. sheet gap in decisions" aria-label="Minimum sheet gap in decisions">
-<small id="count"></small><div id="list"></div></aside><article id="detail"></article></main>
-<script>
-'use strict';
-const data={"schema":1,"generation":4,"arm":"full","start":250,"end":750,"total":16,"items":[{"id":"M00004","kind":"ordinary","sheet":250,"birth":378,"recalls":1,"score":0.6672185061221387,"parts":[0.9795918367346939,0.7857142857142857,0.5149124796758096,0.2415591897442937],"distinct":0.2415591897442937,"priority":0.7118498416968173,"path":[{"episode":2,"physical":83,"decision":333,"action":{"action":"flip"},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":84,"decision":334,"action":{"action":"beginTrace","at":{"x":-0.26979302693299084,"y":0.048920430743903565}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":85,"decision":335,"action":{"action":"beginTrace","at":{"x":0.19098144731218017,"y":0.08670402882767045}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":86,"decision":336,"action":{"action":"move","at":{"x":0.14371358501468445,"y":-0.06100190562385324}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":87,"decision":337,"action":{"action":"beginDrag","at":{"x":0.4287432793926823,"y":0.27570095976449116}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":88,"decision":338,"action":{"action":"beginTrace","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":89,"decision":339,"action":{"action":"move","at":{"x":0.20356223898075437,"y":0.6046470012733742}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":90,"decision":340,"action":{"action":"move","at":{"x":0.2325013956457308,"y":0.6262122977801763}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":91,"decision":341,"action":{"action":"move","at":{"x":0.3811045934852437,"y":0.4600026990638585}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":92,"decision":342,"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":93,"decision":343,"action":{"action":"move","at":{"x":0.2528379389003496,"y":0.8239785817930134}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":94,"decision":344,"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":95,"decision":345,"action":{"action":"beginDrag","at":{"x":0.31259343219236846,"y":0.29236681775498485}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":96,"decision":346,"action":{"action":"beginTrace","at":{"x":0.1708689742729991,"y":0.040330072813685336}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":97,"decision":347,"action":{"action":"move","at":{"x":0.24169971078942612,"y":-0.28352025987914786}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":98,"decision":348,"action":{"action":"move","at":{"x":0.22843408699480705,"y":0.586659040977609}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true}],"events":[{"id":"M00004","start":542,"kind":"spontaneous","step":null,"gap":null,"initial":{"touch":0.5093158483505249,"vision":0.010239427909255028},"best":{"touch":3.05392518384906e-06,"vision":0.008591371588408947},"final":{"touch":0.19763050973415375,"vision":0.011837935075163841},"samples":{"touch":5,"vision":5},"stall":3,"present":["vision"],"matches":[[544,["touch"]],[545,["touch"]]],"sheet":500,"rows":[{"episode":3,"physical":42,"decision":542,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"flags":{"native":false,"social":false,"personal":true,"shadow":false,"personalOnly":true,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":false,"touched":true,"winners":[{"index":24,"action":{"action":"beginTrace","at":{"x":0.48966875621703587,"y":0.12321692222360947}},"terms":{"tactileGain":0.04204121502036115,"visualGain":0.0634690834224043,"attention":2.7530863285064697,"total":2.858596626949235},"ordinary":2.858596626949235,"augmented":2.8846456530719076,"bonus":0.02604902612267246,"forecast":{"touch":0.468087317084561,"vision":0.009077358059585094},"margin":0.05330528904163767},{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986},"margin":0.0047369164434032385},{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986},"margin":0.00446074794794038}],"strength":0.5,"scale":2.458000163915171,"before":{"touch":0.5093158483505249,"vision":0.010239427909255028},"offers":[{"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"step":5,"gap":0.019667582537340016},{"action":{"action":"beginTrace","at":{"x":0.1708689742729991,"y":0.040330072813685336}},"step":13,"gap":0.025075882517395766}],"stale":false,"zero":null,"actual":{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986}},"random":false,"observed":{"touch":0.4678535759449005},"errors":{"touch":0.0003711999929924903,"vision":2.183610092743038e-08},"nextView":543,"nextDistance":0.018056781962513924},{"episode":4,"physical":0,"decision":543,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":47,"action":{"action":"move","at":{"x":0.16711865942628665,"y":0.5754051828227014}},"terms":{"tactileGain":0.09583582473229313,"visualGain":0.0772201993510473,"attention":1.3839247226715088,"total":1.5569807467548493},"ordinary":1.5569807467548493,"augmented":1.5417379660546051,"bonus":-0.015242780700244207,"forecast":{"touch":0.5192241550475005,"vision":0.0121760917827487},"margin":0.0018035416096222612},{"index":47,"action":{"action":"move","at":{"x":0.16711865942628665,"y":0.5754051828227014}},"terms":{"tactileGain":0.09583582473229313,"visualGain":0.0772201993510473,"attention":1.3839247226715088,"total":1.5569807467548493},"ordinary":1.5569807467548493,"augmented":1.5417379660546051,"bonus":-0.015242780700244207,"forecast":{"touch":0.5192241550475005,"vision":0.0121760917827487},"margin":0.0018035416096222612},{"index":13,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"terms":{"tactileGain":0.04575728914078297,"visualGain":0.07777261095121601,"attention":1.3861993551254272,"total":1.5097292552174262},"ordinary":1.5097292552174262,"augmented":1.5714515322876377,"bonus":0.061722277070211495,"forecast":{"touch":0.25463530698497494,"vision":0.012052815407514572},"margin":0.008929147886260314}],"strength":0.4285714285714286,"scale":1.3568334671421889,"before":{"touch":0.4678535759449005,"vision":0.011120947077870369},"offers":[{"action":{"action":"move","at":{"x":0.20356223898075437,"y":0.6046470012733742}},"step":6,"gap":0.0076911559794098135},{"action":{"action":"move","at":{"x":0.14371358501468445,"y":-0.06100190562385324}},"step":3,"gap":0.019052320144325903}],"stale":true,"zero":null,"actual":{"index":13,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"terms":{"tactileGain":0.04575728914078297,"visualGain":0.07777261095121601,"attention":1.3861993551254272,"total":1.5097292552174262},"ordinary":1.5097292552174262,"augmented":1.5714515322876377,"bonus":0.061722277070211495,"forecast":{"touch":0.25463530698497494,"vision":0.012052815407514572}},"random":false,"observed":{"touch":0.005787331610918045,"vision":0.018056781962513924},"errors":{"touch":0.00016047191624882342,"vision":4.3125847781766424e-08},"nextView":543,"nextDistance":0.018056781962513924},{"episode":4,"physical":1,"decision":544,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":16,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06711913756146907,"visualGain":0.055345029513972736,"attention":0.6926957368850708,"total":0.8151599039605126},"ordinary":0.8151599039605126,"augmented":0.7621726201305359,"bonus":-0.05298728382997675,"forecast":{"touch":0.4869009532036202,"vision":0.01681588590145111},"margin":0.008528999959243277},{"index":16,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06711913756146907,"visualGain":0.055345029513972736,"attention":0.6926957368850708,"total":0.8151599039605126},"ordinary":0.8151599039605126,"augmented":0.7621726201305359,"bonus":-0.05298728382997675,"forecast":{"touch":0.4869009532036202,"vision":0.01681588590145111},"margin":0.008528999959243277},{"index":6,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"terms":{"tactileGain":0.05279374229332354,"visualGain":0.056886858740440395,"attention":0.692753791809082,"total":0.8024343928428459},"ordinary":0.8024343928428459,"augmented":0.7755734399947823,"bonus":-0.026860952848063557,"forecast":{"touch":0.25034334141279263,"vision":0.01676364056766033},"margin":0.0067991756649044}],"strength":0.35714285714285715,"scale":0.6183489364166945,"before":{"touch":0.005787331610918045,"vision":0.018056781962513924},"offers":[{"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"step":9,"gap":0.0187083079403408},{"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"step":11,"gap":0.019436174919076885}],"stale":false,"zero":null,"actual":{"index":6,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"terms":{"tactileGain":0.05279374229332354,"visualGain":0.056886858740440395,"attention":0.692753791809082,"total":0.8024343928428459},"ordinary":0.8024343928428459,"augmented":0.7755734399947823,"bonus":-0.026860952848063557,"forecast":{"touch":0.25034334141279263,"vision":0.01676364056766033}},"random":false,"observed":{"touch":3.05392518384906e-06,"vision":0.010012668557465076},"errors":{"touch":0.00015667871859251052,"vision":2.2039534641749015e-08},"nextView":544,"nextDistance":0.010012668557465076},{"episode":4,"physical":2,"decision":545,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":26,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06556920242807152,"visualGain":0.041452775268825424,"attention":0.3463478684425354,"total":0.4533698461394323},"ordinary":0.4533698461394323,"augmented":0.4320505098922597,"bonus":-0.021319336247172638,"forecast":{"touch":0.4675094246834203,"vision":0.010016503743827343},"margin":0.0},{"index":26,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06556920242807152,"visualGain":0.041452775268825424,"attention":0.3463478684425354,"total":0.4533698461394323},"ordinary":0.4533698461394323,"augmented":0.4320505098922597,"bonus":-0.021319336247172638,"forecast":{"touch":0.4675094246834203,"vision":0.010016503743827343},"margin":0.0},{"index":41,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"terms":{"tactileGain":0.064380924531105,"visualGain":0.04259618198545673,"attention":0.34615781903266907,"total":0.4531349255492308},"ordinary":0.4531349255492308,"augmented":0.4342352359113647,"bonus":-0.01889968963786609,"forecast":{"touch":0.4143265327816244,"vision":0.010139137506484985},"margin":9.97325990280129e-05}],"strength":0.2857142857142857,"scale":0.31921303927190275,"before":{"touch":3.05392518384906e-06,"vision":0.010012668557465076},"offers":[{"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"step":11,"gap":0.004690442527367118},{"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"step":9,"gap":0.018281841615536983}],"stale":false,"zero":null,"actual":{"index":41,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"terms":{"tactileGain":0.064380924531105,"visualGain":0.04259618198545673,"attention":0.34615781903266907,"total":0.4531349255492308},"ordinary":0.4531349255492308,"augmented":0.4342352359113647,"bonus":-0.01889968963786609,"forecast":{"touch":0.4143265327816244,"vision":0.010139137506484985}},"random":false,"observed":{"touch":0.19763047993183136,"vision":0.008591371588408947},"errors":{"touch":0.0004167370456778227,"vision":1.8200438489657245e-08},"nextView":545,"nextDistance":0.008591371588408947},{"episode":4,"physical":3,"decision":546,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.005174073035046967},{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.005174073035046967},{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.0013188247262647668}],"strength":0.2142857142857143,"scale":0.1499532991329518,"before":{"touch":0.19763047993183136,"vision":0.008591371588408947},"offers":[],"stale":false,"zero":null,"actual":{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967}},"random":false,"observed":{"touch":0.19763050973415375,"vision":0.011837935075163841},"errors":{"touch":0.000566001535354913,"vision":1.1843783731535495e-08},"nextView":546,"nextDistance":0.011837935075163841}],"comparison":null,"reason":"stalled","end":547}]}],"frames":{"2/83":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkbGxsbGxsbGxsYGBgYGBgYGBgYGBgYGBgYGBgYGBgWmr6+vr6+vr6+rx4YGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWst3d3d3d3d3dzCAYGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWst3d3d3d3d3dzCAYGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWmb+/v7+/v7+/sB8YGBgYGBgYGBgYGBgYGBgYGBgYGBgXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.1977121471988605,"y":0.39622044142948715},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"]},"2/84":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkYGBgYGBgYGBgYGBgYGBgYGBgYGBgWc4KCgoKCgoKCbhgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgXiZmZmZmZmZmZghgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgXiZmZmZmZmZmZghgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgWdoKCgoKCgoKCbRcYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGRkZGRkZGRkZGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.1977121471988605,"y":0.39622044142948715},"contact":null,"proximity":0,"snap":false,"events":[]},"2/85":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgWb4SEhISEhISEeBcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZixcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZixcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWcYSEhISEhISEdxYYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.26979302693299084,"y":0.048920430743903565},"contact":null,"proximity":0,"snap":false,"events":[]},"2/86":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgWbYKCgoKCgoKCdRoYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWgJmZmZmZmZmZixsYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWgJmZmZmZmZmZixsYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWdYuLi4uLi4uLfhoYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.19098144731218017,"y":0.08670402882767045},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"2/87":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBobGxsbGxsbGxoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYb35+fn5+fn5+axYYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgZhpmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgZhpmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgYcICAgICAgICAbRcYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.14371358501468445,"y":-0.06100190562385324},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"]},"2/88":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBUVFRUVFRUVFRUYGBgYGBgYGBgYGBgYGBgYGBgYGBgVc4aGhoaGhoaGeRUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVhJmZmZmZmZmZiBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVhJmZmZmZmZmZiBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVeIuLi4uLi4uLexUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.4287432793926823,"y":0.27570095976449116},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"]},"2/89":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxwdHR0dHR0dHRwYGBgYGBgYGBgYGBgYGBgYGBgYGBgWeIaGhoaGhoaGdRgYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXh5mZmZmZmZmZhhoYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXh5mZmZmZmZmZhhoYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXbn5+fn5+fn5+bxoYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"2/90":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWc4aGhoaGhoaGexYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZjRYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZjRYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWcYaGhoaGhoaGfBYYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.20356223898075437,"y":0.6046470012733742},"contact":"surface","proximity":0,"snap":false,"events":[]},"2/91":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxgYGBgYGBgYGBgXGBgYGBgYGBgYGBgYGBgYGBgYGBgbeo2NjY2NjY2NehcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgaa319fX19fX19bBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFhYWFhYWFhYWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.2325013956457308,"y":0.6262122977801763},"contact":"surface","proximity":0,"snap":false,"events":[]},"2/92":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZcYSEhISEhISEcRoYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZgpmZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZgpmZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgYdImJiYmJiYmJdxsYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.3811045934852437,"y":0.4600026990638585},"contact":"surface","proximity":0,"snap":false,"events":[]},"2/93":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgWa3l5eXl5eXl5aRYYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXgJCQkJCQkJCQexUYGBgYGBgYGBgYGBgYGBgYGBgYGBcZGhoaGhoaGhoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.15297658114855273,"y":0.004613253558351432},"contact":"edge","proximity":0.8462248813882856,"snap":false,"events":["contact"]},"2/94":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgVdYSEhISEhISEchcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgViZmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgViZmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgVdYKCgoKCgoKCbxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.2528379389003496,"y":0.8239785817930134},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"2/95":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbcoSEhISEhISEcBYYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbdIaGhoaGhoaGchcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.09071460039194729,"y":0.9014262165324601},"contact":null,"proximity":0,"snap":false,"events":["contact-lost","grip-failed"]},"2/96":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBUVFRUVFRUVFRUYGBgYGBgYGBgYGBgYGBgYGBgYGBgYfYuLi4uLi4uLeRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZi5mZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZi5mZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGcxUYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.31259343219236846,"y":0.29236681775498485},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"]},"2/97":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgXd4KCgoKCgoKCahcYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYi5mZmZmZmZmZfRgYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYi5mZmZmZmZmZfRgYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYfouLi4uLi4uLchgYGBgYGBgYGBgYGBgYGBgYGBgYGBgaGxsbGxsbGxsaGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.1708689742729991,"y":0.040330072813685336},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"2/98":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBobGxsbGxsbGxoXGBgYGBgYGBgYGBgYGBgYGBgYGBgYbYSEhISEhISEdRsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZf5mZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZf5mZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgaaX19fX19fX19axoYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.24169971078942612,"y":-0.28352025987914786},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"]},"2/99":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgVeYiIiIiIiIiIdhUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgViJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgViJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgVfIuLi4uLi4uLdxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.22843408699480705,"y":0.586659040977609},"contact":"surface","proximity":0,"snap":false,"events":["contact","contact"]},"3/42":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgYdYCAgICAgICAaxYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgZjZmZmZmZmZmZgBYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgZjZmZmZmZmZmZgBYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgYgYuLi4uLi4uLcxYYGBgYGBgYGBgYGBgYGBgYGBgYGBcaGxsbGxsbGxsaGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.030716823394314696,"y":0.5195907832483577},"contact":null,"proximity":0,"snap":false,"events":["contact-lost"]},"3/43":{"image":null,"mode":"dragging","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"3/44":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbdoCAgICAgICAZxcYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgceISEhISEhISEaxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.08941807974809958,"y":0.5253233275379229},"contact":"surface","proximity":0,"snap":false,"events":[]},"3/45":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgYd4aGhoaGhoaGcRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgYeISEhISEhISEbBYYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.25857438057896537,"y":0.7566202847680654},"contact":"surface","proximity":0,"snap":false,"events":[]},"3/46":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXdYSEhISEhISEdBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXeomJiYmJiYmJeBUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.6764716954403259,"y":-0.9264774626911583},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"]},"3/47":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgad4SEhISEhISEbRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGbxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.4595046037040835,"y":1.3342804297994846},"contact":null,"proximity":0,"snap":false,"events":["contact","contact","contact","contact-lost"]},"4/0":{"image":null,"mode":"dragging","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"]},"4/1":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbdoCAgICAgICAZxcYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgceISEhISEhISEaxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.08941807974809958,"y":0.5253233275379229},"contact":"surface","proximity":0,"snap":false,"events":[]},"4/2":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgYd4aGhoaGhoaGcRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgYeISEhISEhISEbBYYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.25857438057896537,"y":0.7566202847680654},"contact":"surface","proximity":0,"snap":false,"events":[]},"4/3":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXdYSEhISEhISEdBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXeomJiYmJiYmJeBUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.6764716954403259,"y":-0.9264774626911583},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"]},"4/4":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgad4SEhISEhISEbRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGbxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.4595046037040835,"y":1.3342804297994846},"contact":null,"proximity":0,"snap":false,"events":["contact","contact","contact","contact-lost"]}},"missing":0,"coverage":"all","counts":{},"scripted":true};
-const $=id=>document.getElementById(id), fmt=x=>x==null?'—':Number(x).toFixed(4);
-const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const frame=(r,end=0)=>data.frames[r.episode+'/'+(r.physical+end)];
-const changed=r=>r.winners.some(w=>w.index!==r.winners[0].index);
-const name=a=>a.action+(a.at?' ('+a.at.x.toFixed(2)+', '+a.at.y.toFixed(2)+')':'');
-const keys=f=>Object.keys(f).filter(k=>f[k]).join(' · ');
-const metrics=d=>Object.entries(d||{}).map(([k,v])=>k+' '+fmt(v)).join(' · ')||'—';
-let item,event,positions=[0,0],timer,revealed=false;
-$('meta').innerHTML='<b>'+esc(data.scripted?'SCRIPTED EXAMPLE':data.arm.toUpperCase()+' ARM')+'</b>　 Generation '+data.generation+
- '<small>Decisions '+data.start+'–'+(data.end-1)+' · schema '+data.schema+' · '+data.items.length+' of '+data.total+' retained · '+data.missing+' frame gaps</small>';
-function draw(canvas,f,path=[],options=[]){
- const g=canvas.getContext('2d'), n=canvas.width=canvas.height=320;
- g.fillStyle='#173534';g.fillRect(0,0,n,n);
- if(f?.image){
-  const pixels=atob(f.image);
-  for(let i=0;i<1024;i++){let v=pixels.charCodeAt(i);g.fillStyle='rgb('+[v,v,v]+')';g.fillRect(i%32*10,Math.floor(i/32)*10,10,10)}
- }else{g.fillStyle='white';g.font='20px system-ui';g.fillText(f?'Blind interval':'Frame missing',24,48)}
- function point(p){return [(p.x+1.0625)*n/3.125,(2.0625-p.y)*n/3.125]}
- if(!f)return;
- g.strokeStyle='#009e9a';g.lineWidth=3;g.beginPath();
- for(const r of path){const p=frame(r)?.pose;if(p)g.lineTo(...point(p))}
- g.lineTo(...point(f.pose));g.stroke();
- options.forEach((w,i)=>{if(!w.action.at)return;
-  g.strokeStyle=g.fillStyle=['#0075cf','#bc4a08','#982e8a'][i];g.lineWidth=4;g.setLineDash(i?[7,4]:[]);
-  g.beginPath();g.moveTo(...point(f.pose));g.lineTo(...point(w.action.at));g.stroke();
-  g.font='bold 23px system-ui';const [x,y]=point(w.action.at);g.fillText(i+1,x-8+i*9,y-4)});
- g.setLineDash([]);g.beginPath();g.arc(...point(f.pose),6,0,7);g.fillStyle='#ffbb33';g.fill();g.strokeStyle='#29251a';g.stroke();
-}
-function matches(m){
- const q=$('search').value.trim().toLowerCase(), filter=$('filter').value, gap=Number($('interval').value);
- if(q&&!m.id.toLowerCase().includes(q)&&!m.path.some(r=>r.decision===+q)&&!m.events.some(e=>+q>=e.start&&+q<(e.end??data.end)))return false;
- if($('kind').selectedIndex&&m.kind!==$('kind').value)return false;
- if($('source').selectedIndex&&!m.path.some(r=>r.flags[$('source').value]))return false;
- if(gap&&!m.events.some(e=>e.sheet-m.sheet>=gap))return false;
- if(!$('filter').selectedIndex)return true;
- if(filter==='never recalled')return !m.recalls;
- if(filter==='blind')return m.path.some(r=>!r.visible)||m.events.some(e=>e.rows?.some(r=>!r.visible));
- if(filter==='missing detail')return m.events.length<m.recalls||m.events.some(e=>!e.rows)||m.path.some(r=>!frame(r));
- return m.events.some(e=>e.kind===filter||filter==='miss'&&['expired','stalled'].includes(e.reason)||
- filter==='observed approach'&&Object.keys(e.initial).some(k=>e.best[k]<e.initial[k])||
- e.rows?.some(r=>filter==='changed rank'&&changed(r)||filter==='ignored offer'&&r.offers.length&&!r.flags.personal));
-}
-function collection(){
- const ms=data.items.filter(matches);$('count').textContent=ms.length+' shown · oldest first';$('list').replaceChildren();
- for(const m of ms){
-  const b=document.createElement('button'), last=m.path.at(-1);b.className='card';b.setAttribute('aria-current',m===item);
-  b.innerHTML='<canvas></canvas><span><b>'+esc(m.id)+'</b> · '+esc(m.kind)+'<small>Sheet '+m.sheet+' · age '+(data.end-m.birth)+'<br>Interest '+fmt(m.score)+' · '+m.recalls+' recalls'+(!last.visible?'<br>Touch only':'')+'</small></span>';
-  draw(b.firstChild,frame(last,1));b.onclick=()=>select(m);$('list').append(b);
- }
-}
-function panel(i,title){
- return '<section class="panel"><h3>'+title+'</h3><div class="screen"><canvas id="c'+i+'"></canvas><div id="sense'+i+'"></div></div><div class="controls"><button data-step="-1" aria-label="Previous '+title+'">←</button><button data-play="'+i+'">Play</button><button data-step="1" aria-label="Next '+title+'">→</button><input aria-label="'+title+' frame" type="range" min="0" id="range'+i+'"></div></section>';
-}
-function select(m,e){
- stop();item=m;event=e||m.events.find(x=>x.rows?.some(changed))||m.events[0];revealed=false;
- const rows=event?.rows, first=rows?.findIndex(changed);
- positions=[event?.step??0,first>0?first:0];
- history.replaceState(null,'','#'+encodeURIComponent(m.id)+'/'+(event?.start??''));
- collection();
- $('detail').innerHTML='<div class="bar"><h2>'+esc(m.id)+'　·　Sheet '+m.sheet+'</h2><small>Source '+m.path[0].decision+'–'+m.path.at(-1).decision+' · admitted at '+m.birth+'</small></div>'+
- '<div class="bar"><label>Recall history　<select id="history">'+m.events.map(x=>'<option>'+x.start+' · '+esc(x.kind)+(x.rows?'':' · summary only')+'</option>').join('')+'</select></label><small>'+m.events.length+' / '+m.recalls+' events · '+m.events.filter(x=>x.rows).length+' detailed</small></div>'+
- '<div id="reason"></div><div class="pair">'+panel(0,'Original encounter')+(rows?.length?panel(1,'Later encounter'):'<section class="panel" id="gap"></section>')+'</div><div id="choice"></div>'+
- '<footer>Four exposures averaged at 32 × 32. Gold marks the hand. The line traces recorded poses, including through blindness. Arrows step the later encounter. Shift + arrows step the source. No evaluator reconstruction included.</footer>'+
- '<details><summary>Admission and coverage</summary><pre id="notes"></pre></details>';
- $('notes').textContent=JSON.stringify({interest:m.score,components:m.parts,priority:m.priority,coverage:data.coverage,counts:data.counts},null,2);
- $('history').disabled=!event;
- if(event){$('history').selectedIndex=m.events.indexOf(event);$('history').onchange=()=>select(m,m.events[$('history').selectedIndex]);
- $('reason').textContent=event.kind==='spontaneous'?'Spontaneous · no triggering cue':'Associated with source step '+(event.step+1)+' · cue distance '+fmt(event.gap)}
- if($('gap'))$('gap').textContent=event?'Playback detail unavailable. '+(event.reason||'Censored')+' · best distances '+metrics(event.best):m.recalls?'Recall evidence missing':'Never recalled';
- document.querySelectorAll('.controls').forEach((controls,i)=>{
-  controls.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>step(i,+b.dataset.step));
-  const slider=$('range'+i);slider.max=(i?rows:m.path).length;slider.oninput=()=>step(i,+slider.value-positions[i]);
-  controls.querySelector('[data-play]').onclick=()=>play(i);
- });
- paint(0);if(rows?.length)paint(1);
-}
-function stop(){clearInterval(timer);timer=null;document.querySelectorAll('[data-play]').forEach(b=>b.textContent='Play')}
-function play(i){
- if(timer)return stop();
- document.querySelector('[data-play="'+i+'"]').textContent='Pause';
- timer=setInterval(()=>{if(positions[i]>=+$('range'+i).max)return stop();step(i,1)},matchMedia('(prefers-reduced-motion: reduce)').matches?1700:950)
-}
-function step(i,d){
- if(!$('range'+i))return;
- positions[i]=Math.min(+$('range'+i).max,Math.max(0,positions[i]+d));
- if(i)revealed=d>0;paint(i);
-}
-function paint(i){
- const path=i?event.rows:item.path,j=positions[i],end=Number(j===path.length),r=path[j-end],f=frame(r,end);
- $('range'+i).value=j;draw($('c'+i),f,path.slice(0,j),i&&!end?r.winners:[]);
- $('sense'+i).textContent=(end?'After ':'Before ')+r.decision+' · '+r.episode+'/'+r.physical+' · '+(f?(f.image?'Visible':'Blind')+' · '+f.mode+' · contact '+(f.contact??'none')+' · proximity '+fmt(f.proximity)+' · snap '+(f.snap??'—')+' · '+f.events.join(', '):'Evidence missing');
- if(!i){$('sense0').append(document.createElement('small'));$('sense0').lastChild.textContent=name(r.action)+' · '+keys(r.flags);return}
- choice(r);
-}
-function choice(r){
- const w=r.winners,labels=['1 Ordinary','2 + movement','3 + consequence','Executed'];
- const rows=[...w,r.actual].map((x,i)=>'<tr><td>'+labels[i]+'</td><td>#'+x.index+' '+esc(name(x.action))+'</td>'+
- [x.terms.tactileGain,x.terms.visualGain,x.terms.attention,i===2||i===3&&data.arm==='full'?x.bonus:0,i===2||i===3&&data.arm==='full'?x.augmented:x.ordinary,x.margin].map(n=>'<td>'+fmt(n)+'</td>').join('')+'</tr>').join('');
- $('choice').innerHTML='<section class="panel"><div class="bar"><h2>Choice '+r.decision+'</h2><button id="reveal">'+(revealed?'Hide outcome':'Reveal outcome')+'</button></div>'+
- '<p id="verdict"></p><small id="strength"></small><div class="scroll"><table><tr><th>Ranking</th><th>Movement</th><th>Touch</th><th>Vision</th><th>Attention</th><th>Bonus</th><th>Score</th><th>Margin</th></tr>'+rows+'</table></div><small id="offers"></small><div id="result"></div></section>';
- $('verdict').textContent=(r.random?'Random draw · no rank credit. ':!changed(r)?'Same winner in all rankings. ':(w[0].index!==w[1].index?'Movement changed the winner. ':'')+(w[1].index!==w[2].index?'Sensory preference changed the winner. ':''))+
- (data.arm==='control'?'Rankings 2 and 3 are shadow comparisons.':data.arm==='motor'?'Ranking 3 is a shadow comparison.':'Ranking 3 is live.');
- $('strength').textContent='Strength '+fmt(r.strength)+' · IQR '+fmt(r.scale)+' · '+keys(r.flags)+(r.zero?' · '+r.zero:'')+(r.flags.personal&&!r.flags.personalOnly?' · overlapping offer':'');
- $('offers').textContent='Personal offers · '+(r.offers.map(o=>name(o.action)+' from step '+(o.step+1)).join(' / ')||'none');
- $('reveal').onclick=()=>{revealed=!revealed;choice(r);$('reveal').focus()};
- if(!revealed)return;
- const out=$('result');
- out.innerHTML='<h3 id="ending"></h3><small>Forecast → observation · vision uses the first available view, potentially after intervening actions.</small><div class="scroll"><table><tr><th>Decision</th><th>Touch</th><th>Next view</th><th>Return at</th><th>After action</th></tr>'+
- event.rows.map(x=>'<tr><td>'+x.decision+'</td><td>'+fmt(x.actual.forecast.touch)+' → '+fmt(x.observed.touch)+'</td><td>'+fmt(x.actual.forecast.vision)+' → '+fmt(x.nextDistance)+'</td><td>'+(x.nextView??'censored')+'</td><td>'+(x.visible?'Visible':'Blind')+'</td></tr>').join('')+'</table></div><p id="progress"></p><details><summary>Distances, matches and forecast errors</summary><pre id="errors"></pre></details>';
- $('ending').textContent='Recall · '+(event.reason||'active at snapshot')+' · already present: '+(event.present.join(', ')||'none');
- $('progress').textContent='Initial '+metrics(event.initial)+' → best '+metrics(event.best)+'. Comparison '+(event.comparison?event.comparison.id+' · '+metrics(event.comparison.initial)+' → '+metrics(event.comparison.best):'unmatched or unavailable');
- $('errors').textContent=JSON.stringify({before:r.before,staleAnchor:r.stale,errors:r.errors,final:event.final,samples:event.samples,matches:event.matches},null,2);
-}
-for(const id of ['search','filter','kind','source','interval'])$(id).oninput=collection;
-document.onkeydown=e=>{if(['INPUT','SELECT'].includes(e.target.tagName))return;if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.shiftKey||!event?.rows?0:1,e.key==='ArrowLeft'?-1:1)}};
-const [id,start]=location.hash.slice(1).split('/'),initial=data.items.find(m=>encodeURIComponent(m.id)===id)||data.items.find(m=>m.events.some(e=>e.rows?.some(changed)))||data.items[0];
-if(initial)select(initial,initial.events.find(e=>e.start===+start));else $('detail').textContent='No memories admitted yet.';
-</script></html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+  />
+  <title>Clydie · Encounters</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f5f4ed;
+      color: #1c3433;
+      font:
+        15px/1.45 system-ui,
+        sans-serif;
+    }
+    header {
+      background: #133d3b;
+      color: #fff;
+      padding: 16px 3%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+    h1,
+    h2 {
+      font:
+        normal 29px Georgia,
+        serif;
+    }
+    h3,
+    label,
+    summary {
+      font-size: 13px;
+      font-weight: 650;
+    }
+    header small {
+      color: #c2e2d8;
+    }
+    small {
+      display: block;
+      color: #475f60;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 268px 1fr;
+      max-width: 1600px;
+      margin: auto;
+    }
+    aside {
+      border-right: 1px solid #c8cfca;
+      padding: 16px;
+      height: calc(100vh - 92px);
+      overflow: auto;
+      position: sticky;
+      top: 0;
+    }
+    article {
+      min-width: 0;
+      padding: 18px 3%;
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      color: inherit;
+      background: #fffefa;
+      border: 1px solid #bac6c1;
+      border-radius: 5px;
+      padding: 6px 9px;
+      max-width: 100%;
+      accent-color: #0c6861;
+    }
+    button,
+    select,
+    summary {
+      cursor: pointer;
+    }
+    button:hover,
+    button[aria-current='true'] {
+      background: #daeee4;
+      border-color: #127269;
+    }
+    :focus-visible {
+      outline: 3px solid #d86824;
+      outline-offset: 2px;
+    }
+    aside input,
+    aside select {
+      width: 100%;
+      margin: 4px 0;
+    }
+    button.card {
+      display: flex;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      align-items: center;
+      margin: 7px 0;
+      padding: 8px;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      background: #173534;
+      border-radius: 4px;
+    }
+    .card canvas {
+      width: 62px;
+      flex: none;
+    }
+    .bar,
+    .controls {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin: 6px 0;
+    }
+    .bar {
+      justify-content: space-between;
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin: 12px 0;
+    }
+    .panel {
+      padding: 13px;
+      background: #fffefa;
+      border: 1px solid #d2d8ce;
+      border-radius: 8px;
+      min-width: 0;
+    }
+    .screen {
+      display: grid;
+      grid-template-columns: minmax(120px, 215px) 1fr;
+      gap: 12px;
+      align-items: center;
+      margin: 9px 0;
+    }
+    .controls input {
+      flex: 1;
+      min-width: 55px;
+      width: 70px;
+    }
+    strong,
+    .accent {
+      color: #964119;
+    }
+    #reveal {
+      background: #106359;
+      color: white;
+      padding: 7px 19px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font:
+        13px/1.55 ui-monospace,
+        monospace;
+      white-space: nowrap;
+    }
+    td,
+    th {
+      text-align: right;
+      padding: 5px;
+      border-bottom: 1px solid #dde1da;
+    }
+    th:first-child,
+    td:first-child,
+    td:nth-child(2) {
+      text-align: left;
+    }
+    .scroll {
+      overflow: auto;
+    }
+    details {
+      margin: 10px 0;
+    }
+    pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    footer {
+      margin-top: 14px;
+      color: #486460;
+      font-size: 13px;
+    }
+    @media (max-width: 1130px) {
+      .screen {
+        grid-template-columns: 1fr;
+      }
+      .screen canvas {
+        width: min(100%, 205px);
+        margin: auto;
+      }
+    }
+    @media (max-width: 800px) {
+      main,
+      .pair {
+        grid-template-columns: 1fr;
+      }
+      aside {
+        position: static;
+        height: auto;
+      }
+      #list {
+        display: flex;
+        overflow: auto;
+      }
+      .card {
+        min-width: 226px;
+      }
+      aside select {
+        width: 48%;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <small>ORIGAMI LAB　 /　 CLYDIE 3.1</small>
+      <h1>Encounters &amp; recollections</h1>
+    </div>
+    <div id="meta"></div>
+  </header>
+  <main>
+    <aside>
+      <h2>Collection</h2>
+      <input id="search" aria-label="Memory ID or decision" placeholder="ID or decision" />
+      <select id="kind" aria-label="Admission">
+        <option>All admissions</option>
+        <option>ordinary</option>
+        <option>interesting</option>
+      </select>
+      <select id="filter" aria-label="Recollection">
+        <option>All recollections</option>
+        <option>never recalled</option>
+        <option>associative</option>
+        <option>spontaneous</option>
+        <option>ignored offer</option>
+        <option>changed rank</option>
+        <option>observed approach</option>
+        <option>miss</option>
+        <option>missing detail</option>
+        <option>blind</option>
+      </select>
+      <select id="source" aria-label="Proposal source">
+        <option>All sources</option>
+        <option>native</option>
+        <option>social</option>
+        <option>personal</option>
+      </select>
+      <input
+        id="interval"
+        type="number"
+        min="0"
+        placeholder="Min. sheet gap in decisions"
+        aria-label="Minimum sheet gap in decisions"
+      />
+      <small id="count"></small>
+      <div id="list"></div>
+    </aside>
+    <article id="detail"></article>
+  </main>
+  <script id="snapshot" type="application/json">
+    {"schema":1,"generation":4,"arm":"full","start":250,"end":750,"total":16,"items":[{"id":"M00004","kind":"ordinary","sheet":250,"birth":378,"recalls":1,"score":0.6672185061221387,"parts":[0.9795918367346939,0.7857142857142857,0.5149124796758096,0.2415591897442937],"distinct":0.2415591897442937,"priority":0.7118498416968173,"path":[{"episode":2,"physical":83,"decision":333,"action":{"action":"flip"},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":84,"decision":334,"action":{"action":"beginTrace","at":{"x":-0.26979302693299084,"y":0.048920430743903565}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":85,"decision":335,"action":{"action":"beginTrace","at":{"x":0.19098144731218017,"y":0.08670402882767045}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":86,"decision":336,"action":{"action":"move","at":{"x":0.14371358501468445,"y":-0.06100190562385324}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":87,"decision":337,"action":{"action":"beginDrag","at":{"x":0.4287432793926823,"y":0.27570095976449116}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":88,"decision":338,"action":{"action":"beginTrace","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":89,"decision":339,"action":{"action":"move","at":{"x":0.20356223898075437,"y":0.6046470012733742}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":90,"decision":340,"action":{"action":"move","at":{"x":0.2325013956457308,"y":0.6262122977801763}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":91,"decision":341,"action":{"action":"move","at":{"x":0.3811045934852437,"y":0.4600026990638585}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":92,"decision":342,"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":93,"decision":343,"action":{"action":"move","at":{"x":0.2528379389003496,"y":0.8239785817930134}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":94,"decision":344,"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":95,"decision":345,"action":{"action":"beginDrag","at":{"x":0.31259343219236846,"y":0.29236681775498485}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":96,"decision":346,"action":{"action":"beginTrace","at":{"x":0.1708689742729991,"y":0.040330072813685336}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":97,"decision":347,"action":{"action":"move","at":{"x":0.24169971078942612,"y":-0.28352025987914786}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true},{"episode":2,"physical":98,"decision":348,"action":{"action":"move","at":{"x":0.22843408699480705,"y":0.586659040977609}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":false,"shared":false},"parent":null,"visible":true,"touched":true}],"events":[{"id":"M00004","start":542,"kind":"spontaneous","step":null,"gap":null,"initial":{"touch":0.5093158483505249,"vision":0.010239427909255028},"best":{"touch":3.05392518384906e-06,"vision":0.008591371588408947},"final":{"touch":0.19763050973415375,"vision":0.011837935075163841},"samples":{"touch":5,"vision":5},"stall":3,"present":["vision"],"matches":[[544,["touch"]],[545,["touch"]]],"sheet":500,"rows":[{"episode":3,"physical":42,"decision":542,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"flags":{"native":false,"social":false,"personal":true,"shadow":false,"personalOnly":true,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":false,"touched":true,"winners":[{"index":24,"action":{"action":"beginTrace","at":{"x":0.48966875621703587,"y":0.12321692222360947}},"terms":{"tactileGain":0.04204121502036115,"visualGain":0.0634690834224043,"attention":2.7530863285064697,"total":2.858596626949235},"ordinary":2.858596626949235,"augmented":2.8846456530719076,"bonus":0.02604902612267246,"forecast":{"touch":0.468087317084561,"vision":0.009077358059585094},"margin":0.05330528904163767},{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986},"margin":0.0047369164434032385},{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986},"margin":0.00446074794794038}],"strength":0.5,"scale":2.458000163915171,"before":{"touch":0.5093158483505249,"vision":0.010239427909255028},"offers":[{"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"step":5,"gap":0.019667582537340016},{"action":{"action":"beginTrace","at":{"x":0.1708689742729991,"y":0.040330072813685336}},"step":13,"gap":0.025075882517395766}],"stale":false,"zero":null,"actual":{"index":64,"action":{"action":"beginDrag","at":{"x":0.16953440547152876,"y":0.5966900800364026}},"terms":{"tactileGain":0.04394495776313728,"visualGain":0.05136056477073645,"attention":2.7680280208587646,"total":2.8633335433926383},"ordinary":2.8633335433926383,"augmented":2.889106401019848,"bonus":0.0257728576272096,"forecast":{"touch":0.4685108014296894,"vision":0.009103293530642986}},"random":false,"offerMembership":[{"native":true,"social":false,"personal":false},{"native":false,"social":false,"personal":true},{"native":false,"social":false,"personal":true}],"observed":{"touch":0.4678535759449005},"errors":{"touch":0.0003711999929924903,"vision":2.183610092743038e-08},"nextView":543,"nextDistance":0.018056781962513924},{"episode":4,"physical":0,"decision":543,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":47,"action":{"action":"move","at":{"x":0.16711865942628665,"y":0.5754051828227014}},"terms":{"tactileGain":0.09583582473229313,"visualGain":0.0772201993510473,"attention":1.3839247226715088,"total":1.5569807467548493},"ordinary":1.5569807467548493,"augmented":1.5417379660546051,"bonus":-0.015242780700244207,"forecast":{"touch":0.5192241550475005,"vision":0.0121760917827487},"margin":0.0018035416096222612},{"index":47,"action":{"action":"move","at":{"x":0.16711865942628665,"y":0.5754051828227014}},"terms":{"tactileGain":0.09583582473229313,"visualGain":0.0772201993510473,"attention":1.3839247226715088,"total":1.5569807467548493},"ordinary":1.5569807467548493,"augmented":1.5417379660546051,"bonus":-0.015242780700244207,"forecast":{"touch":0.5192241550475005,"vision":0.0121760917827487},"margin":0.0018035416096222612},{"index":13,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"terms":{"tactileGain":0.04575728914078297,"visualGain":0.07777261095121601,"attention":1.3861993551254272,"total":1.5097292552174262},"ordinary":1.5097292552174262,"augmented":1.5714515322876377,"bonus":0.061722277070211495,"forecast":{"touch":0.25463530698497494,"vision":0.012052815407514572},"margin":0.008929147886260314}],"strength":0.4285714285714286,"scale":1.3568334671421889,"before":{"touch":0.4678535759449005,"vision":0.011120947077870369},"offers":[{"action":{"action":"move","at":{"x":0.20356223898075437,"y":0.6046470012733742}},"step":6,"gap":0.0076911559794098135},{"action":{"action":"move","at":{"x":0.14371358501468445,"y":-0.06100190562385324}},"step":3,"gap":0.019052320144325903}],"stale":true,"zero":null,"actual":{"index":13,"action":{"action":"move","at":{"x":0.08941807974809958,"y":0.5253233275379229}},"terms":{"tactileGain":0.04575728914078297,"visualGain":0.07777261095121601,"attention":1.3861993551254272,"total":1.5097292552174262},"ordinary":1.5097292552174262,"augmented":1.5714515322876377,"bonus":0.061722277070211495,"forecast":{"touch":0.25463530698497494,"vision":0.012052815407514572}},"random":false,"offerMembership":[{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false}],"observed":{"touch":0.005787331610918045,"vision":0.018056781962513924},"errors":{"touch":0.00016047191624882342,"vision":4.3125847781766424e-08},"nextView":543,"nextDistance":0.018056781962513924},{"episode":4,"physical":1,"decision":544,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":16,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06711913756146907,"visualGain":0.055345029513972736,"attention":0.6926957368850708,"total":0.8151599039605126},"ordinary":0.8151599039605126,"augmented":0.7621726201305359,"bonus":-0.05298728382997675,"forecast":{"touch":0.4869009532036202,"vision":0.01681588590145111},"margin":0.008528999959243277},{"index":16,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06711913756146907,"visualGain":0.055345029513972736,"attention":0.6926957368850708,"total":0.8151599039605126},"ordinary":0.8151599039605126,"augmented":0.7621726201305359,"bonus":-0.05298728382997675,"forecast":{"touch":0.4869009532036202,"vision":0.01681588590145111},"margin":0.008528999959243277},{"index":6,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"terms":{"tactileGain":0.05279374229332354,"visualGain":0.056886858740440395,"attention":0.692753791809082,"total":0.8024343928428459},"ordinary":0.8024343928428459,"augmented":0.7755734399947823,"bonus":-0.026860952848063557,"forecast":{"touch":0.25034334141279263,"vision":0.01676364056766033},"margin":0.0067991756649044}],"strength":0.35714285714285715,"scale":0.6183489364166945,"before":{"touch":0.005787331610918045,"vision":0.018056781962513924},"offers":[{"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"step":9,"gap":0.0187083079403408},{"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"step":11,"gap":0.019436174919076885}],"stale":false,"zero":null,"actual":{"index":6,"action":{"action":"move","at":{"x":0.25857438057896537,"y":0.7566202847680654}},"terms":{"tactileGain":0.05279374229332354,"visualGain":0.056886858740440395,"attention":0.692753791809082,"total":0.8024343928428459},"ordinary":0.8024343928428459,"augmented":0.7755734399947823,"bonus":-0.026860952848063557,"forecast":{"touch":0.25034334141279263,"vision":0.01676364056766033}},"random":false,"offerMembership":[{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false}],"observed":{"touch":3.05392518384906e-06,"vision":0.010012668557465076},"errors":{"touch":0.00015667871859251052,"vision":2.2039534641749015e-08},"nextView":544,"nextDistance":0.010012668557465076},{"episode":4,"physical":2,"decision":545,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":26,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06556920242807152,"visualGain":0.041452775268825424,"attention":0.3463478684425354,"total":0.4533698461394323},"ordinary":0.4533698461394323,"augmented":0.4320505098922597,"bonus":-0.021319336247172638,"forecast":{"touch":0.4675094246834203,"vision":0.010016503743827343},"margin":0.0},{"index":26,"action":{"action":"move","at":{"x":0.1622511031330352,"y":0.5902021934456316}},"terms":{"tactileGain":0.06556920242807152,"visualGain":0.041452775268825424,"attention":0.3463478684425354,"total":0.4533698461394323},"ordinary":0.4533698461394323,"augmented":0.4320505098922597,"bonus":-0.021319336247172638,"forecast":{"touch":0.4675094246834203,"vision":0.010016503743827343},"margin":0.0},{"index":41,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"terms":{"tactileGain":0.064380924531105,"visualGain":0.04259618198545673,"attention":0.34615781903266907,"total":0.4531349255492308},"ordinary":0.4531349255492308,"augmented":0.4342352359113647,"bonus":-0.01889968963786609,"forecast":{"touch":0.4143265327816244,"vision":0.010139137506484985},"margin":9.97325990280129e-05}],"strength":0.2857142857142857,"scale":0.31921303927190275,"before":{"touch":3.05392518384906e-06,"vision":0.010012668557465076},"offers":[{"action":{"action":"beginDrag","at":{"x":0.09071460039194729,"y":0.9014262165324601}},"step":11,"gap":0.004690442527367118},{"action":{"action":"move","at":{"x":0.15297658114855273,"y":0.004613253558351432}},"step":9,"gap":0.018281841615536983}],"stale":false,"zero":null,"actual":{"index":41,"action":{"action":"move","at":{"x":-0.6764716954403259,"y":-0.9264774626911583}},"terms":{"tactileGain":0.064380924531105,"visualGain":0.04259618198545673,"attention":0.34615781903266907,"total":0.4531349255492308},"ordinary":0.4531349255492308,"augmented":0.4342352359113647,"bonus":-0.01889968963786609,"forecast":{"touch":0.4143265327816244,"vision":0.010139137506484985}},"random":false,"offerMembership":[{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false}],"observed":{"touch":0.19763047993183136,"vision":0.008591371588408947},"errors":{"touch":0.0004167370456778227,"vision":1.8200438489657245e-08},"nextView":545,"nextDistance":0.008591371588408947},{"episode":4,"physical":3,"decision":546,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"flags":{"native":true,"social":false,"personal":false,"shadow":false,"personalOnly":false,"socialSetup":false,"personalSetup":true,"shared":false},"parent":"M00004","visible":true,"touched":true,"winners":[{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.005174073035046967},{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.005174073035046967},{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967},"margin":0.0013188247262647668}],"strength":0.2142857142857143,"scale":0.1499532991329518,"before":{"touch":0.19763047993183136,"vision":0.008591371588408947},"offers":[],"stale":false,"zero":null,"actual":{"index":43,"action":{"action":"move","at":{"x":0.4595046037040835,"y":1.3342804297994846}},"terms":{"tactileGain":0.09103871055287475,"visualGain":0.07042017110384342,"attention":0.1530613750219345,"total":0.3145202566786527},"ordinary":0.3145202566786527,"augmented":0.3099698314459206,"bonus":-0.0045504252327320804,"forecast":{"touch":0.48028231751811795,"vision":0.009165283292531967}},"random":false,"offerMembership":[{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false},{"native":true,"social":false,"personal":false}],"observed":{"touch":0.19763050973415375,"vision":0.011837935075163841},"errors":{"touch":0.000566001535354913,"vision":1.1843783731535495e-08},"nextView":546,"nextDistance":0.011837935075163841}],"comparison":null,"reason":"stalled","end":547}]}],"frames":{"2/83":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkbGxsbGxsbGxsYGBgYGBgYGBgYGBgYGBgYGBgYGBgWmr6+vr6+vr6+rx4YGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWst3d3d3d3d3dzCAYGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWst3d3d3d3d3dzCAYGBgYGBgYGBgYGBgYGBgYGBgYGBay3d3d3d3d3d3MIBgYGBgYGBgYGBgYGBgYGBgYGBgYFrLd3d3d3d3d3cwgGBgYGBgYGBgYGBgYGBgYGBgYGBgWmb+/v7+/v7+/sB8YGBgYGBgYGBgYGBgYGBgYGBgYGBgXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.1977121471988605,"y":0.39622044142948715},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/84":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkYGBgYGBgYGBgYGBgYGBgYGBgYGBgWc4KCgoKCgoKCbhgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgXiZmZmZmZmZmZghgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgXiZmZmZmZmZmZghgYGBgYGBgYGBgYGBgYGBgYGBgYGBeJmZmZmZmZmZmCGBgYGBgYGBgYGBgYGBgYGBgYGBgYF4mZmZmZmZmZmYIYGBgYGBgYGBgYGBgYGBgYGBgYGBgWdoKCgoKCgoKCbRcYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGRkZGRkZGRkZGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.1977121471988605,"y":0.39622044142948715},"contact":null,"proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":["flip"]}},"2/85":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgWb4SEhISEhISEeBcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZixcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZixcYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmLFxgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmYsXGBgYGBgYGBgYGBgYGBgYGBgYGBgWcYSEhISEhISEdxYYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.26979302693299084,"y":0.048920430743903565},"contact":null,"proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/86":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgWbYKCgoKCgoKCdRoYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWgJmZmZmZmZmZixsYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWgJmZmZmZmZmZixsYGBgYGBgYGBgYGBgYGBgYGBgYGBaAmZmZmZmZmZmLGxgYGBgYGBgYGBgYGBgYGBgYGBgYFoCZmZmZmZmZmYsbGBgYGBgYGBgYGBgYGBgYGBgYGBgWdYuLi4uLi4uLfhoYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.19098144731218017,"y":0.08670402882767045},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/87":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBobGxsbGxsbGxoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYb35+fn5+fn5+axYYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgZhpmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgZhpmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBmGmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYGYaZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgYcICAgICAgICAbRcYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.14371358501468445,"y":-0.06100190562385324},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/88":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBUVFRUVFRUVFRUYGBgYGBgYGBgYGBgYGBgYGBgYGBgVc4aGhoaGhoaGeRUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVhJmZmZmZmZmZiBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVhJmZmZmZmZmZiBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWEmZmZmZmZmZmIFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYSZmZmZmZmZmYgVGBgYGBgYGBgYGBgYGBgYGBgYGBgVeIuLi4uLi4uLexUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.4287432793926823,"y":0.27570095976449116},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/89":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxwdHR0dHR0dHRwYGBgYGBgYGBgYGBgYGBgYGBgYGBgWeIaGhoaGhoaGdRgYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXh5mZmZmZmZmZhhoYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXh5mZmZmZmZmZhhoYGBgYGBgYGBgYGBgYGBgYGBgYGBeHmZmZmZmZmZmGGhgYGBgYGBgYGBgYGBgYGBgYGBgYF4eZmZmZmZmZmYYaGBgYGBgYGBgYGBgYGBgYGBgYGBgXbn5+fn5+fn5+bxoYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/90":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWc4aGhoaGhoaGexYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZjRYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWgpmZmZmZmZmZjRYYGBgYGBgYGBgYGBgYGBgYGBgYGBaCmZmZmZmZmZmNFhgYGBgYGBgYGBgYGBgYGBgYGBgYFoKZmZmZmZmZmY0WGBgYGBgYGBgYGBgYGBgYGBgYGBgWcYaGhoaGhoaGfBYYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.20356223898075437,"y":0.6046470012733742},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/91":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxgYGBgYGBgYGBgXGBgYGBgYGBgYGBgYGBgYGBgYGBgbeo2NjY2NjY2NehcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgaa319fX19fX19bBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFhYWFhYWFhYWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.2325013956457308,"y":0.6262122977801763},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/92":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZcYSEhISEhISEcRoYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZgpmZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZgpmZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBmCmZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGYKZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgYdImJiYmJiYmJdxsYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.3811045934852437,"y":0.4600026990638585},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/93":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgWa3l5eXl5eXl5aRYYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgXgJCQkJCQkJCQexUYGBgYGBgYGBgYGBgYGBgYGBgYGBcZGhoaGhoaGhoYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.15297658114855273,"y":0.004613253558351432},"contact":"edge","proximity":0.8462248813882856,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/94":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgVdYSEhISEhISEchcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgViZmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgViZmZmZmZmZmZhBcYGBgYGBgYGBgYGBgYGBgYGBgYGBWJmZmZmZmZmZmEFxgYGBgYGBgYGBgYGBgYGBgYGBgYFYmZmZmZmZmZmYQXGBgYGBgYGBgYGBgYGBgYGBgYGBgVdYKCgoKCgoKCbxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.2528379389003496,"y":0.8239785817930134},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/95":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbcoSEhISEhISEcBYYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbhJmZmZmZmZmZghcYGBgYGBgYGBgYGBgYGBgYGBgYGBuEmZmZmZmZmZmCFxgYGBgYGBgYGBgYGBgYGBgYGBgYG4SZmZmZmZmZmYIXGBgYGBgYGBgYGBgYGBgYGBgYGBgbdIaGhoaGhoaGchcYGBgYGBgYGBgYGBgYGBgYGBgYGBgWFxcXFxcXFxcXGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.09071460039194729,"y":0.9014262165324601},"contact":null,"proximity":0,"snap":false,"events":["contact-lost","grip-failed"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/96":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBUVFRUVFRUVFRUYGBgYGBgYGBgYGBgYGBgYGBgYGBgYfYuLi4uLi4uLeRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZi5mZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZi5mZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBmLmZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYGYuZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGcxUYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.31259343219236846,"y":0.29236681775498485},"contact":null,"proximity":0,"snap":false,"events":["grip-failed"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/97":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgXd4KCgoKCgoKCahcYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYi5mZmZmZmZmZfRgYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYi5mZmZmZmZmZfRgYGBgYGBgYGBgYGBgYGBgYGBgYGBiLmZmZmZmZmZl9GBgYGBgYGBgYGBgYGBgYGBgYGBgYGIuZmZmZmZmZmX0YGBgYGBgYGBgYGBgYGBgYGBgYGBgYfouLi4uLi4uLchgYGBgYGBgYGBgYGBgYGBgYGBgYGBgaGxsbGxsbGxsaGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.1708689742729991,"y":0.040330072813685336},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/98":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBobGxsbGxsbGxoXGBgYGBgYGBgYGBgYGBgYGBgYGBgYbYSEhISEhISEdRsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZf5mZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgZf5mZmZmZmZmZhBsYGBgYGBgYGBgYGBgYGBgYGBgYGBl/mZmZmZmZmZmEGxgYGBgYGBgYGBgYGBgYGBgYGBgYGX+ZmZmZmZmZmYQbGBgYGBgYGBgYGBgYGBgYGBgYGBgaaX19fX19fX19axoYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.24169971078942612,"y":-0.28352025987914786},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"2/99":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgVeYiIiIiIiIiIdhUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgViJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgViJmZmZmZmZmZhBUYGBgYGBgYGBgYGBgYGBgYGBgYGBWImZmZmZmZmZmEFRgYGBgYGBgYGBgYGBgYGBgYGBgYFYiZmZmZmZmZmYQVGBgYGBgYGBgYGBgYGBgYGBgYGBgVfIuLi4uLi4uLdxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.22843408699480705,"y":0.586659040977609},"contact":"surface","proximity":0,"snap":false,"events":["contact","contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"3/42":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBYWFhYWFhYWFhYYGBgYGBgYGBgYGBgYGBgYGBgYGBgYdYCAgICAgICAaxYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgZjZmZmZmZmZmZgBYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgZjZmZmZmZmZmZgBYYGBgYGBgYGBgYGBgYGBgYGBgYGBmNmZmZmZmZmZmAFhgYGBgYGBgYGBgYGBgYGBgYGBgYGY2ZmZmZmZmZmYAWGBgYGBgYGBgYGBgYGBgYGBgYGBgYgYuLi4uLi4uLcxYYGBgYGBgYGBgYGBgYGBgYGBgYGBcaGxsbGxsbGxsaGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"idle","pose":{"x":0.030716823394314696,"y":0.5195907832483577},"contact":null,"proximity":0,"snap":false,"events":["contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":["flip"]}},"3/43":{"image":null,"mode":"dragging","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"3/44":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbdoCAgICAgICAZxcYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgceISEhISEhISEaxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.08941807974809958,"y":0.5253233275379229},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"3/45":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgYd4aGhoaGhoaGcRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgYeISEhISEhISEbBYYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.25857438057896537,"y":0.7566202847680654},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"3/46":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXdYSEhISEhISEdBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXeomJiYmJiYmJeBUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.6764716954403259,"y":-0.9264774626911583},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"3/47":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgad4SEhISEhISEbRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGbxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.4595046037040835,"y":1.3342804297994846},"contact":null,"proximity":0,"snap":false,"events":["contact","contact","contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"4/0":{"image":null,"mode":"dragging","pose":{"x":0.16953440547152876,"y":0.5966900800364026},"contact":"surface","proximity":0,"snap":false,"events":["contact"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"4/1":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBkZGRkZGRkZGRgYGBgYGBgYGBgYGBgYGBgYGBgYGBgbdoCAgICAgICAZxcYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgdi5mZmZmZmZmZexgYGBgYGBgYGBgYGBgYGBgYGBgYGB2LmZmZmZmZmZl7GBgYGBgYGBgYGBgYGBgYGBgYGBgYHYuZmZmZmZmZmXsYGBgYGBgYGBgYGBgYGBgYGBgYGBgceISEhISEhISEaxgYGBgYGBgYGBgYGBgYGBgYGBgYGBgcHR0dHR0dHR0cGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.08941807974809958,"y":0.5253233275379229},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"4/2":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgZGRkZGRkZGRkXGBgYGBgYGBgYGBgYGBgYGBgYGBgYd4aGhoaGhoaGcRUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgZiJmZmZmZmZmZfxUYGBgYGBgYGBgYGBgYGBgYGBgYGBmImZmZmZmZmZl/FRgYGBgYGBgYGBgYGBgYGBgYGBgYGYiZmZmZmZmZmX8VGBgYGBgYGBgYGBgYGBgYGBgYGBgYeISEhISEhISEbBYYGBgYGBgYGBgYGBgYGBgYGBgYGBcVFRUVFRUVFRUVGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.25857438057896537,"y":0.7566202847680654},"contact":"surface","proximity":0,"snap":false,"events":[],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"4/3":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcYGBgYGBgYGBcYGBgYGBgYGBgYGBgYGBgYGBgYGBgXdYSEhISEhISEdBUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXiJmZmZmZmZmZhhUYGBgYGBgYGBgYGBgYGBgYGBgYGBeImZmZmZmZmZmGFRgYGBgYGBgYGBgYGBgYGBgYGBgYF4iZmZmZmZmZmYYVGBgYGBgYGBgYGBgYGBgYGBgYGBgXeomJiYmJiYmJeBUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":-0.6764716954403259,"y":-0.9264774626911583},"contact":null,"proximity":0,"snap":false,"events":["contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}},"4/4":{"image":"GBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBcXFxcXFxcXFxcYGBgYGBgYGBgYGBgYGBgYGBgYGBgad4SEhISEhISEbRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgbi5mZmZmZmZmZfRUYGBgYGBgYGBgYGBgYGBgYGBgYGBuLmZmZmZmZmZl9FRgYGBgYGBgYGBgYGBgYGBgYGBgYG4uZmZmZmZmZmX0VGBgYGBgYGBgYGBgYGBgYGBgYGBgZeoaGhoaGhoaGbxUYGBgYGBgYGBgYGBgYGBgYGBgYGBgXFxcXFxcXFxcWGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA==","mode":"tracing","pose":{"x":0.4595046037040835,"y":1.3342804297994846},"contact":null,"proximity":0,"snap":false,"events":["contact","contact","contact","contact-lost"],"material":{"layers":[{"id":0,"z":0,"points":[[0,0],[1,0],[1,1],[0,1]]}],"operations":[]}}},"missing":0,"coverage":"all","counts":{},"scripted":true}
+  </script>
+  <script>
+    'use strict';
+    const data = JSON.parse(document.getElementById('snapshot').textContent);
+    document.getElementById('snapshot').remove();
+    const $ = (id) => document.getElementById(id),
+      fmt = (x) => (x == null ? '—' : Number(x).toFixed(4));
+    const esc = (x) =>
+      String(x).replace(
+        /[&<>"']/g,
+        (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+      );
+    const frame = (r, end = 0) => data.frames[r.episode + '/' + (r.physical + end)];
+    const changed = (r) => r.winners.some((w) => w.index !== r.winners[0].index);
+    const name = (a) => a.action + (a.at ? ' (' + a.at.x.toFixed(2) + ', ' + a.at.y.toFixed(2) + ')' : '');
+    const keys = (f) =>
+      Object.keys(f)
+        .filter((k) => f[k])
+        .map(
+          (k) =>
+            ({
+              personalOnly: 'personal only',
+              personalSetup: 'prior or current personal recall',
+              socialSetup: 'social contribution',
+              shadow: 'shadow overlap',
+            })[k] || k,
+        )
+        .join(' · ');
+    const metrics = (d) =>
+      Object.entries(d || {})
+        .map(([k, v]) => k + ' ' + fmt(v))
+        .join(' · ') || '—';
+    let item,
+      event,
+      positions = [0, 0],
+      timer,
+      revealed = false;
+    $('meta').innerHTML =
+      '<b>' +
+      esc(data.scripted ? 'SCRIPTED EXAMPLE' : data.arm.toUpperCase() + ' ARM') +
+      '</b>　 Generation ' +
+      data.generation +
+      '<small>Decisions ' +
+      data.start +
+      '–' +
+      (data.end - 1) +
+      ' · schema ' +
+      data.schema +
+      ' · ' +
+      data.items.length +
+      ' of ' +
+      data.total +
+      ' retained · ' +
+      data.missing +
+      ' frame gaps</small>';
+    function draw(canvas, f, path = [], options = []) {
+      const g = canvas.getContext('2d'),
+        n = (canvas.width = canvas.height = 320);
+      g.fillStyle = '#173534';
+      g.fillRect(0, 0, n, n);
+      if (f?.image) {
+        const pixels = atob(f.image);
+        for (let i = 0; i < 1024; i++) {
+          let v = pixels.charCodeAt(i);
+          g.fillStyle = 'rgb(' + [v, v, v] + ')';
+          g.fillRect((i % 32) * 10, Math.floor(i / 32) * 10, 10, 10);
+        }
+      } else {
+        g.fillStyle = 'white';
+        g.font = '20px system-ui';
+        g.fillText(f ? 'Blind interval' : 'Frame missing', 24, 48);
+      }
+      function point(p) {
+        return [((p.x + 1.0625) * n) / 3.125, ((2.0625 - p.y) * n) / 3.125];
+      }
+      if (!f) return;
+      g.strokeStyle = '#009e9a';
+      g.lineWidth = 3;
+      g.beginPath();
+      for (const r of path) {
+        const p = frame(r)?.pose;
+        if (p) g.lineTo(...point(p));
+      }
+      g.lineTo(...point(f.pose));
+      g.stroke();
+      options.forEach((w, i) => {
+        if (!w.action.at) return;
+        g.strokeStyle = g.fillStyle = ['#0075cf', '#bc4a08', '#982e8a'][i];
+        g.lineWidth = 4;
+        g.setLineDash(i ? [7, 4] : []);
+        g.beginPath();
+        g.moveTo(...point(f.pose));
+        g.lineTo(...point(w.action.at));
+        g.stroke();
+        g.font = 'bold 23px system-ui';
+        const [x, y] = point(w.action.at);
+        g.fillText(i + 1, x - 8 + i * 9, y - 4);
+      });
+      g.setLineDash([]);
+      g.beginPath();
+      g.arc(...point(f.pose), 6, 0, 7);
+      g.fillStyle = '#ffbb33';
+      g.fill();
+      g.strokeStyle = '#29251a';
+      g.stroke();
+    }
+    function matches(m) {
+      const q = $('search').value.trim().toLowerCase(),
+        filter = $('filter').value,
+        gap = Number($('interval').value);
+      if (
+        q &&
+        !m.id.toLowerCase().includes(q) &&
+        !m.path.some((r) => r.decision === +q) &&
+        !m.events.some((e) => +q >= e.start && +q < (e.end ?? data.end))
+      )
+        return false;
+      if ($('kind').selectedIndex && m.kind !== $('kind').value) return false;
+      if ($('source').selectedIndex && !m.path.some((r) => r.flags[$('source').value])) return false;
+      if (gap && !m.events.some((e) => e.sheet - m.sheet >= gap)) return false;
+      if (!$('filter').selectedIndex) return true;
+      if (filter === 'never recalled') return !m.recalls;
+      if (filter === 'blind')
+        return m.path.some((r) => !r.visible) || m.events.some((e) => e.rows?.some((r) => !r.visible));
+      if (filter === 'missing detail')
+        return m.events.length < m.recalls || m.events.some((e) => !e.rows) || m.path.some((r) => !frame(r));
+      return m.events.some(
+        (e) =>
+          e.kind === filter ||
+          (filter === 'miss' && ['expired', 'stalled'].includes(e.reason)) ||
+          (filter === 'observed approach' && Object.keys(e.initial).some((k) => e.best[k] < e.initial[k])) ||
+          e.rows?.some(
+            (r) =>
+              (filter === 'changed rank' && changed(r)) ||
+              (filter === 'ignored offer' && r.offers.length && !r.flags.personal),
+          ),
+      );
+    }
+    function collection() {
+      const ms = data.items.filter(matches);
+      $('count').textContent = ms.length + ' shown · oldest first';
+      $('list').replaceChildren();
+      for (const m of ms) {
+        const b = document.createElement('button'),
+          last = m.path.at(-1);
+        b.className = 'card';
+        b.setAttribute('aria-current', m === item);
+        b.innerHTML =
+          '<canvas></canvas><span><b>' +
+          esc(m.id) +
+          '</b> · ' +
+          esc(m.kind) +
+          '<small>Sheet ' +
+          m.sheet +
+          ' · age ' +
+          (data.end - m.birth) +
+          '<br>Interest ' +
+          fmt(m.score) +
+          ' · ' +
+          m.recalls +
+          ' recalls' +
+          (!last.visible ? '<br>Touch only' : '') +
+          '</small></span>';
+        draw(b.firstChild, frame(last, 1));
+        b.onclick = () => select(m);
+        $('list').append(b);
+      }
+    }
+    function panel(i, title) {
+      return (
+        '<section class="panel"><h3>' +
+        title +
+        '</h3><div class="screen"><canvas id="c' +
+        i +
+        '"></canvas><div id="sense' +
+        i +
+        '"></div></div><div class="controls"><button data-step="-1" aria-label="Previous ' +
+        title +
+        '">←</button><button data-play="' +
+        i +
+        '">Play</button><button data-step="1" aria-label="Next ' +
+        title +
+        '">→</button><input aria-label="' +
+        title +
+        ' frame" type="range" min="0" id="range' +
+        i +
+        '"></div><details><summary>Evaluator · material reconstruction</summary><canvas id="layer' +
+        i +
+        '" style="width:180px"></canvas><small id="ops' +
+        i +
+        '"></small></details></section>'
+      );
+    }
+    function select(m, e) {
+      stop();
+      item = m;
+      event = e || m.events.find((x) => x.rows?.some(changed)) || m.events[0];
+      revealed = false;
+      const rows = event?.rows,
+        first = rows?.findIndex(changed);
+      positions = [event?.step ?? 0, first > 0 ? first : 0];
+      history.replaceState(null, '', '#' + encodeURIComponent(m.id) + '/' + (event?.start ?? ''));
+      collection();
+      $('detail').innerHTML =
+        '<div class="bar"><h2>' +
+        esc(m.id) +
+        '　·　Sheet ' +
+        m.sheet +
+        '</h2><small>Source ' +
+        m.path[0].decision +
+        '–' +
+        m.path.at(-1).decision +
+        ' · admitted at ' +
+        m.birth +
+        '</small></div>' +
+        '<div class="bar"><label>Recall history　<select id="history">' +
+        m.events
+          .map((x) => '<option>' + x.start + ' · ' + esc(x.kind) + (x.rows ? '' : ' · summary only') + '</option>')
+          .join('') +
+        '</select></label><small>' +
+        m.events.length +
+        ' / ' +
+        m.recalls +
+        ' events · ' +
+        m.events.filter((x) => x.rows).length +
+        ' detailed</small></div>' +
+        '<div id="reason"></div><div class="pair">' +
+        panel(0, 'Original encounter') +
+        (rows?.length ? panel(1, 'Later encounter') : '<section class="panel" id="gap"></section>') +
+        '</div><div id="choice"></div>' +
+        '<footer>Four exposures averaged at 32 × 32. Gold marks the hand. The line traces recorded poses, including through blindness. Arrows step the later encounter. Shift + arrows step the source. Evaluator panels use verified material history and stay separate from sensory playback.</footer>' +
+        '<details><summary>Admission and coverage</summary><pre id="notes"></pre></details>';
+      $('notes').textContent = JSON.stringify(
+        {
+          interest: m.score,
+          components: m.parts,
+          priority: m.priority,
+          coverage: data.coverage,
+          counts: data.counts,
+        },
+        null,
+        2,
+      );
+      $('history').disabled = !event;
+      if (event) {
+        $('history').selectedIndex = m.events.indexOf(event);
+        $('history').onchange = () => select(m, m.events[$('history').selectedIndex]);
+        $('reason').textContent =
+          event.kind === 'spontaneous'
+            ? 'Spontaneous · no triggering cue'
+            : 'Associated with source step ' + (event.step + 1) + ' · cue distance ' + fmt(event.gap);
+      }
+      if (event && event.rows?.length) {
+        const jump = document.createElement('button');
+        jump.textContent = 'Jump to activation';
+        jump.onclick = () => {
+          stop();
+          positions = [event.step ?? 0, 0];
+          revealed = false;
+          paint(0);
+          paint(1);
+        };
+        $('reason').append(' ', jump);
+      }
+      if ($('gap'))
+        $('gap').textContent = event
+          ? 'Playback detail unavailable. ' +
+            (event.reason || 'Censored') +
+            ' · best distances ' +
+            metrics(event.best)
+          : m.recalls
+            ? 'Recall evidence missing'
+            : 'Never recalled';
+      document.querySelectorAll('.controls').forEach((controls, i) => {
+        controls.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => step(i, +b.dataset.step)));
+        const slider = $('range' + i);
+        slider.max = (i ? rows : m.path).length;
+        slider.oninput = () => step(i, +slider.value - positions[i]);
+        controls.querySelector('[data-play]').onclick = () => play(i);
+      });
+      paint(0);
+      if (rows?.length) paint(1);
+    }
+    function stop() {
+      clearInterval(timer);
+      timer = null;
+      document.querySelectorAll('[data-play]').forEach((b) => (b.textContent = 'Play'));
+    }
+    function play(i) {
+      if (timer) return stop();
+      document.querySelector('[data-play="' + i + '"]').textContent = 'Pause';
+      timer = setInterval(
+        () => {
+          if (positions[i] >= +$('range' + i).max) return stop();
+          step(i, 1);
+        },
+        matchMedia('(prefers-reduced-motion: reduce)').matches ? 1700 : 950,
+      );
+    }
+    function step(i, d) {
+      if (!$('range' + i)) return;
+      positions[i] = Math.min(+$('range' + i).max, Math.max(0, positions[i] + d));
+      if (i) revealed = d > 0;
+      paint(i);
+    }
+    function evaluator(i, f) {
+      const canvas = $('layer' + i),
+        material = f?.material;
+      canvas.hidden = !material?.layers;
+      $('ops' + i).textContent = canvas.hidden
+        ? 'Reconstruction unavailable'
+        : 'Operations · ' +
+          (material.operations.join(', ') || 'none') +
+          ' · facets by layer ' +
+          material.layers.map((l) => l.id + ' @ ' + l.z).join(', ');
+      if (canvas.hidden) return;
+      const g = canvas.getContext('2d');
+      canvas.width = canvas.height = 320;
+      for (const layer of [...material.layers].sort((a, b) => a.z - b.z)) {
+        g.beginPath();
+        for (const [x, y] of layer.points) g.lineTo((x + 1.0625) * 102.4, (2.0625 - y) * 102.4);
+        g.closePath();
+        g.fillStyle = 'hsl(' + ((layer.z * 47 + 32) % 360) + ' 65% 80%)';
+        g.fill();
+        g.stroke();
+      }
+    }
+    function paint(i) {
+      const path = i ? event.rows : item.path,
+        j = positions[i],
+        end = Number(j === path.length),
+        r = path[j - end],
+        f = frame(r, end);
+      evaluator(i, f);
+      $('range' + i).value = j;
+      draw($('c' + i), f, path.slice(0, j), i && !end ? r.winners : []);
+      $('sense' + i).textContent =
+        (end ? 'After ' : 'Before ') +
+        r.decision +
+        ' · ' +
+        r.episode +
+        '/' +
+        r.physical +
+        ' · ' +
+        (f
+          ? (f.image ? 'Visible' : 'Blind') +
+            ' · ' +
+            f.mode +
+            ' · contact ' +
+            (f.contact ?? 'none') +
+            ' · proximity ' +
+            fmt(f.proximity) +
+            ' · snap ' +
+            (f.snap ?? '—') +
+            ' · ' +
+            f.events.join(', ')
+          : 'Evidence missing');
+      if (!i) {
+        $('sense0').append(document.createElement('small'));
+        $('sense0').lastChild.textContent = name(r.action) + ' · ' + keys(r.flags);
+        return;
+      }
+      choice(r);
+    }
+    function choice(r) {
+      const w = r.winners,
+        labels = ['1 Ordinary', '2 + movement', '3 + consequence', 'Executed'];
+      const rows = [...w, r.actual]
+        .map(
+          (x, i) =>
+            '<tr><td>' +
+            labels[i] +
+            '</td><td>#' +
+            x.index +
+            ' ' +
+            esc(name(x.action)) +
+            '</td>' +
+            [
+              x.terms.tactileGain,
+              x.terms.visualGain,
+              x.terms.attention,
+              i === 2 || (i === 3 && data.arm === 'full') ? x.bonus : 0,
+              i === 2 || (i === 3 && data.arm === 'full') ? x.augmented : x.ordinary,
+              x.margin,
+            ]
+              .map((n) => '<td>' + fmt(n) + '</td>')
+              .join('') +
+            '</tr>',
+        )
+        .join('');
+      $('choice').innerHTML =
+        '<section class="panel"><div class="bar"><h2>Choice ' +
+        r.decision +
+        '</h2><button id="reveal">' +
+        (revealed ? 'Hide outcome' : 'Reveal outcome') +
+        '</button></div>' +
+        '<p id="verdict"></p><small id="strength"></small><div class="scroll"><table><tr><th>Ranking</th><th>Movement</th><th>Touch</th><th>Vision</th><th>Attention</th><th>Bonus</th><th>Score</th><th>Margin</th></tr>' +
+        rows +
+        '</table></div><small id="offers"></small><div id="result"></div></section>';
+      $('verdict').textContent =
+        (r.random
+          ? 'Random draw · no rank credit. '
+          : !changed(r)
+            ? 'Same winner in all rankings. '
+            : (w[0].index !== w[1].index ? 'Movement changed the winner. ' : '') +
+              (w[1].index !== w[2].index ? 'Sensory preference changed the winner. ' : '')) +
+        (data.arm === 'control'
+          ? 'Rankings 2 and 3 are shadow comparisons.'
+          : data.arm === 'motor'
+            ? 'Ranking 3 is a shadow comparison.'
+            : 'Ranking 3 is live.');
+      $('strength').textContent =
+        'Strength ' +
+        fmt(r.strength) +
+        ' · IQR ' +
+        fmt(r.scale) +
+        ' · ' +
+        keys(r.flags) +
+        (r.zero ? ' · ' + r.zero : '') +
+        (r.flags.personal && !r.flags.personalOnly ? ' · overlapping offer' : '');
+      $('offers').textContent =
+        'Personal offers · ' +
+        (r.offers.map((o) => name(o.action) + ' from step ' + (o.step + 1)).join(' / ') || 'none');
+      $('reveal').onclick = () => {
+        revealed = !revealed;
+        choice(r);
+        $('reveal').focus();
+      };
+      if (!revealed) return;
+      const out = $('result');
+      out.innerHTML =
+        '<h3 id="ending"></h3><small>Forecast → observation · vision uses the first available view, potentially after intervening actions.</small><div class="scroll"><table><tr><th>Decision</th><th>Touch</th><th>Next view</th><th>Return at</th><th>After action</th></tr>' +
+        event.rows
+          .map(
+            (x) =>
+              '<tr><td>' +
+              x.decision +
+              '</td><td>' +
+              fmt(x.actual.forecast.touch) +
+              ' → ' +
+              fmt(x.observed.touch) +
+              '</td><td>' +
+              fmt(x.actual.forecast.vision) +
+              ' → ' +
+              fmt(x.nextDistance) +
+              '</td><td>' +
+              (x.nextView ?? 'censored') +
+              '</td><td>' +
+              (x.visible ? 'Visible' : 'Blind') +
+              '</td></tr>',
+          )
+          .join('') +
+        '</table></div><p id="progress"></p><details><summary>Distances, matches and forecast errors</summary><pre id="errors"></pre></details>';
+      $('ending').textContent =
+        'Recall · ' +
+        (event.reason || 'active at snapshot') +
+        ' · already present: ' +
+        (event.present.join(', ') || 'none');
+      $('progress').textContent =
+        'Initial ' +
+        metrics(event.initial) +
+        ' → best ' +
+        metrics(event.best) +
+        '. Comparison ' +
+        (event.comparison
+          ? event.comparison.id +
+            ' · ' +
+            metrics(event.comparison.initial) +
+            ' → ' +
+            metrics(event.comparison.best)
+          : 'unmatched or unavailable');
+      $('errors').textContent = JSON.stringify(
+        {
+          before: r.before,
+          staleAnchor: r.stale,
+          forecast: r.actual.forecast,
+          offersByWinner: r.offerMembership,
+          errors: r.errors,
+          intervening: r.intervening,
+          final: event.final,
+          samples: event.samples,
+          matches: event.matches,
+        },
+        null,
+        2,
+      );
+    }
+    for (const id of ['search', 'filter', 'kind', 'source', 'interval']) $(id).oninput = collection;
+    document.onkeydown = (e) => {
+      if (['INPUT', 'SELECT'].includes(e.target.tagName)) return;
+      if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        step(e.shiftKey || !event?.rows ? 0 : 1, e.key === 'ArrowLeft' ? -1 : 1);
+      }
+    };
+    const [id, start] = location.hash.slice(1).split('/'),
+      initial =
+        data.items.find((m) => encodeURIComponent(m.id) === id) ||
+        data.items.find((m) => m.events.some((e) => e.rows?.some(changed))) ||
+        data.items[0];
+    if (initial)
+      select(
+        initial,
+        initial.events.find((e) => e.start === +start),
+      );
+    else $('detail').textContent = 'No memories admitted yet.';
+  </script>
+</html>
