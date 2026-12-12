@@ -1,8 +1,8 @@
 # Clydie 3.1 · Following one recollection
 
-Download [the disposable learner snapshot](encounters/learner.html) and open it locally. At decision 542 the ordinary winner is 24 and the added movement wins at 64. Press → once. At 543 the movement list still favors 47, but the remembered consequence favors 13. Reveal the trajectory and check the gap at activation. The visual target was already near. The joint attempt stalled. No unchosen trajectory was executed.
+Download [the disposable learner snapshot](encounters/learner.html) and open it locally. At decision 542 the ordinary winner is 24 and the added movement wins at 64. Press → once. At 543 the movement list still favors 47, but the remembered consequence favors 13. Reveal the trajectory and check the gap at activation. The visual target was already near. Touch was recovered after action 543 while vision remained near. This ordinary surface contact completes the sensory target. It does not establish flexible recollection. No unchosen trajectory was executed.
 
-[The scripted exercise](encounters/scripted.html) edits the admission, trigger, action and handoff of a copy for UI testing. It demonstrates an ordinary memory, spontaneous recall, a blind drag across episode indices, losing offers and a miss. Its scores come from the underlying fixture. Exclude it from scientific counts.
+[The scripted exercise](encounters/scripted.html) edits the admission, trigger, action and handoff of a copy for UI testing. It demonstrates an ordinary memory, spontaneous recall, a blind drag across episode indices, losing offers and a separate stalled case under M00006. Its scores come from the underlying fixture. Exclude it from scientific counts.
 
 ## Export and inspect
 
@@ -32,9 +32,40 @@ See [versioned settings](../worldmodel/autobiography.py). The RNG uses seed + 31
 
 Association uses half the Euclidean distance of unit tactile context and pooled sight, plus normalized hand distance. Missing and degenerate evidence drops out. It requires hand-mode agreement and sensory evidence. Stable first minima per memory, then the five closest within .035, precede weighted sampling. Spontaneous draws can occur without evidence. Idle rates are 1/256, 1/64 in the quiet quartile, otherwise an associative attempt at 1/32. Cooldown is 16 decisions, reuse delay 128. Up to two compatible proposals enter after ordinary proposals. Native duplicates remain. Random choices use the live list uniformly.
 
-The consequence score uses equal available-channel weights, bounded RMS and original-list IQR. Strength falls from .5 to zero in eight decisions. Vision forecasts the next available field from the last actual anchor. The 48-D grounded cue never serves as the 64-D touch target. Vision uses 8 × 4 × 4 pooled coordinates. Candidate evaluation cannot update the posterior. Only the existing executed feedback path learns. A return requires an initial distance above .08, subsequent improvement of at least .06 and distance at most .08, simultaneously for joint targets. Three comparable steps without a new improvement of more than .06, a surprise percentile of .995, expiry and boundaries can release recall. During blindness a missing joint channel cannot advance the stall counter. Later vision can settle a forecast but cannot change a termination.
+The consequence score uses equal available-channel weights, bounded RMS and original-list IQR. Strength falls from .5 to zero in eight decisions. Vision forecasts the next available field from the last actual anchor. The 48-D grounded cue never serves as the 64-D touch target. Vision uses 8 × 4 × 4 pooled coordinates. Candidate evaluation cannot update the posterior. Only the existing executed feedback path learns.
 
-Specificity samples all activations with a separate seed of 3107 plus the decision. The comparison target has the same modalities, initial shared distances within .10 and best cue distance within .10, subject to age and reuse eligibility. Only the exporter scores the recorded observations against that target. Unmatched and unavailable cases remain explicit. Counters in metrics.jsonl include evictions. The offline breakdown covers retained events. Treat missing detail separately.
+## Interpreting schema 2
+
+The scoring identifier is `simultaneous-v2`. Schema 1 snapshots retain their historical results. To inspect or reproduce those checkpoints use the reviewed checkout at `aedfe2f`. The revised runner and exporter reject them because the changed end time can change later actions, memory retention and sample composition. Start the revised experiment on an independent, verified pre-3.1 combined parent. Flag-off operation and pre-3.1 checkpoints remain supported.
+
+Action D leads to the observation **after D**. The next decision counter, also the exclusive event end, is D + 1. The viewer labels outcomes separately from terminations. At activation each available target channel at distance ≤ .08 is already present. A channel is recovered at an observation only if it began above .08, has improved by ≥ .06 and is now at most .08 away. A missing baseline is flagged and cannot earn improvement.
+
+- **Complete** ends at the first real observation with every target channel near and at least one recovered at that instant. An initially near channel can supply the other part. Only complete recovery earns one retention increment.
+- **Partial** preserves a recovered channel even when the target was never simultaneously near. Intermediate partial evidence survives later completion as a separate flag.
+- **Maintenance** requires all channels initially near and at least one comparable observation, with all comparable observations near throughout.
+- **Insufficient** applies when there was no recovery and either the baseline was incomplete or no observation covered the target. The two limitations also have independent counters.
+- **Miss** covers the remaining observed cases. Interruption, actor transfer, a fresh sheet and surprise are also marked as censored in the ledger. Review censoring alongside outcomes.
+
+The reported best includes activation when available. Final means the last valid observation of that channel. Neither of these summaries can confirm a joint return. The stall reference starts at activation and ratchets to a new best after at least .06 cumulative progress on an outstanding channel. Oscillation cannot earn a second reset. Joint blindness saves touch evidence without consuming a stall opportunity. Three comparable observations without meaningful progress, a .995 surprise percentile, eight decisions or a boundary can release recall. A simultaneous complete observation takes priority. Later sight can settle a forecast without extending recall.
+
+## Scientific ledger and playback coverage
+
+Use `python -m worldmodel.report31 "$copy"` for the pilot. The report verifies the latest generation and folds the committed episode deltas into `bySheetAndTrigger` and `lifetime` for its arm. It checks the result against checkpoint totals. For each trigger, activations equal ended plus active. Ended equals the sum of the five exclusive sensory outcomes. An episode ending mid-recall commits the activation once and carries the progress reference, observation counts, frozen comparison and pending predictions forward. Decisions and rankings accrue when executed. Endpoints and paired progress accrue once at termination.
+
+Spontaneous eligibility counts idle cross-sheet opportunities after cooldown. Association is eligible when the spontaneous draw did not fire. Do not sum these overlapping denominators. Random decisions have separate counts and earn no rank-change credit. Source flags count activations. Return flags count executed decisions. Prior social and personal flags at the start of a path include earlier setup on that sheet. These provenance categories can overlap.
+
+For each sum use its matching `/n` denominator. Initial, best and final may have different denominators. Progress requires a valid baseline and subsequent observation. Paired progress compares the same observed channel against both targets. A separate deterministic draw with seed 3107 plus the activation decision freezes a target of the same modalities within .10 of each initial shared distance and within .10 of broad cue distance. This observer never changes offers, scores, learning or the policy RNG. Report unmatched and censored counts. Only `viewer` examples and retention coverage depend on surviving playback. Missing keys in sparse counts denote zero, and a missing or zero denominator cannot support a rate.
+
+## Read-only trained-coordinate check before any pilot
+
+On an authorized stopped, immutable copy of the trained combined arm, validate the ledger, both generations, encoder and replay fingerprints first. Preselect caches evenly across the retained decision range and sheets before looking at results. Include fresh views, sustained contact, blind drags and first returns where available. Record selection, hashes, sample sizes and any missing strata privately. Use the trusted replay cache paths in the verified generation's replay list. Keep outputs outside the lifetime.
+
+```bash
+python -m worldmodel.calibrate31 --lag 43 "${selected_caches[@]}" > "$outside/calibration-43.json"
+python -m worldmodel.calibrate31 --lag 97 "${selected_caches[@]}" > "$outside/calibration-97.json"
+```
+
+The tool reads weights-only perception caches on CPU. It opens no writer, listener or learner. It drops reset index zero and never wraps pairs across an episode. Select files longer than lag + 1. Compare the reported quantiles of raw RMS, normalized lagged distance and adjacent normalized distance per modality. Divide clipped counts by valid lagged pairs. Compare the fraction of compatible cues within .035 and report incompatible pairs separately. Compare near fractions at .06, .08 and .10 for adjacent and lagged pairs, weighting pooled rates by valid pair counts. Adjacent pairs are a local reference and lagged pairs can still repeat the same setting. Neither is a labeled recovery. Inspect blank-view prevalence, saturation and local versus broad field discrimination. The fixture-derived constants remain provisional. Record concerns for review before any recalibration or trained pilot.
 
 ## Storage and restart
 
