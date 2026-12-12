@@ -54,7 +54,7 @@ def rerank(scores, original, current, forecasts, target, strength):
 
 
 def comparison_case(s, cue):
-    """Freeze one control target per activation. Only the exporter scores the path."""
+    """Freeze one control target per activation. A separate observer measures the realized path."""
     a = s["active"]
     target = s["pool"][a["id"]]["target"]
     candidates = []
@@ -81,7 +81,9 @@ def comparison_case(s, cue):
     if candidates:
         m, initial = random.Random(CONFIG["evaluationSeed"] + a["start"]).choice(candidates)
         return dict(
-            id=m["id"], initial=initial, target={k: v.tolist() for k, v in m["target"].items() if v is not None}
+            id=m["id"],
+            initial=initial,
+            target={k: None if v is None else v.tolist() for k, v in m["target"].items()},
         )
 
 
@@ -90,7 +92,7 @@ class PersonalPolicy(Memory):
         self.cue = sensory(agent.online[-1], agent.mode, agent.motor, agent.sense is not None)
         self.begin(self.cue)
         if self.s["active"] and self.s["active"]["start"] == self.s["now"]:
-            self.display[str(self.s["now"])]["comparison"] = comparison_case(self.s, self.cue)
+            self.ledger.freeze(comparison_case(self.s, self.cue))
         self.comparison = None
         self.personal = {}
 
@@ -173,6 +175,8 @@ class PersonalPolicy(Memory):
         key = action_key(log["selectedAction"])
         a = self.s["active"]
         flags = dict(
+            priorSocial=self.s.get("socialSetup", False),
+            priorPersonal=self.s.get("personalSetup", False),
             native=i < self.native,
             social=key in self.social,
             personal=key in self.personal and self.arm != "control",
@@ -197,7 +201,9 @@ class PersonalPolicy(Memory):
             parent=a and a["id"],
             cue=self.cue,
         )
-        log["stage31"] = dict(schema=1, flags=flags, parent=self.step["parent"], original=self.original)
+        log["stage31"] = dict(
+            schema=CONFIG["schema"], flags=flags, parent=self.step["parent"], original=self.original
+        )
         if a:
             c = self.comparison
             random = log["randomExploration"]
@@ -225,19 +231,19 @@ class PersonalPolicy(Memory):
         if a:
             event = self.display.get(str(a["start"]))
             target = self.s["pool"][a["id"]]["target"]
+            row = {k: v for k, v in self.step.items() if k != "cue"}
+            row.update(
+                self.comparison,
+                observed=distances(post, target),
+                errors=dict(touch=metrics["predictionErrorBeforeUpdate"]),
+            )
+            self.ledger.choice(a, self.s["now"], self.step["flags"], row)
             if event:
-                row = {k: v for k, v in self.step.items() if k != "cue"}
-                row.update(
-                    self.comparison,
-                    observed=distances(post, target),
-                    errors=dict(touch=metrics["predictionErrorBeforeUpdate"]),
-                )
-                if event.get("comparison"):
-                    row["sensed"] = {k: post[k].tolist() for k in CHANNELS if post[k] is not None}
                 event["rows"].append(row)
             if agent.visual_forecast is not None:
                 if len(self.s["pending"]) >= CONFIG["pendingLimit"]:
-                    self.s["pending"].pop(0)
+                    key, i, _, _ = self.s["pending"].pop(0)
+                    self.ledger.resolve(int(key) + i)
                     self.count("forecastCensored")
                 self.s["pending"].append(
                     (
@@ -258,12 +264,14 @@ class PersonalPolicy(Memory):
                         row["omittedActions"] = row.get("omittedActions", 0) + 1
         if post["vision"] is not None:
             for key, i, forecast, target in self.s["pending"]:
+                value = float(distance(post["vision"], target, "vision")) if target is not None else None
+                self.ledger.resolve(int(key) + i, value)
                 event = self.display.get(key)
                 if event and i < len(event.get("rows", [])):
                     row = event["rows"][i]
                     row["nextView"] = self.s["now"]
                     row["errors"]["vision"] = float((forecast - post["vision"]).square().mean())
                     if target is not None:
-                        row["nextDistance"] = float(distance(post["vision"], target, "vision"))
+                        row["nextDistance"] = value
             self.s["pending"].clear()
         self.finish(self.step, post, metrics["stage281"])

@@ -15,6 +15,7 @@ import numpy as np
 import torch
 
 from . import checkpoint, autobiography_evidence
+from .autobiography import CONFIG as MEMORY_CONFIG
 from .autobiography_policy import PersonalPolicy
 from .agent import serve
 from .bayes import HABITUATED
@@ -177,6 +178,8 @@ class Lifetime:
             raise ValueError("Resume with the original --stage31 arm.")
         if store.recovery_required and not saved:
             latest = json.loads(store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()[0])
+            if "stage31" in latest and latest["stage31"]["schema"] != MEMORY_CONFIG["schema"]:
+                raise ValueError("Cannot regenerate a legacy Stage 3.1 generation with new scoring.")
             if latest.get("stage31", {}).get("arm", args.stage31) != args.stage31:
                 raise ValueError("First Stage 3.1 generation lost. Specify its recorded arm for regeneration.")
         self.memory = None
@@ -596,8 +599,11 @@ class Lifetime:
             if not continuing:
                 memory.boundary("sheet")
             ref = autobiography_evidence.publish(self.store, memory, index, raw, public, construction)
+            scientific = memory.ledger.close_episode()
             state["stage31"] = dict(**memory.state(), evidence=ref)
-            record["stage31"] = dict(schema=1, arm=memory.arm, sheet=sheet, counts=dict(memory.stats),
+            record["stage31"] = dict(schema=memory.binding["config"]["schema"], arm=memory.arm, sheet=sheet,
+                                     scientific=scientific, counts=dict(memory.stats),
+                                     activeTrigger=memory.s["active"] and memory.s["active"]["kind"],
                                      retained=len(memory.s["pool"]), evidence=ref)
             memory.stats.clear()
         self.store.publish(state, record)

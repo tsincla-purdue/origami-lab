@@ -8,8 +8,11 @@ from hashlib import sha256
 import numpy as np
 import torch
 
+from .recall_ledger import Ledger
+
 CONFIG = dict(
-    schema=1,
+    schema=2,
+    scoring="simultaneous-v2",
     calibration="fixture17-v1",
     window=16,
     block=32,
@@ -185,6 +188,10 @@ class Memory:
             fingerprint=sha256(json.dumps(CONFIG, sort_keys=True).encode()).hexdigest(),
         )
         if saved:
+            if saved["config"]["schema"] != CONFIG["schema"]:
+                raise ValueError(
+                    "Legacy 3.1 scoring requires its original checkout. Start v2 from a pre-3.1 parent."
+                )
             if any(saved.get(k) != v for k, v in self.binding.items()):
                 raise ValueError("Stage 3.1 arm, encoder or configuration changed")
             self.s = unpack(saved)
@@ -212,10 +219,17 @@ class Memory:
                 totals={},
             )
         self.arm = arm
+        self.ledger = Ledger(arm, saved and saved["accounting"])
 
     def state(self):
         tree, values = pack(self.s)
-        return dict(**self.binding, memory=tree, coordinates=values, rng=self.rng.getstate())
+        return dict(
+            **self.binding,
+            memory=tree,
+            accounting=self.ledger.state(),
+            coordinates=values,
+            rng=self.rng.getstate(),
+        )
 
     def count(self, name, n=1):
         self.stats[name] += n
@@ -340,10 +354,14 @@ class Memory:
             return
         self.count("eligible")
         quiet = s.get("quietRank") is not None and s["quietRank"] <= CONFIG["quietQuartile"]
+        self.ledger.delta["spontaneous"]["eligible"] += 1
         spontaneous = self.rng.randrange(CONFIG["quiet" if quiet else "spontaneous"]) == 0
+        if not spontaneous:
+            self.ledger.delta["associative"]["eligible"] += 1
         if not spontaneous and self.rng.randrange(CONFIG["associative"]):
             return
         kind = "spontaneous" if spontaneous else "associative"
+        self.ledger.delta[kind]["attempts"] += 1
         self.count(kind + "Attempts")
         if not spontaneous:
             if self.index is None:
@@ -362,6 +380,7 @@ class Memory:
             if gap <= CONFIG["cutoff"]:
                 choices.append((gap, m, step))
         if not choices:
+            self.ledger.delta[kind]["failedDraws"] += 1
             self.count(kind + "Miss")
             return self.count("miss")
         if not spontaneous:
@@ -374,7 +393,16 @@ class Memory:
         gap, m, step = self.rng.choices(choices, weights)[0]
         m.update(last=now, recalls=m["recalls"] + 1)
         initial = distances(cue, m["target"])
+        channels = [k for k in CHANNELS if m["target"][k] is not None]
         s["active"] = dict(
+            channels=channels,
+            modality="joint" if len(channels) == 2 else channels[0],
+            missingBaseline=[k for k in channels if k not in initial],
+            reference=initial.copy(),
+            comparable=0,
+            maintained=True,
+            hadPartial=False,
+            recovered=[],
             id=m["id"],
             start=now,
             kind=kind,
@@ -388,6 +416,7 @@ class Memory:
             present=[k for k, v in initial.items() if v <= CONFIG["near"]],
             matches=[],
         )
+        self.ledger.activate(s["active"], m)
         self.count(kind)
         self.display[str(now)] = dict(**s["active"], sheet=s["sheet"], rows=[])
 
@@ -396,28 +425,48 @@ class Memory:
         a = s["active"]
         target = s["pool"][a["id"]]["target"]
         actual = distances(post, target)
-        comparable = all(k in actual for k in CHANNELS if target[k] is not None)
-        improved = False
-        returned = []
+        other = self.ledger.other
+        if other:
+            for k, v in distances(post, other["target"]).items():
+                if k in other["best"]:
+                    other["best"][k] = min(other["best"][k], v)
+        self.observe_distances(actual, surprise)
+
+    def observe_distances(self, actual, surprise):
+        """The clock is the next choice index. Evidence just followed action now - 1."""
+        s = self.s
+        a = s["active"]
+        near, minimum = CONFIG["near"], CONFIG["progress"]
+        comparable = all(k in actual for k in a["channels"])
+        together = comparable and all(actual[k] <= near for k in a["channels"])
+        newly = []
         for k, v in actual.items():
             a["samples"][k] = a["samples"].get(k, 0) + 1
             a["final"][k] = v
-            if k not in a["initial"]:
-                a["best"][k] = min(v, a["best"].get(k, v))
-                continue
-            improved |= v < a["best"][k] - CONFIG["progress"]
-            a["best"][k] = min(a["best"][k], v)
-            if (
-                a["initial"][k] > CONFIG["near"]
-                and a["initial"][k] - v >= CONFIG["progress"]
-                and v <= CONFIG["near"]
-            ):
-                returned.append(k)
-        if returned:
-            a["matches"].append([s["now"], returned])
+            a["best"][k] = min(v, a["best"].get(k, v))
+            start = a["initial"].get(k)
+            if start is not None and start > near and v <= near and start - v >= minimum - 1e-12:
+                newly.append(k)
+                if k not in a["recovered"]:
+                    a["recovered"].append(k)
+        if newly:
+            a["matches"].append(dict(afterAction=s["now"] - 1, channels=newly, together=together))
+            a["hadPartial"] |= not together
         if comparable:
-            a["stall"] = 0 if improved else a["stall"] + 1
-        if comparable and len(returned) == len(actual):
+            a["comparable"] += 1
+            a["maintained"] &= together
+            advanced = False
+            for k, ref in a["reference"].items():
+                # Only a new cumulative best can earn a reset. Keep blind gains
+                # pending until the next comparable observation.
+                if ref > near and ref - a["best"][k] >= minimum - 1e-12:
+                    a["reference"][k] = a["best"][k]
+                    advanced = True
+            a["stall"] = 0 if advanced else a["stall"] + 1
+        event = self.display.get(str(a["start"]))
+        if event is not None:
+            event.update(a, comparison=self.ledger.comparison())
+        if together and newly:
             self.end("return")
         elif surprise >= CONFIG["interrupt"]:
             self.end("surprise")
@@ -434,16 +483,33 @@ class Memory:
             self.count(a["kind"] + "/" + reason)
             self.count("duration", s["now"] - a["start"])
             m = s["pool"][a["id"]]
-            if reason in ("return", "expired", "stalled"):
-                m["returns" if reason == "return" else "failures"] += 1
+            if reason == "return":
+                a["outcome"] = "complete"
+                m["returns"] += 1
+            elif a["recovered"]:
+                a["outcome"] = "partial"
+            elif not a["comparable"] or a["missingBaseline"]:
+                a["outcome"] = "insufficient"
+            elif len(a["present"]) == len(a["channels"]) and a["maintained"]:
+                a["outcome"] = "maintenance"
+            else:
+                a["outcome"] = "miss"
+                if reason in ("expired", "stalled"):
+                    m["failures"] += 1
+            a["insufficientObservations"] = not a["comparable"]
+            self.count("outcome/" + a["outcome"])
+            comparison = self.ledger.comparison()
+            self.ledger.end(a, reason, s["now"] - a["start"])
             event = self.display.get(str(a["start"]))
             if event:
-                event.update(a, reason=reason, end=s["now"])
+                event.update(a, comparison=comparison, reason=reason, end=s["now"])
             s.update(active=None, ready=s["now"] + CONFIG["cooldown"])
 
     def boundary(self, reason):
         self.end(reason)
         s = self.s
+        for decision in list(self.ledger.pending):
+            self.ledger.resolve(decision)
         s.update(window=[], anchor=None, pending=[])
         if reason == "sheet":
             if s["block"]:

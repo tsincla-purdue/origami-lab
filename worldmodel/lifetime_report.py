@@ -6,6 +6,7 @@ import json
 from .lifetime_experience import merge_metrics, rates
 from .lifetime_store import atomic_bytes, json_bytes
 from .temporal_cache import peak_rss
+from .recall_ledger import summary
 
 
 def _json_html(value):
@@ -51,11 +52,14 @@ def publish(runtime, phase):
         totals = s["totals"]
         pool = list(s["pool"].values())
         recalls = sum(m["recalls"] for m in pool)
-        status["stage31"] = dict(arm=stage["arm"], counts=totals, retained=len(pool),
-            uniqueRecalled=sum(bool(m["recalls"]) for m in pool),
-            largestShare=max((m["recalls"] for m in pool),default=0)/max(1,recalls),
-            oldestAge=max((s["now"]-m["birth"] for m in pool),default=0),
-            perThousandEligible=1000*(totals.get("spontaneous",0)+totals.get("associative",0))/max(1,totals.get("eligible",0)))
+        status["stage31"] = dict(
+            arm=stage["arm"], schema=stage["config"]["schema"], counts=totals,
+            lifetimeByTrigger={k: summary(v) for k,v in stage["accounting"]["totals"].items()},
+            retainedOnly=dict(memories=len(pool),uniqueRecalled=sum(bool(m["recalls"]) for m in pool),
+                largestShare=max((m["recalls"] for m in pool),default=0)/max(1,recalls),
+                oldestAge=max((s["now"]-m["birth"] for m in pool),default=0)),
+            perThousandEligible=(1000*(totals.get("spontaneous",0)+totals.get("associative",0))/totals["eligible"]
+                                 if totals.get("eligible") else None))
         snapshot = store.root.with_name(store.root.name+"-autobiography.html")
         link = f'<a href="../{html.escape(snapshot.name)}">Open snapshot</a>' if snapshot.is_file() else ""
         autobiography = (f'<h2>Autobiographical memory</h2>{link}<pre>{_json_html(status["stage31"])}</pre>'

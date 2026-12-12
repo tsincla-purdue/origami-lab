@@ -25,6 +25,8 @@ def compare(a, b, key=""):
 def verify(left, right, restart=False):
     rows = [list(map(json.loads, (root / "metrics.jsonl").read_bytes().splitlines())) for root in (left, right)]
     for a, b in zip(*rows, strict=True):
+        if restart:
+            compare(a.get("stage31"), b.get("stage31"), "stage31 ledger")
         if a["episode"]:
             for k in ("motorSha256", "tactileSha256", "retinalSha256", "forecastSha256", "stage282", "behavior"):
                 compare(a[k], b[k], k)

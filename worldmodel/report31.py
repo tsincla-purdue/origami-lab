@@ -1,4 +1,4 @@
-"""Offline retained-case denominators. Counts in the episode ledger include evicted cases."""
+"""Pilot denominators come from the complete verified ledger. Examples have separate coverage."""
 
 import json
 import random
@@ -6,73 +6,82 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from .export_autobiography import snapshot
+from .autobiography import CONFIG
+from .autobiography_evidence import load
+from .export_autobiography import stopped
+from .recall_ledger import TRIGGERS, summary
 
 
-def summarize(data):
-    groups = defaultdict(Counter)
-    first = {}
-    quiet = []
-    events = sorted(((e["start"], m["id"], m, e) for m in data["items"] for e in m["events"]))
-    for start, identity, m, event in events:
-        c = groups[f"{event['sheet']}/{event['kind']}"]
-        c["recalls"] += 1
-        c[m["kind"]] += 1
-        c[event.get("reason", "active")] += 1
-        c["duration"] += event.get("end", data["end"]) - start
-        link = f"#{identity}/{start}"
-        first.setdefault(event.get("reason", "active"), link)
-        if "rows" not in event:
-            c["summaryOnly"] += 1
-            continue
-        other = event.get("comparison")
-        c["matched" if other else "unmatched"] += 1
-        if any(p["flags"]["social"] for p in m["path"]):
-            c["socialSource"] += 1
-        for k in ("touch", "vision"):
-            if k in event["present"]:
-                c[k + "Present"] += 1
-            if not event["samples"].get(k) or k not in event["initial"]:
-                c[k + "Missing"] += 1
-                continue
-            progress = event["initial"][k] - event["best"][k]
-            c[k + "Comparable"] += 1
-            c[k + "ProgressSum"] += progress
-            if other and k in other["initial"]:
-                c[k + "Paired"] += 1
-                c[k + "PairedProgressSum"] += progress
-                c[k + "ComparisonProgressSum"] += other["initial"][k] - other["best"][k]
-        changed = False
-        for r in event["rows"]:
-            c["decisions"] += 1
-            c["offers"] += len(r["offers"])
-            c["random"] += r["random"]
-            c["socialReturn"] += r["flags"]["social"]
-            c["personalOnly"] += r["flags"]["personalOnly"]
-            c["overlap"] += r["flags"]["personal"] and not r["flags"]["personalOnly"]
-            a, b, d = r["winners"]
-            for name, flag in (("movement", a["index"] != b["index"]), ("consequence", b["index"] != d["index"])):
-                if flag and not r["random"]:
-                    live = data["arm"] == "full" or (data["arm"] == "motor" and name == "movement")
-                    category = ("live/" if live else "shadow/") + name
-                    first.setdefault(category, link)
-                    c[category] += 1
-                    changed = True
-            for k, prediction in r["actual"]["forecast"].items():
-                actual = r.get("nextDistance") if k == "vision" else r["observed"].get(k)
-                if actual is not None:
-                    c[k + "Forecasts"] += 1
-                    c[k + "DirectionAgrees"] += (prediction < r["before"][k]) == (actual < r["before"][k])
-        if not changed:
-            quiet.append(link)
+def aggregate(records, arm):
+    by_sheet = defaultdict(Counter)
+    lifetime = {k: Counter() for k in TRIGGERS}
+    for stage in records:
+        if stage["schema"] != CONFIG["schema"] or stage["arm"] != arm:
+            raise ValueError("Mixed arm or legacy scoring in ledger")
+        for kind in TRIGGERS:
+            counts = stage["scientific"][kind]
+            by_sheet[f"{stage['sheet']}/{kind}"].update(counts)
+            lifetime[kind].update(counts)
     return dict(
-        arm=data["arm"],
-        counts=data["counts"],
-        retainedBySheetAndTrigger=groups,
-        earliestRetained=first,
-        uneventful=random.Random(3107).sample(quiet, min(5, len(quiet))),
+        bySheetAndTrigger={k: summary(v) for k, v in by_sheet.items()},
+        lifetime={k: summary(v) for k, v in lifetime.items()},
     )
 
 
+def examples(events):
+    first, quiet = {}, []
+    for e in sorted(events.values(), key=lambda x: x["start"]):
+        link = f"#{e['id']}/{e['start']}"
+        for category in (e["kind"], e.get("reason", "active"), e.get("outcome", "active")):
+            first.setdefault(category, link)
+        if not e.get("rows"):
+            continue
+        changed = False
+        for r in e["rows"]:
+            a, b, d = r["winners"]
+            if not r["random"]:
+                for name, flag in (
+                    ("movement", a["index"] != b["index"]),
+                    ("consequence", b["index"] != d["index"]),
+                ):
+                    if flag:
+                        first.setdefault(name, link)
+                        changed = True
+        if not changed:
+            quiet.append(link)
+    return dict(
+        retainedEvents=len(events),
+        detailed=sum(bool(e.get("rows")) for e in events.values()),
+        earliestRetained=first,
+        uneventful=random.Random(CONFIG["evaluationSeed"]).sample(quiet, min(5, len(quiet))),
+    )
+
+
+def report(root):
+    with stopped(root, with_db=True) as (state, db):
+        stage = state["stage31"]
+        s = stage["memory"]
+        rows = db.execute(
+            "SELECT record FROM ledger WHERE idx>? AND idx<=? ORDER BY idx", (s["generation"], state["index"])
+        )
+        result = aggregate((json.loads(raw)["stage31"] for (raw,) in rows), stage["arm"])
+        for kind, counts in stage["accounting"]["totals"].items():
+            if result["lifetime"][kind] != summary(counts):
+                raise ValueError("Scientific ledger disagrees with checkpoint")
+        active = sum(c["active"] for c in result["lifetime"].values())
+        if active != int(s["active"] is not None):
+            raise ValueError("Active recall disagrees with checkpoint")
+        assets = load(root, stage.get("evidence"))
+        return dict(
+            arm=stage["arm"],
+            schema=CONFIG["schema"],
+            generation=state["index"],
+            **result,
+            viewer=dict(
+                missing=bool(assets.get("missing")), retainedMemories=len(s["pool"]), **examples(assets["events"])
+            ),
+        )
+
+
 if __name__ == "__main__":
-    print(json.dumps(summarize(snapshot(Path(sys.argv[1]).resolve())), indent=2))
+    print(json.dumps(report(Path(sys.argv[1]).resolve()), indent=2))

@@ -9,14 +9,14 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 from . import checkpoint
-from .autobiography import CONFIG, distance, priority
+from .autobiography import CONFIG, priority
 from .autobiography_evidence import load, refs
 from .bayes_init import fingerprint
 from .lifetime_store import KIND, atomic_bytes
 
 
 @contextmanager
-def stopped(root):
+def stopped(root, *, with_db=False):
     with (root / ".writer.lock").open("rb") as lock:
         if os.name == "nt":
             import msvcrt
@@ -36,26 +36,13 @@ def stopped(root):
                 raise ValueError("Unverified latest generation")
             state = checkpoint.load(path, KIND)
             if state["index"] != index or state.get("stage31", {}).get("config") != CONFIG:
-                raise ValueError("Unsupported generation or memory schema")
+                raise ValueError("Unsupported generation or memory schema. Use aedfe2f for legacy Stage 3.1 snapshots.")
             for episode in state.get("replay", ()):
                 for name, expected in episode["fingerprints"].items():
                     artifact = (root / episode["directory"] / name).resolve()
                     if not artifact.is_relative_to(root) or fingerprint(artifact) != expected:
                         raise ValueError("Missing or altered replay dependency")
-            yield state
-
-
-def score(event):
-    other = event.get("comparison")
-    if other:
-        target = other.pop("target")
-        best = other["initial"].copy()
-        for row in event.get("rows", []):
-            sensed = row.pop("sensed", {})
-            for k in best:
-                if k in sensed:
-                    best[k] = min(best[k], float(distance(sensed[k], target[k], k)))
-        other["best"] = best if "rows" in event else None
+            yield (state,db) if with_db else state
 
 
 def snapshot(root, selected=None):
@@ -80,7 +67,6 @@ def snapshot(root, selected=None):
             item["path"] = [{k: v for k, v in p.items() if k != "cue"} for p in m["path"]]
             item["events"] = by_id[m["id"]]
             for e in item["events"]:
-                score(e)
                 for row in e.get("rows", []):
                     keys.update(refs(row))
             for row in item["path"]:
@@ -88,7 +74,7 @@ def snapshot(root, selected=None):
             items.append(item)
         frames = {k: v for k, v in data["frames"].items() if k in keys}
         return dict(
-            schema=1,
+            schema=CONFIG["schema"],
             generation=state["index"],
             arm=stage["arm"],
             start=s["start"],
