@@ -18,6 +18,7 @@ def exercise(real):
     # and all the visible thumbnails come from disposable playback.
     rows = event["rows"]
     first = rows[0]
+    item["path"][first["offers"][0]["step"]]["action"]["action"]="beginDrag"
     first["action"]["action"] = "beginDrag"
     first["actual"]["action"]["action"] = "beginDrag"
     first["winners"][1]["action"]["action"] = "beginDrag"
@@ -25,6 +26,10 @@ def exercise(real):
     first["offers"][0]["action"]["action"] = "beginDrag"
     first.update(visible=False, nextView=rows[1]["decision"], nextDistance=rows[1].get("nextDistance"))
     first["observed"].pop("vision", None)
+    first["intervening"]=[rows[1]["action"]]
+    first["errors"].pop("vision",None)
+    event["samples"]["vision"]=1
+    event["comparable"]=1
     frames = data["frames"]
     blind = frames[f"{first['episode']}/{first['physical'] + 1}"]
     blind.update(image=None, mode="dragging")
@@ -43,4 +48,9 @@ if __name__ == "__main__":
     out.mkdir(exist_ok=True)
     real = snapshot(root, "M00004")
     (out / "learner.html").write_bytes(render(real))
-    (out / "scripted.html").write_bytes(render(exercise(real)))
+    scripted=exercise(real)
+    # A separate source with a genuine stalled attempt for the miss filter.
+    failed=snapshot(root,"M00006")
+    scripted["items"].extend(failed["items"])
+    scripted["frames"].update(failed["frames"])
+    (out / "scripted.html").write_bytes(render(scripted))

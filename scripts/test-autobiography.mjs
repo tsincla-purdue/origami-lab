@@ -35,12 +35,14 @@ try {
     const html = await readFile(file, 'utf8');
     const data = JSON.parse(html.match(/<script id="snapshot" type="application\/json">([^<]+)<\/script>/)[1]);
     const [id, start] = new URL(page.url()).hash.slice(1).split('/');
-    const item = data.items.find(m => m.id === decodeURIComponent(id));
-    const event = item.events.find(e => e.start === Number(start));
+    const item = data.items.find((m) => m.id === decodeURIComponent(id));
+    const event = item.events.find((e) => e.start === Number(start));
     const row = event.rows[Number(await page.locator('#range1').inputValue())];
     assert.equal(await page.locator('#choice h2').innerText(), 'Choice ' + row.decision);
-    assert.equal(await page.locator('#choice tr').nth(3).locator('td').nth(6).innerText(),
-      row.winners[2].augmented.toFixed(4));
+    assert.equal(
+      await page.locator('#choice tr').nth(3).locator('td').nth(6).innerText(),
+      row.winners[2].augmented.toFixed(4),
+    );
     assert.equal(await page.locator('.panel details[open]').count(), 0);
     assert.equal(await page.locator('img').count(), 0);
     assert.equal(await page.locator('#ending').count(), 0);
@@ -48,6 +50,13 @@ try {
     const hash = new URL(page.url()).hash;
     await page.locator('#reveal').click();
     assert.match(await page.locator('#ending').innerText(), /Recall/);
+    if (event.outcome) {
+      const ending = await page.locator('#ending').innerText();
+      assert.ok(ending.includes(event.outcome) && ending.includes(event.reason));
+      if (event.id === 'M00004' && event.start === 542 && data.arm === 'full') {
+        assert.match(ending, /complete .*after action 543 .*already present vision .*recovered touch/);
+      }
+    }
     await page.keyboard.press('ArrowRight');
     if (data.scripted) {
       assert.match(await page.locator('#sense1').innerText(), /4\/0 · Blind/);
@@ -57,6 +66,13 @@ try {
     assert.equal(new URL(page.url()).hash, hash);
     await open(hash);
     assert.equal(await page.locator('#choice h2').innerText(), decision);
+    if (data.scripted) {
+      await page.locator('#filter').selectOption({ label: 'miss' });
+      assert.equal(await page.locator('.card').count(), 1);
+      await page.locator('.card').first().click();
+      await page.locator('#reveal').click();
+      assert.match(await page.locator('#ending').innerText(), /miss .*stalled/);
+    }
     await page.locator('#filter').selectOption({ label: 'never recalled' });
     if (await page.locator('.card').count()) {
       await page.locator('.card').first().click();

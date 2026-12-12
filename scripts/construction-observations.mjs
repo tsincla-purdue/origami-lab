@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {activeFoldAttempts, compactExperiment, foldSegments, importExperiment, materialOverlap} from '../.worldmodel-build/index.js';
+import {activeFoldAttempts, paperInView, compactExperiment, foldSegments, importExperiment, materialOverlap} from '../.worldmodel-build/index.js';
 
 /** Read verified material prefixes from the existing retinal replay callback. */
 export function constructionObservations(episode, gallery, playback = false) {
   const initialDepth = episode.initial.final.foldCount;
   // Evaluator-only, never returned to the hand or the proposal model.
   const material = state => state.facets.reduce((n, f) => n + f.poly.length, 0) > 256 ? null :
-    state.facets.map(({id, z, poly, transform: t}) => ({id, z, points: poly.map(({x, y}) =>
+    paperInView(state).facets.map(({id, z, poly, transform: t}) => ({id, z, points: poly.map(({x, y}) =>
       [t.a*x + t.c*y + t.e, t.b*x + t.d*y + t.f])}));
   const layers = playback ? [material(episode.initial.final)] : [];
   const rows = [], best = new Map();

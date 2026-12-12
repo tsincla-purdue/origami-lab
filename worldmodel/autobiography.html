@@ -111,6 +111,9 @@
       margin: 7px 0;
       padding: 8px;
     }
+    canvas[hidden] {
+      display: none;
+    }
     canvas {
       width: 100%;
       display: block;
@@ -254,6 +257,10 @@
         <option>ignored offer</option>
         <option>changed rank</option>
         <option>observed approach</option>
+        <option>complete</option>
+        <option>partial</option>
+        <option>maintenance</option>
+        <option>insufficient</option>
         <option>miss</option>
         <option>missing detail</option>
         <option>blind</option>
@@ -407,7 +414,7 @@
       return m.events.some(
         (e) =>
           e.kind === filter ||
-          (filter === 'miss' && ['expired', 'stalled'].includes(e.reason)) ||
+          e.outcome === filter ||
           (filter === 'observed approach' && Object.keys(e.initial).some((k) => e.best[k] < e.initial[k])) ||
           e.rows?.some(
             (r) =>
@@ -545,6 +552,8 @@
       if ($('gap'))
         $('gap').textContent = event
           ? 'Playback detail unavailable. ' +
+            (event.outcome || 'active') +
+            ' · ' +
             (event.reason || 'Censored') +
             ' · best distances ' +
             metrics(event.best)
@@ -600,7 +609,7 @@
         g.beginPath();
         for (const [x, y] of layer.points) g.lineTo((x + 1.0625) * 102.4, (2.0625 - y) * 102.4);
         g.closePath();
-        g.fillStyle = 'hsl(' + ((layer.z * 47 + 32) % 360) + ' 65% 80%)';
+        g.fillStyle = 'hsl(' + ((layer.id * 47 + 32) % 360) + ' 65% 80%)';
         g.fill();
         g.stroke();
       }
@@ -733,9 +742,17 @@
         '</table></div><p id="progress"></p><details><summary>Distances, matches and forecast errors</summary><pre id="errors"></pre></details>';
       $('ending').textContent =
         'Recall · ' +
+        (event.outcome || 'in progress') +
+        ' · termination ' +
         (event.reason || 'active at snapshot') +
-        ' · already present: ' +
-        (event.present.join(', ') || 'none');
+        (event.end > event.start ? ' after action ' + (event.end - 1) : '') +
+        ' · already present ' +
+        (event.present.join(', ') || 'none') +
+        ' · recovered ' +
+        (event.recovered.join(', ') || 'none') +
+        (event.missingBaseline.length ? ' · missing baseline ' + event.missingBaseline.join(', ') : '') +
+        (event.insufficientObservations ? ' · no comparable observation' : '') +
+        (event.hadPartial ? ' · partial evidence recorded' : '');
       $('progress').textContent =
         'Initial ' +
         metrics(event.initial) +
@@ -759,6 +776,7 @@
           intervening: r.intervening,
           final: event.final,
           samples: event.samples,
+          comparable: event.comparable,
           matches: event.matches,
         },
         null,
