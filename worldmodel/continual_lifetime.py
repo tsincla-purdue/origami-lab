@@ -14,7 +14,8 @@ from time import perf_counter, process_time
 import numpy as np
 import torch
 
-from . import checkpoint
+from . import checkpoint, autobiography_evidence
+from .autobiography_policy import PersonalPolicy
 from .agent import serve
 from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
@@ -171,6 +172,26 @@ class Lifetime:
                                            NextView.initialize(self.adaptive, self.data["splits"], args.seed))
         if visual_state:
             self.sheet_memory = visual_state["sheet"]
+        saved = active.get("stage31")
+        if saved and args.stage31 != saved["arm"]:
+            raise ValueError("Resume with the original --stage31 arm.")
+        if store.recovery_required and not saved:
+            latest = json.loads(store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()[0])
+            if latest.get("stage31", {}).get("arm", args.stage31) != args.stage31:
+                raise ValueError("First Stage 3.1 generation lost. Specify its recorded arm for regeneration.")
+        self.memory = None
+        if args.stage31:
+            paper = self.paper.next()
+            if not saved and (not mechanical_state or not visual_state or (paper and paper["carry"])):
+                raise ValueError("Activate Stage 3.1 on a verified combined fresh-sheet boundary.")
+            self.memory = self.agent.autobiography = PersonalPolicy(
+                args.stage31, args.seed, inputs["foundation"], store.index, self.agent.executed,
+                fingerprint(store.generation(store.index)), saved)
+            evidence = autobiography_evidence.load(store.root, saved and saved.get("evidence"))
+            self.memory.frames = evidence["frames"]
+            self.memory.display = evidence["events"]
+            if saved and evidence.get("missing"):
+                self.memory.count("evidenceMissing")
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -309,6 +330,8 @@ class Lifetime:
                 or self.agent.executed - self.agent.start_count != sum(source != "human" for source in self.agent.sources)):
             raise ValueError("The replay counters, host identity or retinal schedule disagree.")
         completed = [row for row in log["decisions"] if row.get("complete")]
+        if self.memory and [r.get("stage31") for r in completed if r.get("source")!="human"] != self.agent.personal_logs:
+            raise ValueError("Personal proposal attribution differs from live choices.")
         attributed = ["human" if row.get("source") == "human" else (
             "autonomous-retrieved" if row.get("socialRetrieval", {}).get("exclusiveSelection") else "autonomous-native")
             for row in completed]
@@ -564,7 +587,20 @@ class Lifetime:
             self.construction_totals = accumulate_sheets(self.construction_totals, measures["finishedSheets"])
             record["stage282"] = {"version": MECHANICS_VERSION, "mechanics": self.mechanics,
                                   **measures, "gallery": gallery}
-        self.store.publish(self.state(index), record)
+        state = self.state(index)
+        if self.memory:
+            memory = self.memory
+            if memory.s["now"] != self.agent.executed:
+                raise ValueError("Autobiography decision clock disagrees with capture.")
+            sheet = memory.s["sheet"]
+            if not continuing:
+                memory.boundary("sheet")
+            ref = autobiography_evidence.publish(self.store, memory, index, raw, public, construction)
+            state["stage31"] = dict(**memory.state(), evidence=ref)
+            record["stage31"] = dict(schema=1, arm=memory.arm, sheet=sheet, counts=dict(memory.stats),
+                                     retained=len(memory.s["pool"]), evidence=ref)
+            memory.stats.clear()
+        self.store.publish(state, record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
 
@@ -608,6 +644,7 @@ def options():
     visual = parser.add_mutually_exclusive_group()
     visual.add_argument("--stage28", action="store_true")
     visual.add_argument("--stage281", action="store_true")
+    parser.add_argument("--stage31", choices=["control", "motor", "full"])
     visual.add_argument("--stage282", action="store_true")
     parser.add_argument("--mechanics", choices=("baseline", "resistance", "crease", "both"))
     parser.add_argument("--no-construction-gallery", action="store_true")
@@ -629,6 +666,8 @@ def options():
     if args.stage282:
         args.mechanics = args.mechanics or "both"
         args.stage281 = True
+    if args.stage31 and (not args.stage282 or args.mechanics != "both" or args.retrieval_off):
+        parser.error("Stage 3.1 requires combined mechanics and normal retrieval.")
     schedule = [int(value) for value in args.milestones.split(",")]
     args.milestones = sorted(set(schedule))
     extension = args.authorize_extension or args.check_extension
