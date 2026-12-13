@@ -6,6 +6,7 @@ import json
 from .lifetime_experience import merge_metrics, rates
 from .lifetime_store import atomic_bytes, json_bytes
 from .temporal_cache import peak_rss
+from .recall_ledger import summary
 
 
 def _json_html(value):
@@ -32,7 +33,7 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "behavior", "captureSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "stage31", "behavior", "captureSeconds",
             "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
@@ -44,6 +45,25 @@ def publish(runtime, phase):
     if "stage281" in active:
         head = active["stage281"]["head"]
         status["visualPredictor"] = {"version": head["version"], "validation": head["validation"]}
+    autobiography = ""
+    if "stage31" in active:
+        stage = active["stage31"]
+        s = stage["memory"]
+        totals = s["totals"]
+        pool = list(s["pool"].values())
+        recalls = sum(m["recalls"] for m in pool)
+        status["stage31"] = dict(
+            arm=stage["arm"], schema=stage["config"]["schema"], counts=totals,
+            lifetimeByTrigger={k: summary(v) for k,v in stage["accounting"]["totals"].items()},
+            retainedOnly=dict(memories=len(pool),uniqueRecalled=sum(bool(m["recalls"]) for m in pool),
+                largestShare=max((m["recalls"] for m in pool),default=0)/max(1,recalls),
+                oldestAge=max((s["now"]-m["birth"] for m in pool),default=0)),
+            perThousandEligible=(1000*(totals.get("spontaneous",0)+totals.get("associative",0))/totals["eligible"]
+                                 if totals.get("eligible") else None))
+        snapshot = store.root.with_name(store.root.name+"-autobiography.html")
+        link = f'<a href="../{html.escape(snapshot.name)}">Open snapshot</a>' if snapshot.is_file() else ""
+        autobiography = (f'<h2>Autobiographical memory</h2>{link}<pre>{_json_html(status["stage31"])}</pre>'
+                          '<p>On a stopped copy run node scripts/export-autobiography.mjs --input COPY --output COPY-autobiography.html</p>')
     gallery = []
     if "stage282" in active:
         mechanics = active["stage282"]
@@ -96,6 +116,7 @@ th,td{{padding:.45rem;border-bottom:1px solid #d1d7cc;text-align:left}} pre{{whi
 <table><thead><tr><th>Experience</th><th>Metric</th><th>Count</th><th>Adaptive</th><th>Frozen</th></tr></thead>
 <tbody>{"".join(table)}</tbody></table>
 <h2>Retention and transfer</h2><ul>{"".join(history)}</ul>
+{autobiography}
 <h2>Recent behavior</h2><pre>{_json_html(status["lastEpisode"])}</pre>
 {f'<h2>Selected constructions</h2><ul>{"".join(gallery)}</ul>' if gallery else ''}
 <h2>Training and throughput</h2><pre>{_json_html({key: status[key] for key in (

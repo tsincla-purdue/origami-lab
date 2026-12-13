@@ -89,6 +89,8 @@ def summary_metrics(predictions, projected, scenes, transforms, availability, ke
 class PairedAgent(Agent):
     """The Stage 1.5 agent chooses actions and updates its own Bayesian posterior."""
 
+    autobiography = None
+
     def __init__(self, *args, models, **kwargs):
         super().__init__(*args, **kwargs)
         self.temporal_models = models
@@ -111,6 +113,7 @@ class PairedAgent(Agent):
         self.online, self.experience, self.errors, self.choices, self.sealed = [], [], [], [], []
         self.prequential_trace = []
         self.sources = []
+        self.personal_logs = []
         self.pending_source = "autonomous-native"
         self.retinal = sha256()
         self.forecast_digest = sha256()
@@ -125,6 +128,8 @@ class PairedAgent(Agent):
                            or spatial["mode"] != observation["handMode"]):
                 # An interrupted motor command can leave an unobserved hand pose.
                 self.sheet_origin = origin = None
+                if self.autobiography:
+                    self.autobiography.boundary("continuity")
             self.visual_curiosity.attention = (origin["attention"].clone() if origin else
                                                torch.zeros_like(self.visual_curiosity.attention))
         super().reset(observation, log_mode, visual, continued=continued or self.sheet_origin is not None)
@@ -212,7 +217,11 @@ class PairedAgent(Agent):
 
     @torch.no_grad()
     def decide(self):
+        if self.autobiography:
+            self.autobiography.prepare(self)
         action, log = super().decide()
+        if self.autobiography:
+            self.autobiography.selected(self, log)
         self.pending_source = ("autonomous-retrieved" if log.get("socialRetrieval", {}).get("exclusiveSelection")
                                else "autonomous-native")
         self.seal(action)
@@ -227,12 +236,16 @@ class PairedAgent(Agent):
                     terms = self.candidate_terms([candidate["action"] for candidate in group])
                     for candidate, scores in zip(group, terms, strict=True):
                         candidate["curiosityTerms"] = scores
+        if self.autobiography:
+            self.last_personal = log["stage31"]
         return action, log
 
     @torch.no_grad()
     def prepare_human(self, action):
         if self.pending is not None:
             raise ValueError("A motor choice is already awaiting execution.")
+        if self.autobiography:
+            self.autobiography.boundary("transfer")
         self.pending_source = "human"
         self.human_learning_before = (self.executed, self.bayes.count, self.familiarity.copy(), self.locations.copy())
         self.pending = Proposal(action, action_tensor(action), None, 0.)
@@ -286,6 +299,8 @@ class PairedAgent(Agent):
             result["learningBoundary"] = {"autonomousDecisions": self.executed, "posteriorObservations": self.bayes.count,
                                           "familiarityObservations": sum(self.familiarity.values())}
         if not complete:
+            if self.autobiography:
+                self.autobiography.boundary("interruption")
             if self.next_view is not None:
                 self.next_view.censor(self.visual_forecast)
             return result
@@ -306,6 +321,9 @@ class PairedAgent(Agent):
                 result["stage28"] = self.visual_curiosity.observe(
                     self.visual_forecast, observation, tactile_error, self.bayes.noise,
                     forecasts[0].belief.field[0], learn=source != "human")
+        if self.autobiography and source != "human":
+            self.personal_logs.append(self.last_personal)
+            self.autobiography.feedback(self, result)
         mode = observation["motor"][None, 2:].argmax(-1)
         pair = []
         for forecast in forecasts:
