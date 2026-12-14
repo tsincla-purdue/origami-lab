@@ -59,6 +59,14 @@ class Posterior:
             "initialCount": len(features), "count": len(features),
         })
 
+    @classmethod
+    def prior(cls, dimension, outputs):
+        """Isotropic unit-feature reference, without a fictitious observation."""
+        eye = torch.eye(dimension, dtype=torch.float64)
+        return cls(dict(A=eye, M=eye, G=eye / dimension,
+                        B=eye.new_zeros(dimension, outputs), regularization=1.,
+                        noiseVariance=1., initialCount=0, count=0))
+
     def state_dict(self):
         return {"A": self.A, "B": self.B, "G": self.G, "M": self.M, "noiseVariance": self.noise,
                 "regularization": self.regularization, "initialCount": self.initial_count, "count": self.count}
