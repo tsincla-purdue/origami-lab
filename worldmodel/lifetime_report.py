@@ -33,7 +33,7 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "stage31", "behavior", "captureSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "stage31", "stage33", "behavior", "captureSeconds",
             "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
@@ -65,6 +65,11 @@ def publish(runtime, phase):
         link = f'<a href="../{html.escape(snapshot.name)}">Open snapshot</a>' if snapshot.is_file() else ""
         autobiography = (f'<h2>Autobiographical memory</h2>{link}<pre>{_json_html(status["stage31"])}</pre>'
                           '<p>On a stopped copy run node scripts/export-autobiography.mjs --input COPY --output COPY-autobiography.html</p>')
+    if "stage33" in active:
+        stage = active["stage33"]
+        status["stage33"] = dict(binding=stage["binding"], counts=stage["observer"]["totals"],
+                                  evidence=stage.get("detail"), active=stage["workspace"]["root"])
+        autobiography += f'<h2>Associative thought</h2><pre>{_json_html(status["stage33"])}</pre>'
     gallery = []
     if "stage282" in active:
         mechanics = active["stage282"]

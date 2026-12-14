@@ -233,6 +233,12 @@ class Store:
         raw = json_bytes(record)
         with self.db:
             self.db.execute("INSERT INTO ledger VALUES (?, ?, ?)", (index, digest, raw))
+            if "stage33" in state:
+                # Keep the activation through rollback even if regeneration itself is interrupted.
+                self.db.execute("CREATE TABLE IF NOT EXISTS thought_activation "
+                                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding BLOB NOT NULL)")
+                self.db.execute("INSERT OR IGNORE INTO thought_activation VALUES(1,?)",
+                                (json_bytes(state["stage33"]["binding"]),))
             publish_social(self.db, index, record)
             for anchor in self.pending_anchors:
                 append_recovery(self.db, {
@@ -278,6 +284,13 @@ class Store:
         assets = {(state.get("stage31", {}).get("evidence") or {}).get("digest") for state in keep}
         for path in (self.root / "autobiography").glob("*.gz"):
             if path.stem not in assets:
+                path.unlink()
+        details = {(state.get("stage33", {}).get("detail") or {}).get("digest") for state in keep}
+        for path in (self.root / "thought").glob("*.gz"):
+            if path.stem not in details:
+                path.unlink()
+        for path in (self.root / "thought-archive").glob("*.gz"):
+            if path.stem.isdecimal() and int(path.stem) > self.index:
                 path.unlink()
         committed = self.index
         for folder, known in (("experiences", experiences), ("generations", generations)):

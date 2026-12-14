@@ -1,5 +1,6 @@
 """Stage 3.3. Only frozen sensory records and a new activation enter this module."""
 
+from copy import deepcopy
 from hashlib import sha256
 import json
 import math
@@ -217,11 +218,16 @@ class Thought:
             if saved["binding"] != self.binding or saved["config"] != config:
                 raise ValueError("Stage 3.3 mode, exclusions, encoder, parent or configuration changed")
             self.rng.setstate(saved["rng"])
-            self.s = saved["workspace"]
+            self.s = deepcopy(saved["workspace"])
             if (
                 bool(self.s["F"]) != (self.s["root"] is not None)
                 or self.s["A"]
                 and not self.s["F"]
+                or any(
+                    v and (v["age"] != self.s["now"] - v["last"] - 1 or not 0 <= v["age"] <= config[k])
+                    for k in ("F", "A")
+                    for v in [self.s[k]]
+                )
                 or any(q not in QUESTIONS or n < 1 for v in self.s["visits"].values() for q, n in v.items())
             ):
                 raise ValueError("Corrupt Stage 3.3 workspace")
@@ -234,9 +240,9 @@ class Thought:
             config=self.config,
             binding=self.binding,
             excluded=sorted(self.excluded),
-            workspace=self.s,
+            workspace=deepcopy(self.s),
             rng=self.rng.getstate(),
-            models={q: m.state() for q, m in self.models.items()},
+            models={q: deepcopy(m.state()) for q, m in self.models.items()},
         )
 
     def boundary(self):
@@ -375,6 +381,7 @@ class Thought:
         if update:
             choice = row["choice"]
             q, end = choice["question"], choice["end"]
+            row["firstEndpoint"] = end not in s["visits"]
             counts = s["visits"].setdefault(end, {})
             counts[q] = choice["visits"] + 1
             if row["learned"]:
@@ -384,8 +391,7 @@ class Thought:
         # Only earlier sheets can be consumed. Unflushed/admissible endpoints
         # belong to this sheet or later, even if a path shares older actions.
         if tuple(pool) != self.revision[1]:
-            retained = {endpoint(m) for m in pool.values()}
-            s["visits"] = {e: v for e, v in s["visits"].items() if e in retained}
+            self.prune(pool)
             for role in ("F", "A"):
                 if s[role] and s[role]["id"] not in pool:
                     row["dropped"][role] = "evicted after feedback"
@@ -393,3 +399,7 @@ class Thought:
             if not s["F"]:
                 self.boundary()
         return row
+
+    def prune(self, pool):
+        retained = {endpoint(m) for m in pool.values()}
+        self.s["visits"] = {e: v for e, v in self.s["visits"].items() if e in retained}

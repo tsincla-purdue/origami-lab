@@ -17,6 +17,8 @@ import torch
 from . import checkpoint, autobiography_evidence
 from .autobiography import CONFIG as MEMORY_CONFIG
 from .autobiography_policy import PersonalPolicy
+from . import thought_store
+from .thought import MODES
 from .agent import serve
 from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
@@ -198,6 +200,10 @@ class Lifetime:
             self.memory.display = evidence["events"]
             if saved and evidence.get("missing"):
                 self.memory.count("evidenceMissing")
+        if store.initialized:
+            thought_store.activate(store, self.memory, args, inputs["foundation"], self.paper.next())
+        elif args.stage33:
+            raise ValueError("Start Stage 3.3 from a verified Full parent")
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -338,6 +344,8 @@ class Lifetime:
         completed = [row for row in log["decisions"] if row.get("complete")]
         if self.memory and [r.get("stage31") for r in completed if r.get("source")!="human"] != self.agent.personal_logs:
             raise ValueError("Personal proposal attribution differs from live choices.")
+        if self.memory and self.memory.thought:
+            self.memory.observer.verify([r for r in completed if r.get("source") != "human"])
         attributed = ["human" if row.get("source") == "human" else (
             "autonomous-retrieved" if row.get("socialRetrieval", {}).get("exclusiveSelection") else "autonomous-native")
             for row in completed]
@@ -610,6 +618,8 @@ class Lifetime:
                                      activeTrigger=memory.s["active"] and memory.s["active"]["kind"],
                                      retained=len(memory.s["pool"]), evidence=ref)
             memory.stats.clear()
+            if memory.thought:
+                thought_store.publish(self.store, memory, state, record, raw, public, self.args.thought_archive_mib)
         self.store.publish(state, record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
@@ -654,6 +664,11 @@ def options():
     visual = parser.add_mutually_exclusive_group()
     visual.add_argument("--stage28", action="store_true")
     visual.add_argument("--stage281", action="store_true")
+    parser.add_argument("--stage33", choices=MODES)
+    parser.add_argument("--invitations-disabled", action="store_true")
+    parser.add_argument("--thought-exclusions", type=Path)
+    parser.add_argument("--thought-cutoffs")
+    parser.add_argument("--thought-archive-mib", type=int)
     parser.add_argument("--stage31", choices=["control", "motor", "full"])
     visual.add_argument("--stage282", action="store_true")
     parser.add_argument("--mechanics", choices=("baseline", "resistance", "crease", "both"))
@@ -678,6 +693,12 @@ def options():
         args.stage281 = True
     if args.stage31 and (not args.stage282 or args.mechanics != "both" or args.retrieval_off):
         parser.error("Stage 3.1 requires combined mechanics and normal retrieval.")
+    if args.stage33:
+        if (args.stage31 != "full" or not args.social or not args.invitations_disabled or args.observational_probe
+                or args.run_target == "indefinite" or (args.thought_archive_mib or 0) < 0):
+            parser.error("Stage 3.3 requires finite Stage 3.1 Full social retrieval with invitations disabled.")
+    elif any(x is not None for x in (args.thought_exclusions, args.thought_cutoffs, args.thought_archive_mib)):
+        parser.error("Thought options require --stage33")
     schedule = [int(value) for value in args.milestones.split(",")]
     args.milestones = sorted(set(schedule))
     extension = args.authorize_extension or args.check_extension
