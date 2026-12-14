@@ -1,5 +1,7 @@
 # Clydie 3.1 · Following one recollection
 
+The linked viewer examples use the historical `fixture17-v1` calibration at `55084f4`. For new runs see [pilot calibration](#pilot-calibration).
+
 Download [the disposable learner snapshot](encounters/learner.html) and open it locally. At decision 542 the ordinary winner is 24 and the added movement wins at 64. Press → once. At 543 the movement list still favors 47, but the remembered consequence favors 13. Reveal the trajectory and check the gap at activation. The visual target was already near. Touch was recovered after action 543 while vision remained near. This ordinary surface contact completes the sensory target. It does not establish flexible recollection. No unchosen trajectory was executed.
 
 [The scripted exercise](encounters/scripted.html) edits the admission, trigger, action and handoff of a copy for UI testing. It demonstrates an ordinary memory, spontaneous recall, a blind drag across episode indices, losing offers and a separate stalled case under M00006. Its scores come from the underlying fixture. Exclude it from scientific counts.
@@ -34,6 +36,21 @@ Association uses half the Euclidean distance of unit tactile context and pooled 
 
 The consequence score uses equal available-channel weights, bounded RMS and original-list IQR. Strength falls from .5 to zero in eight decisions. Vision forecasts the next available field from the last actual anchor. The 48-D grounded cue never serves as the 64-D touch target. Vision uses 8 × 4 × 4 pooled coordinates. Candidate evaluation cannot update the posterior. Only the existing executed feedback path learns.
 
+## Pilot calibration
+
+Use `stage282-touch-v2` for all three arms. The original fixture scale clipped tactile forecasts so often in the trained combined-arm check that even different candidate actions could receive identical tactile scores. The new denominator preserves more of that range. Only the tactile scale and calibration identifier changed in the policy configuration.
+
+| Channel | RMS denominator | Raw RMS at the .08 near threshold |
+| --- | ---: | ---: |
+| Touch | 1.5 | .12 |
+| Vision | .011 | .00088 |
+
+Each distance is the smaller of 1 and raw RMS divided by the denominator. The same touch scale applies to endpoint distinctiveness, duplicate checks, consequence ranking and observed recovery. Cue matching still uses normalized context, sight and hand position. Minimum progress stays at .06 in normalized units. A broader near region can also admit more incidental returns. Keep the comparison cases and inspect both channels separately.
+
+Start each arm on a fresh copy of the verified pre-3.1 combined parent. Check the calibration ID in the status, report or a new viewer export. The status and report also list both scales. Resume and export older schema 2 runs with their original checkout (`55084f4` for `fixture17-v1`). If the first activated generation is lost, the runner checks the ledger calibration before regenerating it.
+
+In the recalibrated disposable fixture, M00004 at decision 542 starts with both channels near. Its touch distance is about .017 instead of .509. It ends in maintenance after action 544 and earns no return. This checks the accounting on an untrained example. The linked historical snapshot above retains its original result.
+
 ## Interpreting schema 2
 
 The scoring identifier is `simultaneous-v2`. Schema 1 snapshots retain their historical results. To inspect or reproduce those checkpoints use the reviewed checkout at `aedfe2f`. The revised runner and exporter reject them because the changed end time can change later actions, memory retention and sample composition. Start the revised experiment on an independent, verified pre-3.1 combined parent. Flag-off operation and pre-3.1 checkpoints remain supported.
@@ -65,7 +82,7 @@ python -m worldmodel.calibrate31 --lag 43 "${selected_caches[@]}" > "$outside/ca
 python -m worldmodel.calibrate31 --lag 97 "${selected_caches[@]}" > "$outside/calibration-97.json"
 ```
 
-The tool reads weights-only perception caches on CPU. It opens no writer, listener or learner. It drops reset index zero and never wraps pairs across an episode. Select files longer than lag + 1. Compare the reported quantiles of raw RMS, normalized lagged distance and adjacent normalized distance per modality. Divide clipped counts by valid lagged pairs. Compare the fraction of compatible cues within .035 and report incompatible pairs separately. Compare near fractions at .06, .08 and .10 for adjacent and lagged pairs, weighting pooled rates by valid pair counts. Adjacent pairs are a local reference and lagged pairs can still repeat the same setting. Neither is a labeled recovery. Inspect blank-view prevalence, saturation and local versus broad field discrimination. The fixture-derived constants remain provisional. Record concerns for review before any recalibration or trained pilot.
+The tool reads weights-only perception caches on CPU. It opens no writer, listener or learner. It drops reset index zero and never wraps pairs across an episode. Select files longer than lag + 1. Compare the reported quantiles of raw RMS, normalized lagged distance and adjacent normalized distance per modality. Divide clipped counts by valid lagged pairs. Compare the fraction of compatible cues within .035 and report incompatible pairs separately. Compare near fractions at .06, .08 and .10 for adjacent and lagged pairs, weighting pooled rates by valid pair counts. Adjacent pairs are a local reference and lagged pairs can still repeat the same setting. Neither is a labeled recovery. Inspect blank-view prevalence, saturation and local versus broad field discrimination. Record the calibration identifier and review both saturation and incidental returns before changing the scales.
 
 ## Storage and restart
 

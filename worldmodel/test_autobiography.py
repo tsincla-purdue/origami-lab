@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from . import test_next_view as fixtures
-from .autobiography import CONFIG, cue_index, gaps, rank, sensory, unit
+from .autobiography import CONFIG, cue_index, distance, gaps, rank, sensory, unit
 from .autobiography_evidence import load, publish
 from .retinal_data import RECORD
 from .autobiography_policy import PersonalPolicy, offers, rerank
@@ -43,6 +43,21 @@ def finish(m, i, post=None):
 
 
 class MemoryTests(unittest.TestCase):
+    def test_pilot_calibration(self):
+        self.assertEqual(CONFIG["calibration"], "stage282-touch-v2")
+        self.assertEqual(CONFIG["scales"], dict(touch=1.5, vision=0.011))
+        self.assertEqual((CONFIG["near"], CONFIG["progress"]), (0.08, 0.06))
+        raw = np.array([0.119, 0.121, 0.45, 0.9, 1.8])[:, None] * np.ones(64)
+        gaps = distance(raw, np.zeros(64), "touch")
+        np.testing.assert_allclose(gaps, [0.119 / 1.5, 0.121 / 1.5, 0.3, 0.6, 1.0])
+        np.testing.assert_array_equal(gaps <= CONFIG["near"], [True, False, False, False, False])
+
+    def test_cannot_resume_fixture_calibration(self):
+        with patch.dict(CONFIG, calibration="fixture17-v1", scales=dict(touch=0.05, vision=0.011)):
+            saved = fixtures.fixtures.LifetimeLearningTests.round_trip(memory().state())
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            memory(saved=saved)
+
     def test_endpoint_is_frozen_before_future_and_excludes_current_sheet(self):
         m = memory()
         for i in range(6):
@@ -93,7 +108,7 @@ class MemoryTests(unittest.TestCase):
         finish(m, 0, dict(cue(), vision=torch.ones(128)))
         m.boundary("sheet")
         with patch.object(m.rng, "randrange", return_value=0):
-            m.begin(dict(cue(0.02), vision=torch.ones(128) * 1.004))
+            m.begin(dict(cue(0.4 * CONFIG["scales"]["touch"]), vision=torch.ones(128) * 1.004))
         m.s["pending"] = [("251", 0, torch.ones(128), torch.ones(128))]
         finish(m, 1)
         saved = fixtures.fixtures.LifetimeLearningTests.round_trip(m.state())
@@ -123,8 +138,9 @@ class MemoryTests(unittest.TestCase):
 
     def test_fixed_rankings_and_noop(self):
         scores = np.array([1.0, 0.99, 0.0, 1.01])
-        now = cue(0.04)
-        forecasts = {"touch": np.array([[0.05] * 64, [0.0] * 64, [0.04] * 64, [0.05] * 64])}
+        touch = CONFIG["scales"]["touch"]
+        now = cue(0.8 * touch)
+        forecasts = {"touch": touch * np.array([[1.0] * 64, [0.0] * 64, [0.8] * 64, [1.0] * 64])}
         augmented, scale, _, _ = rerank(scores, 3, now, forecasts, cue(), 0.5)
         self.assertEqual((scores[:3].argmax(), scores.argmax(), augmented.argmax()), (0, 3, 1))
         self.assertAlmostEqual(scale, 0.5)

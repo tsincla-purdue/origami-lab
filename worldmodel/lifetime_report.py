@@ -53,7 +53,8 @@ def publish(runtime, phase):
         pool = list(s["pool"].values())
         recalls = sum(m["recalls"] for m in pool)
         status["stage31"] = dict(
-            arm=stage["arm"], schema=stage["config"]["schema"], counts=totals,
+            arm=stage["arm"], schema=stage["config"]["schema"], calibration=stage["config"]["calibration"],
+            scales=stage["config"]["scales"], counts=totals,
             lifetimeByTrigger={k: summary(v) for k,v in stage["accounting"]["totals"].items()},
             retainedOnly=dict(memories=len(pool),uniqueRecalled=sum(bool(m["recalls"]) for m in pool),
                 largestShare=max((m["recalls"] for m in pool),default=0)/max(1,recalls),

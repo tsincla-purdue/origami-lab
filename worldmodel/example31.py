@@ -28,8 +28,8 @@ def exercise(real):
     first["observed"].pop("vision", None)
     first["intervening"]=[rows[1]["action"]]
     first["errors"].pop("vision",None)
-    event["samples"]["vision"]=1
-    event["comparable"]=1
+    event["samples"]["vision"] -= 1
+    event["comparable"] -= 1
     frames = data["frames"]
     blind = frames[f"{first['episode']}/{first['physical'] + 1}"]
     blind.update(image=None, mode="dragging")
@@ -50,7 +50,7 @@ if __name__ == "__main__":
     (out / "learner.html").write_bytes(render(real))
     scripted=exercise(real)
     # A separate source with a genuine stalled attempt for the miss filter.
-    failed=snapshot(root,"M00006")
+    failed = snapshot(root, "M00001")
     scripted["items"].extend(failed["items"])
     scripted["frames"].update(failed["frames"])
     (out / "scripted.html").write_bytes(render(scripted))

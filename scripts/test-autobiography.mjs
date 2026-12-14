@@ -34,6 +34,7 @@ try {
     if (!(await page.locator('#reveal').count())) continue;
     const html = await readFile(file, 'utf8');
     const data = JSON.parse(html.match(/<script id="snapshot" type="application\/json">([^<]+)<\/script>/)[1]);
+    if (data.calibration) assert.ok((await page.locator('#meta').innerText()).includes(data.calibration));
     const [id, start] = new URL(page.url()).hash.slice(1).split('/');
     const item = data.items.find((m) => m.id === decodeURIComponent(id));
     const event = item.events.find((e) => e.start === Number(start));
@@ -54,7 +55,11 @@ try {
       const ending = await page.locator('#ending').innerText();
       assert.ok(ending.includes(event.outcome) && ending.includes(event.reason));
       if (event.id === 'M00004' && event.start === 542 && data.arm === 'full') {
-        assert.match(ending, /complete .*after action 543 .*already present vision .*recovered touch/);
+        if (data.calibration === 'stage282-touch-v2') {
+          assert.match(ending, /maintenance .*stalled after action 544 .*already present touch, vision .*recovered none/);
+        } else {
+          assert.match(ending, /complete .*after action 543 .*already present vision .*recovered touch/);
+        }
       }
     }
     await page.keyboard.press('ArrowRight');

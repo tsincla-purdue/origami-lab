@@ -34,7 +34,9 @@ class ExportTests(unittest.TestCase):
                 }
 
             before = inventory()
-            self.assertEqual(snapshot(root)["items"], [])
+            data = snapshot(root)
+            self.assertEqual(data["items"], [])
+            self.assertEqual(data["calibration"], CONFIG["calibration"])
             self.assertEqual(inventory(), before)
             with writer_lock(root / ".writer.lock"), self.assertRaises(OSError):
                 snapshot(root)
