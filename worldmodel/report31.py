@@ -18,6 +18,8 @@ def aggregate(records, arm):
     for stage in records:
         if stage["schema"] != CONFIG["schema"] or stage["arm"] != arm:
             raise ValueError("Mixed arm or legacy scoring in ledger")
+        if stage.get("calibration") != CONFIG["calibration"]:
+            raise ValueError("Missing or mixed Stage 3.1 calibration in ledger")
         for kind in TRIGGERS:
             counts = stage["scientific"][kind]
             by_sheet[f"{stage['sheet']}/{kind}"].update(counts)
@@ -75,6 +77,8 @@ def report(root):
         return dict(
             arm=stage["arm"],
             schema=CONFIG["schema"],
+            calibration=CONFIG["calibration"],
+            scales=CONFIG["scales"],
             generation=state["index"],
             **result,
             viewer=dict(

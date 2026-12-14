@@ -173,18 +173,18 @@ def fixed_stream(mode):
     # Same three activations and exact sensory stream in every test. Only
     # retention after the observation and optional playback availability vary.
     records = []
+    stamp = dict(arm="full", schema=CONFIG["schema"], calibration=CONFIG["calibration"], sheet=251)
     retained = {}
     for index, values in enumerate(((0.25, 0.04), (0.3, 0.3, 0.3), (0.25, 0.239))):
         m = activate(0.3, channels=("touch",))
         if index != 1:
+            offset = 0.05 * CONFIG["scales"]["touch"]
             m.ledger.freeze(
-                dict(id="other", initial={"touch": 0.25}, target=dict(touch=[0.0025] * 64, vision=None))
+                dict(id="other", initial={"touch": 0.25}, target=dict(touch=[offset] * 64, vision=None))
             )
         for i, value in enumerate(values):
             if i == 1:
-                records.append(
-                    dict(arm="full", schema=CONFIG["schema"], sheet=251, scientific=m.ledger.close_episode())
-                )
+                records.append(dict(**stamp, scientific=m.ledger.close_episode()))
                 state = fixture.LifetimeLearningTests.round_trip(m.state())
                 restored = memory(saved=state)
                 if mode != "missing":
@@ -212,7 +212,7 @@ def fixed_stream(mode):
             e.pop("rows")
         if m.display:
             retained[index] = e
-        records.append(dict(arm="full", schema=CONFIG["schema"], sheet=251, scientific=m.ledger.close_episode()))
+        records.append(dict(**stamp, scientific=m.ledger.close_episode()))
     return aggregate(records, "full"), examples(retained)
 
 
@@ -225,7 +225,13 @@ class LedgerTests(TestCase):
         restored = memory(saved=fixture.LifetimeLearningTests.round_trip(m.state()))
         observe(restored, 0.04, 0.01)
         last = restored.ledger.close_episode()
-        rows = [dict(schema=2, arm="full", sheet=251, scientific=r) for r in (first, last)]
+        rows = [
+            dict(schema=2, calibration=CONFIG["calibration"], arm="full", sheet=251, scientific=r)
+            for r in (first, last)
+        ]
+        for previous in (None, "fixture17-v1"):
+            with self.assertRaisesRegex(ValueError, "calibration"):
+                aggregate([rows[0], dict(rows[1], calibration=previous)], "full")
         self.assertEqual(aggregate(rows[:1], "full")["lifetime"]["spontaneous"]["active"], 1)
         totals = aggregate(rows, "full")["lifetime"]["spontaneous"]
         self.assertEqual((totals["activations"], totals["ended"], totals["active"]), (1, 1, 0))

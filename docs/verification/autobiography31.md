@@ -1,5 +1,7 @@
 # Stage 3.1 · Disposable verification
 
+Historical results for `fixture17-v1`. Use checkout `55084f4` to reproduce the examples and counts below. The [trained pilot calibration](../CLYDIE-AUTOBIOGRAPHY-STAGE31.md#pilot-calibration) changes the touch scale and can change the resulting trajectories.
+
 Revision of aedfe2f, December 12, 2026. The unmodified combined reference is d0bc425. Linux x86-64, four CPU quota, Python 3.12.14, PyTorch 2.11.0+cpu, NumPy 2.5.5, Node 24.22.3, system Chromium. The development fixture uses the existing seed-13 untrained model and synthetic developmental cache, feature seed 17 and worker seed 17. No personal examples were seeded. No production files were used.
 
 ## Reproduction

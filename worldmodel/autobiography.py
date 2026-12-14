@@ -13,7 +13,7 @@ from .recall_ledger import Ledger
 CONFIG = dict(
     schema=2,
     scoring="simultaneous-v2",
-    calibration="fixture17-v1",
+    calibration="stage282-touch-v2",
     window=16,
     block=32,
     every=8,
@@ -50,7 +50,7 @@ CONFIG = dict(
     samplingFloor=0.5,
     pendingLimit=128,
     interveningLimit=128,
-    scales=dict(touch=0.05, vision=0.011),
+    scales=dict(touch=1.5, vision=0.011),
     floor=1e-8,
     budget=64 * 1024**2,
 )

@@ -36,7 +36,7 @@ def stopped(root, *, with_db=False):
                 raise ValueError("Unverified latest generation")
             state = checkpoint.load(path, KIND)
             if state["index"] != index or state.get("stage31", {}).get("config") != CONFIG:
-                raise ValueError("Unsupported generation or memory schema. Use aedfe2f for legacy Stage 3.1 snapshots.")
+                raise ValueError("Generation, schema or calibration mismatch. Use the snapshot's original checkout.")
             for episode in state.get("replay", ()):
                 for name, expected in episode["fingerprints"].items():
                     artifact = (root / episode["directory"] / name).resolve()
@@ -75,6 +75,7 @@ def snapshot(root, selected=None):
         frames = {k: v for k, v in data["frames"].items() if k in keys}
         return dict(
             schema=CONFIG["schema"],
+            calibration=CONFIG["calibration"],
             generation=state["index"],
             arm=stage["arm"],
             start=s["start"],

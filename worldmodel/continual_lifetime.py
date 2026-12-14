@@ -180,6 +180,9 @@ class Lifetime:
             latest = json.loads(store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()[0])
             if "stage31" in latest and latest["stage31"]["schema"] != MEMORY_CONFIG["schema"]:
                 raise ValueError("Cannot regenerate a legacy Stage 3.1 generation with new scoring.")
+            # The fallback parent predates activation, so only the ledger can identify the lost calibration.
+            if "stage31" in latest and latest["stage31"].get("calibration") != MEMORY_CONFIG["calibration"]:
+                raise ValueError("Cannot regenerate Stage 3.1 with a different calibration. Use the original checkout.")
             if latest.get("stage31", {}).get("arm", args.stage31) != args.stage31:
                 raise ValueError("First Stage 3.1 generation lost. Specify its recorded arm for regeneration.")
         self.memory = None
@@ -602,6 +605,7 @@ class Lifetime:
             scientific = memory.ledger.close_episode()
             state["stage31"] = dict(**memory.state(), evidence=ref)
             record["stage31"] = dict(schema=memory.binding["config"]["schema"], arm=memory.arm, sheet=sheet,
+                                     calibration=memory.binding["config"]["calibration"],
                                      scientific=scientific, counts=dict(memory.stats),
                                      activeTrigger=memory.s["active"] and memory.s["active"]["kind"],
                                      retained=len(memory.s["pool"]), evidence=ref)
