@@ -45,8 +45,8 @@ def stopped(root, *, with_db=False):
             yield (state,db) if with_db else state
 
 
-def snapshot(root, selected=None):
-    with stopped(root) as state:
+def snapshot(root, selected=None, *, thought=True):
+    with stopped(root, with_db=True) as (state,db):
         stage = state["stage31"]
         s = stage["memory"]
         pool = s["pool"]
@@ -73,7 +73,19 @@ def snapshot(root, selected=None):
                 keys.update(refs(row))
             items.append(item)
         frames = {k: v for k, v in data["frames"].items() if k in keys}
+        extra = {}
+        if thought and not selected and "stage33" in state:
+            from .thought_store import load as load_thought
+            stage33 = state["stage33"]
+            detail = load_thought(root, stage33.get("detail"))
+            threads = []
+            for raw, in db.execute("SELECT record FROM ledger WHERE idx>? ORDER BY idx",
+                                  (stage33["binding"]["parent"]["generation"],)):
+                threads.extend(json.loads(raw)["stage33"]["threads"])
+            extra["thought"] = dict(**detail, mode=stage33["binding"]["mode"], threads=threads,
+                                    counts=stage33["observer"]["totals"], horizon=CONFIG["duration"])
         return dict(
+            **extra,
             schema=CONFIG["schema"],
             calibration=CONFIG["calibration"],
             generation=state["index"],
@@ -94,7 +106,8 @@ def render(data):
     raw = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("<", "\\u003c")
     if len(raw) > 256 * 1024**2:
         raise ValueError("Snapshot too large. Use --memory ID.")
-    return template.replace("/*DATA*/", raw).encode()
+    script = Path(__file__).with_name("thought_view.js").read_text() if "thought" in data else ""
+    return template.replace("/*THOUGHT*/", script).replace("/*DATA*/", raw).encode()
 
 
 def main():
@@ -102,11 +115,12 @@ def main():
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--memory")
+    parser.add_argument("--compact",action="store_true",help="Omit optional thought examples")
     args = parser.parse_args()
     root, out = args.input.resolve(), args.output.resolve()
     if out.is_relative_to(root) or out.suffix.lower() != ".html" or out.exists():
         parser.error("Choose a new .html file outside the lifetime.")
-    atomic_bytes(out, render(snapshot(root, args.memory)))
+    atomic_bytes(out, render(snapshot(root, args.memory, thought=not args.compact)))
 
 
 if __name__ == "__main__":

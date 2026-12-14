@@ -232,6 +232,29 @@
         width: 48%;
       }
     }
+    [hidden] { display: none !important; }
+    header button { color:#145953 }
+    #thought { max-width: 1440px; margin:auto; padding:20px 3%; }
+    #thought .tracks { display:grid; grid-template-columns: 1fr 1fr 1.25fr; gap:14px; }
+    #thought article { background:white; padding:16px; border:1px solid #d2dfd7; border-radius:9px; min-width:0 }
+    #thought h2 { font-size:23px; margin-bottom:12px }
+    #thought p { margin:7px 0; overflow-wrap:anywhere }
+    #thought .still { display:flex; align-items:center; gap:13px; margin:12px 0; }
+    #thought canvas { width:104px; flex:none }
+    #thought details { margin-top:9px; overflow:auto; max-height:300px }
+    #thought pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px }
+    #thought .timeline { overflow-x:auto; display:flex; gap:3px; padding:8px 0 }
+    #thought .timeline button { flex:none; padding:7px; border-radius:3px; border-bottom:4px solid #98b8ac }
+    #thought .timeline button[aria-current=true], #reveal33 { background:#145953; color:white }
+    #thought .timeline .link { border-color:#b97633 }
+    #thought .prediction { color:#275d9b }
+    #thought .answer { color:#9c480e }
+    #thought .stats { margin:0 0 12px; font-variant-numeric:tabular-nums }
+    #thought .bar { justify-content:start; gap:10px }
+    #thought .bar strong { margin-right:auto; font-size:17px }
+    #thought table { font-size:12px; width:100%; text-align:left; border-collapse:collapse }
+    #thought td, #thought th { padding:4px; border-bottom:1px solid #e4ede9 }
+    @media(max-width:920px) { #thought .tracks { grid-template-columns:1fr } }
   </style>
   <header>
     <div>
@@ -240,6 +263,7 @@
     </div>
     <div id="meta"></div>
   </header>
+  <section id="thought" hidden></section>
   <main>
     <aside>
       <h2>Collection</h2>
@@ -803,5 +827,7 @@
         initial.events.find((e) => e.start === +start),
       );
     else $('detail').textContent = 'No memories admitted yet.';
+    const paintSource = () => paint(0);
+    /*THOUGHT*/
   </script>
 </html>
