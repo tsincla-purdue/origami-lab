@@ -1,7 +1,7 @@
 """Read only verified stopped copies. All optional exports go outside the lifetime."""
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 import gzip
 from hashlib import sha256
 import json
@@ -11,7 +11,7 @@ from statistics import median
 import numpy as np
 import torch
 
-from .autobiography import unpack
+from .autobiography import CONFIG as MEMORY, unpack
 from .export_autobiography import stopped
 from .lifetime_store import atomic_bytes, json_bytes
 from .thought import CONFIG, QUESTIONS, Question, channels, digest, endpoint, inputs
@@ -117,12 +117,56 @@ def read_episode(root, index, stage, out=None):
     return rows, dict(file=name, **ref)
 
 
+def inspect_choices(values, recent, links, sample):
+    """Score only recorded foreground comparisons. Never infer missing matches."""
+    for row in values:
+        t = row["decision"]
+        f = row["before"].get("F")
+        if row["seed"]:
+            links.clear()
+        if row["choice"]:
+            destination = row["choice"]["end"]
+            if row["cycle"] and destination in links and t - links[destination] <= MEMORY["duration"]:
+                sample["shortCycles"] += 1
+            links[destination] = t
+        p = row["physical"]
+        if p["changed"]:
+            recent_matches = [
+                r["compatible"] for r in recent if r["before"].get("F", {}).get("end") == f["end"]
+            ]
+            sample["changes"].append(
+                dict(
+                    decision=t,
+                    source=f["end"],
+                    depth=f["depth"],
+                    matched=row["compatible"],
+                    recentMatch=(
+                        True
+                        if any(recent_matches)
+                        else False if recent_matches and None not in recent_matches else None
+                    ),
+                    direct=row["reminder"],
+                    random=p["random"],
+                    ordinary=p["ordinary"],
+                    personal=p["personal"],
+                    alternative=p["alternative"],
+                    actual=p["actual"],
+                    margin=p["margin"],
+                    newMargin=p["alternativeMargin"],
+                    resampled=any(r["physical"]["actual"] == p["alternative"] for r in recent),
+                )
+            )
+        recent.append(row)
+
+
 def archive(root, state, db, out=None):
     model = state["stage33"]
     binding = model["binding"]
     manifest = dict(schema=1, binding=binding, episodes=[], gaps=[])
     expected = binding["parent"]["decision"]
     totals, sheets, rows, threads = Counter(), defaultdict(Counter), [], []
+    recent, links = deque(maxlen=MEMORY["duration"]), {}
+    sample = dict(changes=[], shortCycles=0)
     for index, raw in db.execute(
         "SELECT idx,record FROM ledger WHERE idx>? ORDER BY idx", (binding["parent"]["generation"],)
     ):
@@ -141,7 +185,11 @@ def archive(root, state, db, out=None):
             manifest["gaps"].append(index)
         manifest["episodes"].append(dict(generation=index, first=expected, stop=stage["stop"], **ref))
         expected = stage["stop"]
-        rows.extend(values)
+        if not manifest["gaps"]:
+            if values and recent and values[0]["sheet"] != recent[-1]["sheet"]:
+                recent.clear()
+            inspect_choices(values, recent, links, sample)
+            rows.extend(r for r in values if r["learned"])
         totals.update(stage["counts"])
         threads.extend(stage["threads"])
         sheet = sheets[stage["sheet"]]
@@ -160,6 +208,10 @@ def archive(root, state, db, out=None):
             gripMoves=sum(behavior["gripContinuationMoves"]),
             traceDecisions=sum(behavior["traceBoutLengths"]),
         )
+    for c in sheets.values():
+        c["actionsUsed"] = sum(k.startswith("action/") and n > 0 for k, n in c.items())
+        c["explorationRate"] = c["random"] / max(1, c["ticks"])
+        c["captureThroughput"] = c["ticks"] / c["captureSeconds"] if c["captureSeconds"] else None
     if expected != state["decisions"] or any(
         not np.isclose(totals[k], v) for k, v in model["observer"]["totals"].items()
     ):
@@ -172,6 +224,19 @@ def archive(root, state, db, out=None):
     return dict(
         binding=binding,
         counts=totals,
+        questionSummary={
+            q: dict(
+                learned=totals[q + "/learned"],
+                repeats=totals[q + "/repeat"],
+                proposals=totals[q + "/proposed"],
+                meanPreUpdateRMS=totals[q + "/rmsSum"] / n if n else None,
+            )
+            for q in QUESTIONS
+            for n in [totals[q + "/repeat"] + totals[q + "/learned"]]
+        },
+        archivedChoices=None if manifest["gaps"] else sample,
+        threadSheets=dict(Counter(h["sheets"] for h in threads)),
+        threadDepth=dict(Counter(h["depth"] for h in threads)),
         bySheet=dict(sheets),
         archive=manifest,
         examples=len(details["rows"]),
@@ -184,6 +249,8 @@ def archive(root, state, db, out=None):
         sustained=dict(
             kind="hypothetical" if binding["mode"] == "shadow" else "actual",
             count=changes,
+            perSeed=changes / totals["seed"] if totals["seed"] else None,
+            perRegistration=changes / totals["registered"] if totals["registered"] else None,
             seeded=totals["seed"],
             registered=totals["registered"],
         ),

@@ -4,7 +4,6 @@ from collections import Counter
 from copy import deepcopy
 import random
 
-import numpy as np
 
 from .autobiography import CHANNELS, CONFIG as MEMORY, cue_index, distances, gaps
 from .thought import CONFIG
