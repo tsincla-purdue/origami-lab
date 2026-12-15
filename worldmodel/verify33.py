@@ -69,7 +69,81 @@ def history(left, right, restart=False):
             assert f.read_bytes() == (right / "thought-archive" / f.name).read_bytes()
 
 
+def strip_provenance(slots):
+    for role in ("F", "A"):
+        if slots.get(role):
+            slots[role].pop("directAt", None)
+
+
+def revision(left, right):
+    """Compare a reviewed arm to its revision, excluding only observer evidence."""
+    history(left, right)
+    for index in (6, 7):
+        stages = []
+        for root in (left, right):
+            stage = torch.load(root / "generations" / f"{index:08}.pt", weights_only=True)["stage33"]
+            del stage["observer"], stage["detail"]
+            strip_provenance(stage["workspace"])
+            stages.append(stage)
+        compare(*stages, f"Stage 3.3 generation {index}")
+
+    def evidence(root):
+        with stopped(root, with_db=True) as (state, db):
+            report = archive(root, state, db)
+        assert not report["archive"]["gaps"]
+        rows, targets, controls = [], {}, {}
+        for entry in report["archive"]["episodes"]:
+            raw = gzip.decompress((root / "thought-archive" / entry["file"]).read_bytes())
+            for line in raw.splitlines():
+                row = json.loads(line)
+                reg = row.pop("registration", None)
+                baseline = row.pop("baseline", None)
+                if reg and "initial" in reg["case"]:
+                    targets[row["decision"]] = reg["case"]["initial"]
+                    controls[row["decision"]] = (reg["other"] or {}).get("id")
+                if baseline:
+                    assert baseline["promotion"] + 1 == row["decision"]
+                    targets[baseline["promotion"]] = baseline["initial"]
+                    controls[baseline["promotion"]] = (baseline["other"] or {}).get("id")
+                for field in ("overlap", "reminder", "direct", "recentCue", "resolution", "follow"):
+                    row.pop(field, None)
+                for field in ("before", "after"):
+                    strip_provenance(row[field])
+                rows.append(row)
+        assert len(rows) == 1000
+        return rows, report["counts"], targets, controls
+
+    old, prior_counts, prior_distances, prior_controls = evidence(left)
+    new, counts, distances, controls = evidence(right)
+    compare(old, new, "decisions")
+    differences = {
+        k: (prior_counts[k], counts[k])
+        for k in sorted(prior_counts.keys() | counts.keys())
+        if prior_counts[k] != counts[k]
+    }
+    changed_controls = {
+        t: (prior_controls.get(t), controls.get(t))
+        for t in sorted(prior_controls.keys() | controls.keys())
+        if prior_controls.get(t) != controls.get(t)
+    }
+    common = prior_distances.keys() & distances.keys()
+    print(right.name, "count changes", differences)
+    print(
+        "different initial distances",
+        sum(prior_distances[t] != distances[t] for t in common),
+        "of",
+        len(common),
+    )
+    print("control changes", changed_controls)
+    audit(right)
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--revision":
+        reviewed, revised = map(Path, sys.argv[2:])
+        for arm in ("shadow", "full", "comparison"):
+            revision((reviewed / arm).resolve(), (revised / arm).resolve())
+        sys.exit(0)
     root = Path(sys.argv[1]).resolve()
     history(root / "reference", root / "absent")
     history(root / "reference", root / "shadow")
