@@ -260,6 +260,9 @@ class Agent:
             scores = disagreement(predictions)
         exploratory = not (continuing or solo) and (self.control == "random" or self.rng.random() < self.epsilon)
         index = self.rng.randrange(len(actions)) if exploratory else int(scores.argmax())
+        thought = getattr(getattr(self, "autobiography", None), "thought", None)
+        if thought is not None:
+            index = personal.thought_rank(self, actions, features, scores, index, exploratory, continuing or solo)
         selected = scores[index].item()
         log = {"selectedAction": actions[index], "selectedIndex": index, "selectedScore": selected,
                "selectionMechanism": self.mechanism if self.control != "random" else "random",

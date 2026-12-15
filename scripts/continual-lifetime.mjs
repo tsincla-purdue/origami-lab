@@ -12,7 +12,8 @@ const numbers = {
   'replay-decisions': '50000', 'trace-every': '40', 'retain-traces': '20', 'retain-diagnostics': '10',
   'storage-mib': '4096', 'min-free-mib': '1024', 'social-storage-mib': String(storagePolicy.defaultSocialMiB),
 };
-const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions', 'mechanics', 'stage31'];
+const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions', 'mechanics', 'stage31',
+  'stage33', 'thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
 const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage', 'authorize-paper-lifetime'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
@@ -35,6 +36,13 @@ if (values.stage31 !== undefined && (!['control', 'motor', 'full'].includes(valu
     mechanics !== 'both' || values['retrieval-off'] || values['pilot-secret-file'] || values['pilot-port'] ||
     (values.social && !values['invitations-disabled']))) {
   throw new Error('Stage 3.1 requires control, motor or full with --stage282 --mechanics both and listener-free social retrieval with invitations disabled.');
+}
+const thoughtOptions = ['thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
+if (values.stage33 !== undefined && (!['shadow', 'comparison', 'full'].includes(values.stage33) ||
+    values.stage31 !== 'full' || !values.social || !values['invitations-disabled'] ||
+    values['probe-decisions'] !== undefined || values.indefinite) ||
+    !values.stage33 && thoughtOptions.some(k => values[k] !== undefined)) {
+  throw new Error('Stage 3.3 requires shadow, comparison or full with --stage31 full --stage282 --mechanics both --social --invitations-disabled.');
 }
 if (admin.length > 1 || (values.inspect && admin.length)) throw new Error('Choose one administrative operation.');
 if (values.inspect) {
@@ -71,6 +79,10 @@ if (values.social) args.push('--social');
 if (values.stage28) args.push('--stage28');
 if (values.stage281) args.push('--stage281');
 if (values.stage31) args.push('--stage31', values.stage31);
+if (values.stage33) {
+  args.push('--stage33', values.stage33, '--invitations-disabled');
+  for (const option of thoughtOptions) if (values[option] !== undefined) args.push('--' + option, values[option]);
+}
 if (mechanics) args.push('--stage282', '--mechanics', mechanics);
 if (values['no-construction-gallery']) args.push('--no-construction-gallery');
 if (values['retrieval-off']) args.push('--retrieval-off');

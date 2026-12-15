@@ -88,11 +88,76 @@ def comparison_case(s, cue):
 
 
 class PersonalPolicy(Memory):
+    thought = None
+
+    def boundary(self, reason):
+        if self.thought:
+            self.observer.boundary(reason, self.s["now"])
+            self.thought.boundary()
+        super().boundary(reason)
+        if self.thought:
+            self.thought.prune(self.s["pool"])
+
+    def thought_rank(self, agent, actions, features, scores, selected, random_draw, forced):
+        """Compare once, after the original draw and before any execution bookkeeping."""
+        row = self.thought.pending[0]
+        f = row["before"].get("F")
+        reason = ("recall" if self.s["active"] else "random" if random_draw else
+                  "forced" if forced else "empty" if not f else None)
+        forecasts = {}
+        if not reason:
+            if self.cue["touch"] is not None:
+                forecasts["touch"] = agent.bayes.predict(features).numpy()
+            head = agent.next_view
+            if self.cue["vision"] is not None and head.anchor is not None:
+                design = head.design(agent, agent.candidate_inputs(actions))
+                fields = head.posterior.predict(design).float().reshape(-1, 8, 16, 16)
+                forecasts["vision"] = project(fields + head.anchor).numpy()
+        target = self.s["pool"][f["id"]]["target"] if f else dict.fromkeys(CHANNELS)
+        config = self.thought.config
+        strength = 0 if reason else config["strength"] * (config["F"] + 1 - f["age"]) / config["F"]
+        base = scores.numpy()
+        ranked, scale, before, predicted = rerank(base, self.original, self.cue, forecasts, target, strength)
+        if not reason:
+            reason = ("no channel" if not predicted else "no spread" if not scale else
+                      "flat" if all(np.ptp(v) == 0 for v in predicted.values()) else None)
+        if not reason and np.ptp(ranked - base) == 0:
+            reason = "flat"
+        if reason:
+            ranked = base
+        alt = int(ranked.argmax())
+        prior = int(scores.argmax())
+        change = actions[alt] != actions[prior]
+        live = change and self.thought.mode != "shadow"
+        actual = alt if live else selected
+        ordinary = self.comparison["winners"][0]["index"] if self.comparison else prior
+
+        def margin(values):
+            top = np.sort(values)[-2:]
+            return float(top[-1] - top[0]) if len(top) == 2 else None
+
+        row["physical"] = dict(ordinary=actions[ordinary], personal=actions[prior], alternative=actions[alt],
+                               actual=actions[actual], changed=change, live=live, reason=reason,
+                               random=random_draw, forced=forced, scale=scale, strength=strength,
+                               margin=margin(base), alternativeMargin=margin(ranked), before=before,
+                               channels=list(predicted), index=actual,
+                               ordinaryMargin=self.comparison["winners"][0]["margin"] if self.comparison else margin(base))
+        row["candidates"] = [dict(action=a, personal=float(base[i]), alternative=float(ranked[i]),
+                                  ordinary=self.record(i)["ordinary"] if self.comparison else float(base[i]),
+                                  forecast={k:float(v[i]) for k,v in predicted.items()})
+                             for i,a in enumerate(actions)]
+        return actual
+
     def prepare(self, agent):
         self.cue = sensory(agent.online[-1], agent.mode, agent.motor, agent.sense is not None)
         self.begin(self.cue)
         if self.s["active"] and self.s["active"]["start"] == self.s["now"]:
             self.ledger.freeze(comparison_case(self.s, self.cue))
+        if self.thought:
+            a = self.s["active"]
+            incoming = (dict(id=a["id"], kind=a["kind"]) if a and a["start"] == self.s["now"] else None)
+            row = self.thought.prepare(self.s["pool"], self.s["sheet"], self.s["now"], incoming)
+            self.observer.prepare(row, self.cue, self.thought.index.items, self.s)
         self.comparison = None
         self.personal = {}
 
@@ -204,6 +269,10 @@ class PersonalPolicy(Memory):
         log["stage31"] = dict(
             schema=CONFIG["schema"], flags=flags, parent=self.step["parent"], original=self.original
         )
+        if self.thought:
+            row = self.thought.pending[0]
+            row.update(episode=agent.episode_index, step=self.step["physical"], flags=flags)
+            log["stage33"] = dict(decision=row["decision"], **row["physical"])
         if a:
             c = self.comparison
             random = log["randomExploration"]
@@ -275,3 +344,5 @@ class PersonalPolicy(Memory):
                         row["nextDistance"] = value
             self.s["pending"].clear()
         self.finish(self.step, post, metrics["stage281"])
+        if self.thought:
+            self.observer.commit(self.thought.commit(self.s["pool"]), post)
