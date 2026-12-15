@@ -16,6 +16,7 @@ from .export_autobiography import stopped
 from .lifetime_store import atomic_bytes, json_bytes
 from .thought import CONFIG, QUESTIONS, Question, channels, digest, endpoint, inputs
 from .thought_store import load
+from .thought_ledger import cue_history
 
 
 def freeze(state, db, out, seed):
@@ -118,7 +119,7 @@ def read_episode(root, index, stage, out=None):
 
 
 def inspect_choices(values, recent, links, sample):
-    """Score only recorded foreground comparisons. Never infer missing matches."""
+    """Prefer the committed eight-decision window. Preserve gaps in older archives."""
     for row in values:
         t = row["decision"]
         f = row["before"].get("F")
@@ -131,21 +132,26 @@ def inspect_choices(values, recent, links, sample):
             links[destination] = t
         p = row["physical"]
         if p["changed"]:
-            recent_matches = [
-                r["compatible"] for r in recent if r["before"].get("F", {}).get("end") == f["end"]
-            ]
+            # Older rows only recorded foreground checks. Unexamined
+            # decisions remain explicit gaps, including across episode edges.
+            coverage = row.get("recentCue")
+            if coverage is None:
+                checks = {
+                    r["decision"]: r["compatible"]
+                    for r in recent
+                    if r["sheet"] == row["sheet"] and r["before"].get("F", {}).get("id") == f["id"]
+                }
+                coverage = cue_history(t, row["sheet"], checks)
             sample["changes"].append(
                 dict(
                     decision=t,
                     source=f["end"],
                     depth=f["depth"],
                     matched=row["compatible"],
-                    recentMatch=(
-                        True
-                        if any(recent_matches)
-                        else False if recent_matches and None not in recent_matches else None
-                    ),
-                    direct=row["reminder"],
+                    recentMatch=coverage["matched"],
+                    recentCoverage=coverage,
+                    direct=row.get("direct", row["reminder"]),
+                    live=p["live"],
                     random=p["random"],
                     ordinary=p["ordinary"],
                     personal=p["personal"],
@@ -212,8 +218,14 @@ def archive(root, state, db, out=None):
         c["actionsUsed"] = sum(k.startswith("action/") and n > 0 for k, n in c.items())
         c["explorationRate"] = c["random"] / max(1, c["ticks"])
         c["captureThroughput"] = c["ticks"] / c["captureSeconds"] if c["captureSeconds"] else None
-    if expected != state["decisions"] or any(
-        not np.isclose(totals[k], v) for k, v in model["observer"]["totals"].items()
+    checkpoint = model["observer"]["totals"]
+    if (
+        expected != state["decisions"]
+        or totals.keys() != checkpoint.keys()
+        or any(
+            totals[k] != v if isinstance(v, int) else not np.isclose(totals[k], v, rtol=1e-10, atol=1e-12)
+            for k, v in checkpoint.items()
+        )
     ):
         raise ValueError("Ledger totals disagree with checkpoint")
     if out:
@@ -249,6 +261,8 @@ def archive(root, state, db, out=None):
         sustained=dict(
             kind="hypothetical" if binding["mode"] == "shadow" else "actual",
             count=changes,
+            strict=totals["registered/strict"],
+            direct=totals["registered/direct"],
             perSeed=changes / totals["seed"] if totals["seed"] else None,
             perRegistration=changes / totals["registered"] if totals["registered"] else None,
             seeded=totals["seed"],

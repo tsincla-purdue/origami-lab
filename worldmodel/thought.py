@@ -364,6 +364,15 @@ class Thought:
                 branch=role == "F" and bool(self.s["visited"].get(f["end"])),
             )
             update = x, y
+        # Provenance only, after selection. A new destination may also have arrived
+        # via ordinary recall, even though it was absent from both starting slots.
+        direct_id = incoming and incoming["id"]
+        row["overlap"] = bool(winning and a["id"] == direct_id)
+        row["reminder"] |= row["overlap"]
+        if a and a["id"] == direct_id:
+            a = dict(a, directAt=now)
+        if f and reminder and f["id"] == direct_id:
+            f = dict(f, directAt=now)
         row.update(after=dict(F=f, A=a), root=root, seed=root == now)
         self.pending = row, update, rng.getstate()
         return row

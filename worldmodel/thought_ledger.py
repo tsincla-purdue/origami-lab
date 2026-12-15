@@ -4,6 +4,7 @@ from collections import Counter
 from copy import deepcopy
 import random
 
+import numpy as np
 
 from .autobiography import CHANNELS, CONFIG as MEMORY, cue_index, distances, gaps
 from .thought import CONFIG
@@ -13,21 +14,30 @@ def sensations(cue):
     return {k: cue[k].tolist() if cue[k] is not None else None for k in CHANNELS}
 
 
-def cue_matches(cue, state, target, cache):
-    records = [m for m in state["pool"].values() if m["sheet"] < state["sheet"]]
-    if not records or (cue["context"] is None and cue["sight"] is None):
-        return None
-    # Ordinary matcher normalizes constant references over the entire prior pool.
+def path_distances(cue, records, cache):
+    """Run the ordinary matcher once over a common reference, retaining infinite gaps."""
     ids = tuple(m["id"] for m in records)
+    if not ids or (cue["context"] is None and cue["sight"] is None):
+        return {}
     if cache.get("ids") != ids:
-        cache.update(ids=ids, index=cue_index([p["cue"] for m in records for p in m["path"]]))
-    delta = gaps(cue, cache["index"])
-    offset = 0
-    for m in records:
-        end = offset + len(m["path"])
-        if m["id"] == target:
-            return bool(delta[offset:end].min() <= MEMORY["cutoff"])
-        offset = end
+        starts = np.cumsum([0] + [len(m["path"]) for m in records[:-1]])
+        cache.update(ids=ids, starts=starts, index=cue_index([p["cue"] for m in records for p in m["path"]]))
+    minima = np.minimum.reduceat(gaps(cue, cache["index"]), cache["starts"])
+    return dict(zip(ids, minima.tolist(), strict=True))
+
+
+def cue_history(decision, sheet, checks):
+    """A single positive suffices. A negative requires the entire applicable window."""
+    expected = range(max(sheet, decision - MEMORY["duration"]), decision)
+    missing = [t for t in expected if checks.get(t) is None]
+    matches = [t for t in expected if checks.get(t) is True]
+    return dict(
+        matched=True if matches else None if missing or not expected else False,
+        expected=len(expected),
+        checked=len(expected) - len(missing),
+        missing=missing,
+        matches=matches,
+    )
 
 
 def reference(cue, item):
@@ -47,21 +57,20 @@ def control(cue, item, pool, now):
     base = reference(cue, item)
     tol = MEMORY["comparisonTolerance"]
 
-    def context(m):
-        return min(1.0, float(gaps(cue, cue_index([p["cue"] for p in m["path"]])).min()))
-
-    broad = context(item)
+    scores = path_distances(cue, list(pool.values()), {})
+    broad = scores.get(item["id"])
+    if broad is None or not np.isfinite(broad) or not base["initial"]:
+        return None
     options = []
     for m in pool.values():
-        if m["sheet"] == item["sheet"] or any(
-            (m["target"][k] is None) != (item["target"][k] is None) for k in CHANNELS
-        ):
+        distance = scores[m["id"]]
+        if m["sheet"] == item["sheet"] or not np.isfinite(distance) or abs(distance - broad) > tol:
+            continue
+        if any((m["target"][k] is None) != (item["target"][k] is None) for k in CHANNELS):
             continue
         other = reference(cue, m)
-        if (
-            other["initial"]
-            and all(abs(v - base["initial"][k]) <= tol for k, v in other["initial"].items())
-            and abs(context(m) - broad) <= tol
+        if other["initial"].keys() == base["initial"].keys() and all(
+            abs(v - base["initial"][k]) <= tol for k, v in other["initial"].items()
         ):
             options.append(other)
     return random.Random(CONFIG["controlSeed"] + now).choice(options) if options else None
@@ -109,6 +118,7 @@ def sustained(changes):
 class Observer:
     def __init__(self, saved=None):
         self.s = deepcopy(saved) if saved else dict(totals={}, thread=None, follow=[], lastAction=None)
+        self.s.setdefault("history", [])
         self.matcher = {}
         self.close()
 
@@ -138,7 +148,39 @@ class Observer:
         row["now"] = sensations(cue)
         t = row["decision"]
         f = row["before"].get("F")
-        row["compatible"] = cue_matches(cue, state, f["id"], self.matcher) if f else None
+        # Save only match decisions, never the source vectors. This includes future
+        # foregrounds even when they are associates or absent from both slots.
+        records = [m for m in state["pool"].values() if m["sheet"] < state["sheet"]]
+        scores = path_distances(cue, records, self.matcher)
+        self.checks = {i: d <= MEMORY["cutoff"] for i, d in scores.items() if np.isfinite(d)}
+        # Keep the original strict test separate. With a present cue the
+        # ordinary matcher rejects an incompatible hand mode (infinite gap).
+        row["compatible"] = scores[f["id"]] <= MEMORY["cutoff"] if f and f["id"] in scores else None
+        incoming = (row["incoming"] or {}).get("id")
+        row["direct"] = bool(f and ("directAt" in f or f["id"] == incoming))
+
+        # The first eligible baseline is the actual pre-choice cue one tick
+        # after promotion. Keep this staged until that choice completes.
+        self.baseline = None
+        for follow in self.s["follow"]:
+            if "initial" in follow["case"]:
+                continue
+            if follow["decision"] + 1 != t or follow["sheet"] != row["sheet"]:
+                raise ValueError("Stage 3.3 baseline crossed a decision or sheet boundary")
+            case = follow["case"]
+            item = pool.get(case["id"])
+            other = control(cue, item, pool, follow["decision"]) if item else None
+            initial = distances(cue, case["target"])
+            self.baseline = (follow, initial, other)
+            row["baseline"] = dict(
+                decision=t,
+                promotion=follow["decision"],
+                root=follow["root"],
+                id=case["id"],
+                initial=initial,
+                other={k: other[k] for k in ("id", "sheet", "initial")} if other else None,
+            )
+
         h = self.s["thread"]
         win = row["choice"]
         self.pending = None
@@ -148,24 +190,33 @@ class Observer:
             and win
             and win["role"] == "A"
             and h["descent"]
-            and not row["incoming"]
+            and incoming in (None, win["cue"])
             and win["cue"] == h["descent"]
         ):
             item = pool[win["cue"]]
             self.pending = dict(
                 root=h["root"],
                 decision=t,
-                case=reference(cue, item),
-                other=control(cue, item, pool, t),
+                sheet=row["sheet"],
+                case=dict(
+                    id=item["id"],
+                    sheet=item["sheet"],
+                    target=sensations(item["target"]),
+                    comparable=0,
+                    partial=False,
+                    complete=False,
+                ),
+                other=None,
                 changes=[],
                 lost=False,
-                direct=False,
+                direct="directAt" in row["after"]["F"],
             )
-            row["registration"] = {
-                k: {a: b for a, b in v.items() if a != "target"} if v else None
-                for k, v in self.pending.items()
-                if k in ("case", "other")
-            }
+            row["registration"] = dict(
+                case=dict(id=item["id"], sheet=item["sheet"]),
+                root=h["root"],
+                direct=self.pending["direct"],
+                directAt=row["after"]["F"].get("directAt"),
+            )
 
     def finish_thread(self, reason, now):
         h = self.s["thread"]
@@ -211,6 +262,8 @@ class Observer:
 
     def boundary(self, reason, now):
         self.pending = None
+        self.baseline = None
+        self.s["history"].clear()
         self.finish_thread(reason, now)
         self.s["lastAction"] = None
         for follow in list(self.s["follow"]):
@@ -218,6 +271,19 @@ class Observer:
 
     def commit(self, row, post):
         t, p, win = row["decision"], row["physical"], row["choice"]
+        if self.baseline:
+            follow, initial, other = self.baseline
+            follow["case"]["initial"] = initial
+            follow["other"] = other
+            self.baseline = None
+        history = self.s["history"]
+        if p["changed"]:
+            target = row["before"]["F"]["id"]
+            row["recentCue"] = cue_history(t, row["sheet"], {i: checks.get(target) for i, checks in history})
+            label = {True: "yes", False: "no", None: "unknown"}[row["recentCue"]["matched"]]
+            self.count("recentMatch/" + label)
+        history.append((t, self.checks))
+        del history[: -MEMORY["duration"]]
         self.rows.append(row)
         row["post"] = sensations(post)
         self.count("ticks")
@@ -229,7 +295,7 @@ class Observer:
         row["repeatMotor"] = p["actual"] == self.s["lastAction"]
         self.s["lastAction"] = p["actual"]
         self.count("repeatMotor", int(row["repeatMotor"]))
-        for k in ("cycle", "seed", "reminder", "branch", "explore"):
+        for k in ("cycle", "seed", "reminder", "overlap", "branch", "explore"):
             self.count(k, int(row[k]))
         for role, reason in row["dropped"].items():
             self.count(role + "/" + reason)
@@ -267,6 +333,7 @@ class Observer:
                 dict(
                     root=follow["root"],
                     same=same,
+                    direct=follow["direct"],
                     actual=observe(follow["case"], post),
                     control=observe(follow["other"], post) if follow["other"] else None,
                 )
@@ -279,7 +346,7 @@ class Observer:
             self.s["thread"] = dict(root=t, sheets=[], depth=0, registered=False, promotions=0, descent=None)
         h = self.s["thread"]
         if h:
-            if row["incoming"]:
+            if row["incoming"] and row["incoming"]["id"] != h["descent"]:
                 h["descent"] = None
             if win:
                 h["descent"] = win["id"]
