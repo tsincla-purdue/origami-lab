@@ -57,8 +57,8 @@ root=Path(sys.argv[1])
 history(root/"full",root/"active",True)
 PY
 node scripts/export-autobiography.mjs --input "$root/full" --output "$root/offline.html"
-node scripts/test-thought.mjs "$root/offline.html"
 python -m worldmodel.report33 export "$root/full" --out "$root/roundtrip" > "$root/result.json"
+node scripts/test-thought.mjs "$root/offline.html" "$root/roundtrip/report.json"
 python -m worldmodel.calibrate33 "$root/parent" > "$root/calibration.json"
 python -m worldmodel.report33 freeze "$root/parent" --out "$root/withheld"
 for arm in full shadow comparison; do

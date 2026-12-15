@@ -74,6 +74,36 @@
       ' decisions without detail',
     'stats',
   );
+  const sustained = counts['registered/sustained'] || 0;
+  const kind = d.mode === 'shadow' ? 'Hypothetical' : 'Live';
+  const changes = ['seed/', 'promoted/'].reduce(
+    (n, prefix) => n + (counts[prefix + (d.mode === 'shadow' ? 'shadow' : 'live')] || 0),
+    0,
+  );
+  add(
+    panel,
+    'p',
+    kind +
+      ' changed winners ' +
+      changes +
+      ' · Sustained ' +
+      sustained +
+      ' of ' +
+      (counts.seed || 0) +
+      ' seeded threads' +
+      ' · ' +
+      sustained +
+      ' of ' +
+      (counts.registered || 0) +
+      ' registered' +
+      ' · Strict ' +
+      (counts['registered/strict'] || 0) +
+      ' · Registered with direct reminders ' +
+      (counts['registered/direct'] || 0) +
+      ' · Same-tick overlaps ' +
+      (counts.overlap || 0),
+    'stats',
+  );
   const overview = add(panel, 'details');
   add(
     overview,
@@ -164,6 +194,7 @@
         (v.social ? ' · social' : '') +
         (v.personal ? ' · prior recall' : ''),
     );
+    if (v.directAt != null) add(box, 'p', 'Direct reminder at decision ' + v.directAt);
     if (!item) add(box, 'small', 'Source evicted or unavailable');
     else
       button(box, 'Source movement · ' + v.id, () => {
@@ -184,9 +215,47 @@
       values.forEach((v) => add(tr, 'td', v));
     });
   }
+  const verdict = (v) => (v == null ? 'unknown' : v ? 'yes' : 'no');
   function winners(box, r) {
     const p = r.physical;
     add(box, 'h3', 'Decision ' + r.decision + ' · ' + (p.reason ? 'suppressed · ' + p.reason : 'ranked'));
+    if (r.baseline) {
+      const b = r.baseline;
+      add(
+        box,
+        'p',
+        'Pre-choice baseline for ' +
+          b.id +
+          ' · promoted at ' +
+          b.promotion +
+          ' · control ' +
+          (b.other?.id || 'unmatched'),
+      );
+      inspect(box, 'Initial sensory distances', b);
+    }
+    if (p.changed) {
+      const c = r.recentCue;
+      add(
+        box,
+        'p',
+        'Current cue match · ' + verdict(r.compatible) + ' · direct reminder · ' + verdict(r.direct),
+      );
+      add(
+        box,
+        'p',
+        'Recent cue match · ' +
+          verdict(c?.matched) +
+          (c
+            ? ' · ' +
+              c.checked +
+              ' of ' +
+              c.expected +
+              ' checked' +
+              (c.missing.length ? ' · unchecked decisions ' + c.missing.join(', ') : '') +
+              (c.matches.length ? ' · matched at ' + c.matches.join(', ') : '')
+            : ' · coverage unavailable'),
+      );
+    }
     for (const [label, action, margin] of [
       ['Ordinary', p.ordinary, p.ordinaryMargin],
       ['3.1', p.personal, p.margin],
@@ -244,7 +313,11 @@
       slots,
       'p',
       r.incoming
-        ? 'Recall · ' + r.incoming.kind + ' · ' + r.incoming.id + (r.reminder ? ' · direct reminder' : '')
+        ? 'Recall · ' +
+            r.incoming.kind +
+            ' · ' +
+            r.incoming.id +
+            (r.reminder && (!r.overlap || phase) ? ' · direct reminder' : '')
         : 'No incoming recall',
     );
     add(mind, 'h2', 'Internal choice');
@@ -303,9 +376,37 @@
       ['Cue', 'Source', 'Question', 'Distance', 'Gain', 'Visits', 'Score'],
       r.proposals.map((v) => [v.cue, v.id, v.question, fmt(v.distance), fmt(v.gain), v.visits, fmt(v.score)]),
     );
-    if (r.registration || r.resolution || r.follow)
+    if (r.overlap) add(mind, 'p', 'Recall and association reached ' + c.id + ' together.');
+    if (r.registration) {
+      const reg = r.registration;
+      add(mind, 'p', 'Registered ' + reg.case.id + ' · direct reminder · ' + verdict(reg.direct));
+    }
+    for (const v of r.resolution || []) {
+      add(
+        mind,
+        'p',
+        'Promotion ' +
+          v.decision +
+          ' · target ' +
+          v.outcome +
+          ' · control ' +
+          v.control +
+          ' · ' +
+          kind.toLowerCase() +
+          ' changes ' +
+          v.changes +
+          ' · sustained ' +
+          verdict(v.sustained) +
+          ' · strict ' +
+          verdict(v.strict) +
+          ' · direct reminder ' +
+          verdict(v.direct),
+      );
+    }
+    if (r.registration || r.baseline || r.resolution || r.follow)
       inspect(mind, 'Follow-up evidence', {
         registration: r.registration,
+        baseline: r.baseline,
         observed: r.follow,
         resolution: r.resolution,
       });
