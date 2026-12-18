@@ -12,6 +12,8 @@ The [Clydie-WM guide](docs/CLYDIE-WM.md) covers training a small tactile world m
 
 See [Stage 3.3 associative thought](docs/CLYDIE-THOUGHT-STAGE33.md) for the optional memory experiment, offline example and verification report.
 
+See [Stage 3.4 sustained intention](docs/CLYDIE-PURSUIT-STAGE34.md) for prediction checks, the offline pursuit timeline and disposable comparisons.
+
 ## Run the playground
 
 Node.js 24 or newer is required.

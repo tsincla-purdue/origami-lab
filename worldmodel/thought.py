@@ -82,6 +82,8 @@ class Question:
         generator = torch.Generator().manual_seed(seed)
         scale = torch.ones(size, dtype=torch.double)
         scale[:n] = config["scales"][key]
+        if q == "view-touch" and "viewTouchFeatureScale" in config:
+            scale[:n] = config["viewTouchFeatureScale"]
         params = dict(
             mean=torch.zeros_like(scale),
             scale=scale,
@@ -211,6 +213,8 @@ class Thought:
             fingerprint=digest(config),
             excluded=digest(sorted(self.excluded)),
         )
+        if "experiment33b" in config:
+            self.binding["experiment33b"] = config["experiment33b"]
         self.rng = random.Random(seed + config["seedOffset"])
         self.pending = self.index = self.revision = None
         self.s = dict(now=parent["decision"], F=None, A=None, root=None, visited={}, visits={})

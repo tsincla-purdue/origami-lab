@@ -33,7 +33,7 @@ def publish(runtime, phase):
                    "oldest": replay[0]["index"] if replay else None, "newest": replay[-1]["index"] if replay else None},
         "disk": store.reported_usage(), "workerPeakResidentBytes": peak_rss(),
         "lastEpisode": {key: current[key] for key in (
-            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "stage31", "stage33", "behavior", "captureSeconds",
+            "ending", "completed", "partialDecisions", "stage28", "stage281", "stage282", "stage31", "stage33", "stage34", "behavior", "captureSeconds",
             "verificationTrainingSeconds",
         ) if key in current},
         "latestTraining": next((r["training"] for r in reversed(recent) if r["training"] is not None), None),
@@ -70,6 +70,13 @@ def publish(runtime, phase):
         status["stage33"] = dict(binding=stage["binding"], counts=stage["observer"]["totals"],
                                   evidence=stage.get("detail"), active=stage["workspace"]["root"])
         autobiography += f'<h2>Associative thought</h2><pre>{_json_html(status["stage33"])}</pre>'
+    if "stage34" in active:
+        stage = active["stage34"]
+        focus = stage["policy"]["focus"] or {}
+        status["stage34"] = dict(mode=stage["binding"]["mode"], fingerprint=stage["binding"]["fingerprint"],
+                                 focus={key: focus[key] for key in ("id", "phase", "channel", "checks", "stale",
+                                                                   "missing", "errors") if key in focus})
+        autobiography += f'<h2>Sustained intention</h2><pre>{_json_html(status["stage34"])}</pre>'
     gallery = []
     if "stage282" in active:
         mechanics = active["stage282"]

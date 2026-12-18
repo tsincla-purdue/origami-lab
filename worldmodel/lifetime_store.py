@@ -239,6 +239,11 @@ class Store:
                                 "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding BLOB NOT NULL)")
                 self.db.execute("INSERT OR IGNORE INTO thought_activation VALUES(1,?)",
                                 (json_bytes(state["stage33"]["binding"]),))
+            if "stage34" in state:
+                self.db.execute("CREATE TABLE IF NOT EXISTS pursuit_activation "
+                                "(singleton INTEGER PRIMARY KEY CHECK(singleton=1), binding BLOB NOT NULL)")
+                self.db.execute("INSERT OR IGNORE INTO pursuit_activation VALUES(1,?)",
+                                (json_bytes(state["stage34"]["binding"]),))
             publish_social(self.db, index, record)
             for anchor in self.pending_anchors:
                 append_recovery(self.db, {

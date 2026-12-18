@@ -13,7 +13,7 @@ const numbers = {
   'storage-mib': '4096', 'min-free-mib': '1024', 'social-storage-mib': String(storagePolicy.defaultSocialMiB),
 };
 const strings = ['output', 'foundation', 'bayes', 'temporal', 'cache', 'stage15-cases', 'python', 'decisions', 'from-decisions', 'pilot-secret-file', 'pilot-port', 'probe-decisions', 'mechanics', 'stage31',
-  'stage33', 'thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
+  'stage33', 'stage34', 'pursuit-calibration', 'pursuit-sheet', 'thought-33b-experiment', 'thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
 const adminFlags = ['authorize-extension', 'check-extension', 'validate-plan', 'authorize-social-storage', 'authorize-paper-lifetime'];
 const {values} = parseArgs({options: {
   ...Object.fromEntries(Object.entries(numbers).map(([name, fallback]) => [name, {type: 'string', default: fallback}])),
@@ -37,7 +37,11 @@ if (values.stage31 !== undefined && (!['control', 'motor', 'full'].includes(valu
     (values.social && !values['invitations-disabled']))) {
   throw new Error('Stage 3.1 requires control, motor or full with --stage282 --mechanics both and listener-free social retrieval with invitations disabled.');
 }
-const thoughtOptions = ['thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
+if ((values.stage34 !== undefined && values.stage33 !== 'full') ||
+    (!values.stage34 && (values['pursuit-sheet'] !== undefined || values['pursuit-calibration'] !== undefined))) {
+  throw new Error('Stage 3.4 requires --stage33 full and a pursuit mode.');
+}
+const thoughtOptions = ['stage34', 'pursuit-calibration', 'pursuit-sheet', 'thought-33b-experiment', 'thought-exclusions', 'thought-archive-mib', 'thought-cutoffs'];
 if (values.stage33 !== undefined && (!['shadow', 'comparison', 'full'].includes(values.stage33) ||
     values.stage31 !== 'full' || !values.social || !values['invitations-disabled'] ||
     values['probe-decisions'] !== undefined || values.indefinite) ||
@@ -124,7 +128,10 @@ try {
         assetsDirectory:fileURLToPath(new URL('../.social-build/', import.meta.url))});
     }
   }
-  const end = probe === null ? target : Math.min(target, status.decisions + probe);
+  // Leave the approved plan intact. A diagnostic copy stops at the selected sheet boundary.
+  const trialStop = values['pursuit-sheet'] === undefined ? Infinity :
+    Number(values['pursuit-sheet']) + Number(values['paper-decisions']);
+  const end = Math.min(target, trialStop, probe === null ? Infinity : status.decisions + probe);
   while (!stop && status.decisions < end) {
     const cap = Math.min(allowed, end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity, paper?.remaining ?? Infinity);
     lifetime.social?.begin(status.episodes+1,status.decisions,status.disk,paper);

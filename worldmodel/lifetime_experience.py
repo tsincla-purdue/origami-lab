@@ -225,6 +225,8 @@ class PairedAgent(Agent):
         self.pending_source = ("autonomous-retrieved" if log.get("socialRetrieval", {}).get("exclusiveSelection")
                                else "autonomous-native")
         self.seal(action)
+        if self.autobiography and self.autobiography.pursuit:
+            self.autobiography.seal_pursuit(self)
         if self.visual_curiosity is not None:
             log["selectionMechanism"] = "random" if log["randomExploration"] else "visuotactile-curiosity"
             log["curiosityTerms"] = self.selected_terms

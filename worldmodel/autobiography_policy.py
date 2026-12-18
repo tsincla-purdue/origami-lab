@@ -18,6 +18,7 @@ from .autobiography import (
 )
 from .lifetime_social import action_key
 from .observation import action_tensor
+from .thought import digest
 
 
 def offers(agent, cue, path):
@@ -89,8 +90,11 @@ def comparison_case(s, cue):
 
 class PersonalPolicy(Memory):
     thought = None
+    pursuit = None
 
     def boundary(self, reason):
+        if self.pursuit:
+            self.evidence34.boundary(reason, self.s["now"], self.pursuit.boundary(reason))
         if self.thought:
             self.observer.boundary(reason, self.s["now"])
             self.thought.boundary()
@@ -105,7 +109,7 @@ class PersonalPolicy(Memory):
         reason = ("recall" if self.s["active"] else "random" if random_draw else
                   "forced" if forced else "empty" if not f else None)
         forecasts = {}
-        if not reason:
+        if not reason or (self.pursuit and self.pursuit.s["focus"] and reason == "empty"):
             if self.cue["touch"] is not None:
                 forecasts["touch"] = agent.bayes.predict(features).numpy()
             head = agent.next_view
@@ -146,7 +150,33 @@ class PersonalPolicy(Memory):
                                   ordinary=self.record(i)["ordinary"] if self.comparison else float(base[i]),
                                   forecast={k:float(v[i]) for k,v in predicted.items()})
                              for i,a in enumerate(actions)]
+        if self.pursuit:
+            override = reason if reason in ("random", "forced", "recall") else None
+            actual = self.pursuit.choose(row["decision"], (row["incoming"] or {}).get("id"),
+                                         self.thought.index.items, self.cue, forecasts, base, actions,
+                                         actual, override)
+            event = self.pursuit.pending[1]
+            if event.get("start"):
+                event["decisionHash"] = digest([
+                    actions, base.tolist(), {k: v.tolist() for k, v in forecasts.items()},
+                    agent.rng.getstate(), agent.next_view.rng.getstate(), self.rng.getstate(),
+                    self.thought.pending[2], torch.get_rng_state().tolist(),
+                ])
+            if event.get("applied") or (event.get("phase") == "active" and event.get("yield") and not override):
+                # Keep the original 3.3 attribution confined to the same foreground and root.
+                same = f and f["id"] == event["id"] and row["previousRoot"] == self.pursuit.s["focus"]["root"]
+                credited = bool(same and event.get("switch"))
+                row["physical"].update(actual=actions[actual], index=actual, alternative=actions[actual],
+                                       changed=credited, live=credited, strength=0, reason="pursuit")
         return actual
+
+    def seal_pursuit(self, agent):
+        predictions = dict(touch=agent.pending.prediction.tolist())
+        if agent.visual_forecast is not None:
+            predictions["vision"] = project(agent.visual_forecast["field"]).tolist()
+        self.pursuit.seal(predictions)
+        self.evidence34.seal(self.pursuit, self.thought.pending[0], self.cue, self.thought.index.items,
+                             predictions, self.observer)
 
     def prepare(self, agent):
         self.cue = sensory(agent.online[-1], agent.mode, agent.motor, agent.sense is not None)
@@ -345,4 +375,8 @@ class PersonalPolicy(Memory):
             self.s["pending"].clear()
         self.finish(self.step, post, metrics["stage281"])
         if self.thought:
-            self.observer.commit(self.thought.commit(self.s["pool"]), post)
+            row = self.thought.commit(self.s["pool"])
+            if self.pursuit:
+                event = self.pursuit.commit(row, post, self.s["pool"])
+                self.evidence34.commit(row, event, post)
+            self.observer.commit(row, post)
