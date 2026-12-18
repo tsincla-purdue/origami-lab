@@ -19,6 +19,7 @@ from .autobiography import CONFIG as MEMORY_CONFIG
 from .autobiography_policy import PersonalPolicy
 from . import thought_store
 from .thought import MODES
+from .pursuit import MODES as PURSUIT_MODES
 from .agent import serve
 from .bayes import HABITUATED
 from .bayes_init import KIND as BAYES_KIND, fingerprint
@@ -664,6 +665,9 @@ def options():
     visual = parser.add_mutually_exclusive_group()
     visual.add_argument("--stage28", action="store_true")
     visual.add_argument("--stage281", action="store_true")
+    parser.add_argument("--stage34", choices=PURSUIT_MODES)
+    parser.add_argument("--pursuit-calibration", type=Path)
+    parser.add_argument("--pursuit-sheet", type=int)
     parser.add_argument("--stage33", choices=MODES)
     parser.add_argument("--invitations-disabled", action="store_true")
     parser.add_argument("--thought-exclusions", type=Path)
@@ -693,6 +697,11 @@ def options():
         args.stage281 = True
     if args.stage31 and (not args.stage282 or args.mechanics != "both" or args.retrieval_off):
         parser.error("Stage 3.1 requires combined mechanics and normal retrieval.")
+    if args.stage34:
+        if args.stage33 != "full" or not args.thought_archive_mib:
+            parser.error("Stage 3.4 requires Stage 3.3 Full with a positive archive budget")
+    elif args.pursuit_calibration is not None or args.pursuit_sheet is not None:
+        parser.error("Pursuit options require --stage34")
     if args.stage33:
         if (args.stage31 != "full" or not args.social or not args.invitations_disabled or args.observational_probe
                 or args.run_target == "indefinite" or (args.thought_archive_mib or 0) < 0):

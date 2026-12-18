@@ -1,0 +1,279 @@
+{
+  "calibration": {
+    "delta": {
+      "vision": 0.01
+    },
+    "thresholds": {
+      "touch": 0.016119824947228273,
+      "direct": 0.02113182324786166,
+      "return": 0.013824512338166383
+    },
+    "rules": "04f2ff2fae8591b4c02e20846c0bff1fd1faaaeedcc7649c98e1d211bb53d0a7",
+    "encoder": "f1b3dec6e7e2af6cc3503e81dc301e88a0273d9ec54e6cb4256afcbf9f3a16de",
+    "source": "21bcf81a59a9fe25f1d37be80c04b340d41bd464d80a4d2c30b5dfffec288ef0"
+  },
+  "digest": "9893ebc91f9b0dbedaf260f6b57a1bbdb226f87c33df967cd1f776f214c1a743",
+  "diagnostics": {
+    "touch": {
+      "n": 822,
+      "meanError": 0.011541926969720452,
+      "meanPersistence": 0.006990858485329485,
+      "wins": 196,
+      "ties": 0,
+      "maximum": 0.02392472224107949,
+      "clipped": 0,
+      "atThreshold": 0,
+      "large": 83,
+      "moving": {
+        "n": 215,
+        "meanError": 0.01182239353286191,
+        "meanPersistence": 0.015471190730432894,
+        "wins": 174,
+        "ties": 0,
+        "maximum": 0.02359728791363643,
+        "clipped": 0
+      },
+      "still": {
+        "n": 607,
+        "meanError": 0.011442585435823561,
+        "meanPersistence": 0.003987116421577864,
+        "wins": 22,
+        "ties": 0,
+        "maximum": 0.02392472224107949,
+        "clipped": 0
+      },
+      "clippedTarget": 0
+    },
+    "direct": {
+      "n": 818,
+      "meanError": 0.015152880167866718,
+      "meanPersistence": 0.014343407499691794,
+      "wins": 273,
+      "ties": 0,
+      "maximum": 0.4812660695696701,
+      "clipped": 0,
+      "atThreshold": 0,
+      "large": 82,
+      "moving": {
+        "n": 527,
+        "meanError": 0.018710253737003055,
+        "meanPersistence": 0.01804836592036796,
+        "wins": 192,
+        "ties": 0,
+        "maximum": 0.4812660695696701,
+        "clipped": 0
+      },
+      "still": {
+        "n": 291,
+        "meanError": 0.008710488858812248,
+        "meanPersistence": 0.007633740531663134,
+        "wins": 81,
+        "ties": 0,
+        "maximum": 0.019423727120462666,
+        "clipped": 0
+      },
+      "clippedTarget": 0
+    },
+    "return": {
+      "n": 1,
+      "meanError": 0.013824512338166383,
+      "meanPersistence": 0.013227028034165053,
+      "wins": 0,
+      "ties": 0,
+      "maximum": 0.013824512338166383,
+      "clipped": 0,
+      "atThreshold": 1,
+      "large": 0,
+      "moving": {
+        "n": 1,
+        "meanError": 0.013824512338166383,
+        "meanPersistence": 0.013227028034165053,
+        "wins": 0,
+        "ties": 0,
+        "maximum": 0.013824512338166383,
+        "clipped": 0
+      },
+      "still": {
+        "n": 0
+      },
+      "clippedTarget": 0
+    },
+    "touchResolution": {
+      "n": 0,
+      "maximum": null,
+      "unsupported": true,
+      "sequence": {
+        "windows": 820,
+        "wouldRelease": 34
+      },
+      "review": true
+    },
+    "visionResolution": {
+      "n": 4,
+      "maximum": 0.011425222263038104,
+      "unsupported": false,
+      "sequence": {
+        "windows": 817,
+        "wouldRelease": 39
+      },
+      "review": true
+    }
+  },
+  "summary": {
+    "counts": {
+      "offer/waiting": 4,
+      "yield/recall": 1,
+      "end/observed": 4,
+      "opportunity": 4,
+      "offer/present": 6
+    },
+    "continuity": {
+      "recall": 57,
+      "distinctActions": 911,
+      "spacedOpportunities": 0,
+      "sustained": 0
+    },
+    "legacy": {
+      "ticks": 1000,
+      "quiet": 879,
+      "inactive": 501,
+      "blind": 9,
+      "random": 127,
+      "forced": 0,
+      "repeatMotor": 1,
+      "cycle": 54,
+      "seed": 16,
+      "reminder": 0,
+      "overlap": 0,
+      "branch": 44,
+      "explore": 34,
+      "touch-view/proposed": 2499,
+      "view-touch/proposed": 2499,
+      "movement-touch/proposed": 2499,
+      "touch-view/learned": 31,
+      "touch-view/rmsSum": 0.2097395900410679,
+      "distinctEndpoints": 32,
+      "newLink": 10,
+      "seed/recall": 30,
+      "seed/strength": 10.3671875,
+      "seed/age": 1142,
+      "movement-touch/learned": 28,
+      "movement-touch/rmsSum": 0.6648853502410722,
+      "promotion": 64,
+      "registered": 10,
+      "promoted/recall": 14,
+      "promoted/strength": 23.203125,
+      "promoted/age": 1774,
+      "view-touch/learned": 31,
+      "view-touch/rmsSum": 0.6904301701705395,
+      "promoted/eligible": 259,
+      "promoted/random": 39,
+      "renewal": 47,
+      "touch-view/repeat": 18,
+      "registered/changes": 0,
+      "registered/late": 0,
+      "registered/sustained": 0,
+      "registered/strict": 0,
+      "registered/lost": 5,
+      "registered/short": 0,
+      "registered/direct": 0,
+      "outcome/miss": 5,
+      "control/miss": 5,
+      "A/expired": 19,
+      "threadsEnded": 16,
+      "noPromotion": 6,
+      "unregistered": 6,
+      "seed/eligible": 132,
+      "outcome/already-present": 5,
+      "control/already-present": 5,
+      "F/expired": 11,
+      "seed/random": 25,
+      "movement-touch/repeat": 7,
+      "view-touch/repeat": 6
+    },
+    "actions": {
+      "beginTrace": 73,
+      "move": 772,
+      "release": 57,
+      "flip": 11,
+      "beginDrag": 70,
+      "unfold": 7,
+      "mark": 10
+    },
+    "events": {
+      "contact": 638,
+      "contact-lost": 243,
+      "grip-failed": 67,
+      "resistance": 20,
+      "grip-acquired": 3
+    },
+    "episodes": [
+      {
+        "sheet": 750,
+        "episode": 4,
+        "archive": 143532,
+        "checkpoint": 591368,
+        "seconds": 8.508,
+        "cpuMs": 30.318975324000004,
+        "failed": 33,
+        "tracing": 197,
+        "optimizerSteps": 1,
+        "boundaries": []
+      },
+      {
+        "sheet": 750,
+        "episode": 5,
+        "archive": 98070,
+        "checkpoint": 590344,
+        "seconds": 13.083,
+        "cpuMs": 48.42608212,
+        "failed": 15,
+        "tracing": 227,
+        "optimizerSteps": 0,
+        "boundaries": [
+          {
+            "reason": "sheet",
+            "decision": 1250,
+            "exit": null,
+            "windows": [],
+            "censored": []
+          }
+        ]
+      },
+      {
+        "sheet": 1250,
+        "episode": 6,
+        "archive": 162507,
+        "checkpoint": 597064,
+        "seconds": 11.25,
+        "cpuMs": 42.087639048,
+        "failed": 18,
+        "tracing": 194,
+        "optimizerSteps": 1,
+        "boundaries": []
+      },
+      {
+        "sheet": 1250,
+        "episode": 7,
+        "archive": 82091,
+        "checkpoint": 590728,
+        "seconds": 13.62,
+        "cpuMs": 45.301465672000006,
+        "failed": 21,
+        "tracing": 206,
+        "optimizerSteps": 0,
+        "boundaries": [
+          {
+            "reason": "sheet",
+            "decision": 1750,
+            "exit": null,
+            "windows": [],
+            "censored": []
+          }
+        ]
+      }
+    ],
+    "gaps": [],
+    "mode": "observe"
+  }
+}

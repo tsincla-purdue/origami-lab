@@ -88,6 +88,8 @@ def activate(store, memory, args, encoder, paper):
     memory.thought = thought
     memory.observer = Observer(saved and saved["observer"])
     memory.observer.detail = load(store.root, saved and saved.get("detail"))
+    from . import pursuit_store
+    pursuit_store.activate(store, memory, args, paper, latest)
 
 
 def load(root, ref):
@@ -190,6 +192,15 @@ def publish(store, memory, state, record, raw, public, budget):
     index = state["index"]
     saved = dict(**model.state(), observer=observer.state())
     blob = BytesIO()
+    if memory.pursuit:
+        evidence = memory.evidence34
+        binding = memory.pursuit.binding
+        state["stage34"] = dict(binding=binding, policy=memory.pursuit.state(), observer=evidence.s)
+        record["stage34"] = dict(binding=binding, counts=dict(evidence.totals), boundaries=evidence.boundaries,
+                                 starts=[r["decision"] for r in observer.rows if r["pursuit"].get("start")])
+        evidence.totals.clear()
+        evidence.boundaries = []
+        torch.save(state["stage34"], blob)
     torch.save(saved, blob)
     size = blob.tell()
     if size > CONFIG["policyBytes"]:

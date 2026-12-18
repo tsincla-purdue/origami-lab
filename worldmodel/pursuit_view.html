@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Clydie · Pursuit timeline</title>
+<style>
+* {box-sizing:border-box}
+body {background:#f7f5ef;color:#213b3a;margin:clamp(16px,5vw,70px) auto;padding:0 18px;max-width:960px;font:16px/1.5 system-ui}
+h1 {font:normal clamp(32px,6vw,54px)/1.1 Georgia;margin:.35em 0}
+h2 {font-size:20px;margin:0 0 8px}
+small {letter-spacing:.14em;font-weight:700;color:#88533c}
+nav,section,article {border-top:1px solid #bdc9c0;margin-top:20px;padding:18px 0 0}
+nav {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+button,select {font:inherit;color:inherit;background:#fffefa;border:1px solid #8b9c93;border-radius:6px;padding:8px 12px;max-width:100%}
+button:enabled,select {cursor:pointer}
+button:disabled {opacity:.5}
+#reveal {color:white;background:#235952}
+dl {display:grid;grid-template-columns:minmax(92px,1fr) 3fr;margin:0;gap:.6em}
+dd {font-family:monospace;margin:0;overflow-wrap:anywhere}
+canvas {width:100%;height:128px;background:#fffefa}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#answer {background:#e5eee7;border:0;padding:20px}
+</style>
+<small>ORIGAMI LAB &nbsp; / &nbsp; CLYDIE 3.4</small>
+<h1>One remembered sensation</h1>
+<p id="meta"></p>
+<main hidden>
+<nav>
+<select id="cases" aria-label="Offer"></select>
+<button id="previous">Previous</button><button id="next">Next</button>
+<button id="reveal">Reveal choice</button>
+</nav>
+<section><h2 id="title"></h2><p id="source"></p><dl id="before"></dl></section>
+<article id="answer" aria-live="polite" hidden></article>
+<article id="chart" hidden>
+<h2>Sensory coordinates</h2>
+<p><b style="color:#213b3a">Target</b> · <b style="color:#ba5327">Prediction</b> · <b style="color:#20768c">Observation</b></p>
+<canvas width="900" height="150" aria-label="Sensory vectors in memory coordinates"></canvas>
+</article>
+<details hidden><summary>Recorded evidence</summary><pre></pre></details>
+</main>
+<script id="snapshot" type="application/json">{{data}}</script>
+<script>
+const el = id => document.getElementById(id);
+const data = JSON.parse(el('snapshot').textContent);
+const options = el('cases');
+el('meta').textContent = [data.mode, data.total+' recorded offers',data.successes+(data.successes===1?' realization':' realizations'),
+  data.gaps.length+' archive gaps'].join('  ·  ');
+data.cases.forEach((c,i) => options.add(new Option(
+  [c.offer.at, c.offer.id, c.offer.channel, c.null ? 'sampled null' : '', c.firstFailure ? 'first failure' : '']
+    .filter(Boolean).join(' · '), i)));
+let index=0, phase=0;
+const number = x => x == null ? '—' : x.toFixed(5);
+const action = a => a.action + (a.at ? ' ('+number(a.at.x)+', '+number(a.at.y)+')' : '');
+function line(box,name,value) {
+  for (const [tag,text] of [['dt',name],['dd',value]]) {
+    const node=document.createElement(tag);
+    node.textContent=text;
+    box.append(node);
+  }
+}
+function draw(vectors) {
+  const ctx=document.querySelector('canvas').getContext('2d');
+  ctx.clearRect(0,0,900,150);
+  const max=Math.max(.000001,...vectors.flat().filter(Number.isFinite).map(Math.abs));
+  vectors.forEach((v,i)=>{
+    if (!v) return;
+    ctx.strokeStyle=['#213b3a','#ba5327','#20768c'][i];
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    v.forEach((x,j)=>ctx.lineTo(900*j/(v.length-1),75-68*x/max));
+    ctx.stroke();
+  });
+}
+function render() {
+  const c=data.cases[options.selectedIndex], q=c.offer, s=c.steps[index];
+  el('title').textContent=s ? 'Decision '+s.decision+' · '+s.phase : 'Promotion '+q.at;
+  el('source').textContent=q.question.replace('-', ' → ')+'  ·  Recover '+q.id+'’s '+q.channel+
+    '  ·  Source '+q.end+' on sheet '+q.sheet+'  ·  Root '+q.root;
+  const before=el('before'), result=el('answer');
+  before.replaceChildren(); result.replaceChildren();
+  el('previous').disabled=!index;
+  el('next').disabled=index+1>=c.steps.length;
+  el('reveal').textContent=['Reveal choice','Reveal consequence','Hide outcome'][phase];
+  el('reveal').disabled=!s;
+  result.hidden=!phase;
+  document.querySelector('details').hidden=phase!==2;
+  el('chart').hidden=true;
+  if (!s) {line(before,'Offer',q.status); return;}
+  const prior=c.steps[index-1];
+  if (prior?.errors) line(before,'So far',prior.checks+' checks   ·   '+prior.errors.filter(Boolean).length+
+    ' recent surprises   ·   Best credited distance '+number(prior.record));
+  line(before,'Distance',number(s.before));
+  line(before,'Best gain',number(s.best)+'   ·   δ '+number(s.delta));
+  line(before,'Base',action(s.base));
+  line(before,'3.3 Full',action(s.full));
+  line(before,'Priority',s.override || s.yield || (s.applied ? 'pursuit' : data.mode));
+  if (!phase) return;
+  const list=document.createElement('dl'); result.append(list);
+  line(list,'Chosen',action(s.chosen));
+  line(list,'Forecast',number(s.predicted)+'   ·   Expected gain '+number(s.gain));
+  const origin=s.check && phase===2 ? c.steps.find(r=>r.decision===s.check.at) : s;
+  if (origin?.expected) {
+    el('chart').hidden=false;
+    draw([origin.target,origin.expected,phase===2 ? s.observed : null]);
+  }
+  if (phase!==2) return;
+  line(list,'Observed',number(s.actual));
+  const check=s.check || Object.values(s.samples || {}).find(v=>v.actual!=null);
+  if (check) {
+    line(list,'Check','From '+check.at+'   ·   Error '+number(check.error)+'   ·   Persistence '+number(check.persistence));
+    line(list,'Gain vs forecast',number(check.predicted-check.actual));
+  }
+  if (s.errors) line(list,'Evidence',s.checks+' checks   ·   '+s.errors.filter(Boolean).length+
+    ' recent surprises   ·   '+s.stale+' without credit   ·   '+s.missing+' without a check');
+  const reason=s.end || (index===c.steps.length-1 && c.boundary ? c.end : s.yield || 'continue');
+  const messages={
+    prediction:'Release after two surprising consequences in the last three checks',
+    realized:'Release after recovering the target', weak:'Release on weak arrival',
+    observed:'Observation only · ordinary play continued', stalled:'Release after 16 checks without credit',
+    insufficient:'Release after 32 choices without a check', declined:'Decline · best gain did not exceed δ',
+    expired:'Expired after eight choices', present:'Already near the target', reminder:'Yield to direct recall',
+    evicted:'Source evicted', blind:'Wait for sight', recall:'Wait through ordinary recall'
+  };
+  line(list,'Decision',messages[reason] || reason);
+  document.querySelector('pre').textContent=JSON.stringify(s,null,2);
+}
+options.onchange=()=>{index=phase=0;render()};
+el('previous').onclick=()=>{index--; phase=0;render()};
+el('next').onclick=()=>{index++;phase=0;render()};
+el('reveal').onclick=()=>{phase=(phase+1)%3;render()};
+if (data.cases.length) {document.querySelector('main').hidden=false;render()}
+</script>
+</html>
