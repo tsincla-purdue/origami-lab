@@ -11,17 +11,26 @@ PAIRS = (("guided", "persistent"), ("persistent", "one"), ("one", "ordinary"))
 
 def outcome(rows, start, key):
     hits, missing, reminders, after, values = [], [], [], [], []
+    unavailable = []
     released = None
+    other = rows.get(start, {}).get("pursuit", {}).get("matched")
     for t in range(start, start + RULES["window"]):
         p = rows.get(t, {}).get("pursuit", {})
         entry = next((f for f in p.get("follow", []) if f["start"] == start), None)
         if entry is None:
             missing.append(t)
             continue
-        if entry["reminder"]:
+        reminder = entry["reminder"]
+        if key == "other":
+            # Before separate reminder bits, the ordinary incoming ID was archived.
+            incoming = (rows[t].get("incoming") or {}).get("id")
+            reminder = entry.get("otherReminder", other is not None and incoming == other["id"])
+        if reminder:
             reminders.append(t)
         value = entry[key]
-        if value:
+        if value is None:
+            unavailable.append(t)
+        else:
             values.append(value)
             if value["realized"]:
                 hits.append(t)
@@ -30,7 +39,9 @@ def outcome(rows, start, key):
         if p.get("end") and released is None:
             released = t
     return dict(
-        hit=True if hits else None if missing else False,
+        hit=True if hits else None if missing or not values else False,
+        observedReturns=len(hits),
+        unavailable=unavailable,
         missing=missing,
         reminders=reminders,
         release=released,
@@ -40,6 +51,36 @@ def outcome(rows, start, key):
         full=any(v["full"] for v in values),
         comparable=len(values),
     )
+
+
+def execution(row):
+    """Include motor coordinates and the seals of the actual action, not the candidate table."""
+    event = row["pursuit"]
+    if not event.get("forecastHash") or not event.get("outcomeHash"):
+        raise ValueError("Missing executed forecast or consequence")
+    return row["physical"]["actual"], event["forecastHash"], event["outcomeHash"]
+
+
+def verify_start(rows, start):
+    ordinary = rows["ordinary"][start]
+    full = ordinary["pursuit"]["full"]
+    if ordinary["pursuit"].get("applied") or ordinary["physical"]["actual"] != full:
+        raise ValueError("Ordinary did not execute its Full choice")
+    expected = execution(rows["guided"][start])
+    guided = rows["guided"][start]["pursuit"]
+    for arm in ("guided", "persistent", "one"):
+        row = rows[arm][start]
+        event = row["pursuit"]
+        if (
+            event.get("applied") is not True
+            or execution(row) != expected
+            or any(
+                event.get(key) != guided.get(key) for key in ("expected", "predicted", "observed", "actual")
+            )
+        ):
+            raise ValueError(f"{arm} did not share the first priority action, forecast and consequence")
+    if expected[0] == full and execution(ordinary) != expected:
+        raise ValueError("Ordinary disagrees despite executing the same action")
 
 
 def pair(runs):
@@ -54,9 +95,13 @@ def pair(runs):
     start = next(iter(clocks[0]), None)
     stop = min(sheet + b["length"], b["stop"])
     rows = {arm: {r["decision"]: r for r in run["rows"]} for arm, run in runs.items()}
-    schedules = [[(e["episode"], e["retinalScheduleSeed"]) for e in run["episodes"]] for run in runs.values()]
-    if any(s != schedules[0] for s in schedules):
-        raise ValueError("Different future sensory schedules")
+    # A truncated follow-up is missing evidence. Conflicting schedules invalidate the pair.
+    schedules = {}
+    for run in runs.values():
+        for episode in run["episodes"]:
+            seed = episode["retinalScheduleSeed"]
+            if schedules.setdefault(episode["episode"], seed) != seed:
+                raise ValueError("Different future sensory schedules")
     for t in range(b["first"], start if start is not None else stop):
         if any(t not in data for data in rows.values()) or len({digest(v[t]) for v in rows.values()}) != 1:
             raise ValueError(f"Unverified common prefix at {t}")
@@ -86,9 +131,14 @@ def pair(runs):
         )
         for data in rows.values()
     }
-    if len(signatures) != 1:
+    if len(signatures) != 1 or not all(data[start]["pursuit"].get("start") for data in rows.values()):
         raise ValueError("Candidate forecasts, RNG, control or target disagree at the shared decision")
+    verify_start(rows, start)
     result["matched"] = rows["ordinary"][start]["pursuit"]["matched"]
+    if result["matched"] and result["matched"]["baseline"] <= RULES["near"]:
+        # A control from a pre-revision archive cannot be rematched using future evidence.
+        result["excludedNearControl"] = result["matched"]
+        result["matched"] = None
     if start + RULES["window"] > stop:
         return result
     result["eligible"] = True
@@ -100,21 +150,27 @@ def pair(runs):
         for a, v in rows.items()
     }
     result["firstDifference"] = {}
+    result["differenceGaps"] = {}
     for a, b in PAIRS:
         for t in range(start, start + RULES["window"]):
             if t not in rows[a] or t not in rows[b]:
+                result["differenceGaps"][a] = t
                 break
             if rows[a][t]["physical"]["actual"] != rows[b][t]["physical"]["actual"]:
                 result["firstDifference"][a] = t
                 break
+    result["prefixVerified"] = True
     for t in range(start, start + RULES["window"]):
-        if any(t not in rows[a] for a in ("guided", "persistent")):
+        if any(
+            t not in rows[a] or not rows[a][t]["pursuit"].get(field)
+            for a in ("guided", "persistent")
+            for field in ("forecastHash", "outcomeHash")
+        ):
+            result["prefixVerified"] = False
             result["prefixGap"] = t
             break
         g, p = (rows[a][t] for a in ("guided", "persistent"))
-        if any(g["pursuit"][k] != p["pursuit"][k] for k in ("forecastHash", "outcomeHash")) or (
-            g["physical"]["actual"] != p["physical"]["actual"]
-        ):
+        if execution(g) != execution(p):
             raise ValueError("Persistent arms diverged before prediction could separate them")
         event = g["pursuit"]
         if event.get("end") == "prediction" and not p["pursuit"].get("end"):
@@ -138,14 +194,18 @@ def contrast(pairs, a, b):
         else:
             counts["both" if x and y else "wins" if x else "losses" if y else "neither"] += 1
     n = len(pairs)
-    return dict(
+    result = dict(
         counts,
         n=n,
         unresolved=unresolved,
         bounds=[low / n, high / n] if n else None,
         difference=low / n if n and low == high else None,
         changed=sum(a in p["firstDifference"] for p in pairs),
+        incomplete=[p["sheet"] for p in pairs if a in p.get("differenceGaps", {})],
     )
+    if a == "guided":
+        result["incompletePrefix"] = [p["sheet"] for p in pairs if "prefixGap" in p]
+    return result
 
 
 def compare(roots):

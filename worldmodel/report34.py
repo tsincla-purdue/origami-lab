@@ -10,6 +10,7 @@ import numpy as np
 from .export_autobiography import stopped
 from .pursuit import RULES
 from .report33 import read_episode
+from .thought import CONFIG as THOUGHT
 from .thought import digest
 from .thought_ledger import sustained
 
@@ -121,10 +122,52 @@ def calibrate(run):
     return dict(calibration=cal, digest=digest(cal), diagnostics=diagnostics, summary=summary(run))
 
 
+def historical16(run, legacy):
+    """Refine completed Stage 3.3 registrations without counting post-foreground switches."""
+    result = dict(
+        registered=legacy["registered"],
+        sustained=legacy["registered/sustained"],
+        strict=legacy["registered/strict"],
+        strictPriorEight=None,
+    )
+    if run["gaps"]:
+        return result
+    promotions = {
+        end["root"]: end["decision"]
+        for row in run["rows"]
+        for end in row.get("resolution", [])
+        if end["strict"]
+    }
+    changes = defaultdict(list)
+    for row in run["rows"]:
+        recent = row.get("recentCue") or {}
+        if not (
+            row["physical"].get("changed")
+            and row.get("compatible") is False
+            and recent.get("matched") is False
+            and recent.get("expected") == recent.get("checked") == 8
+            and not recent.get("missing")
+            and not recent.get("matches")
+        ):
+            continue
+        for follow in row.get("follow", []):
+            root = follow["root"]
+            if (
+                root in promotions
+                and follow["same"]
+                and not follow["direct"]
+                and 1 <= row["decision"] - promotions[root] <= THOUGHT["follow"]
+            ):
+                changes[root].append(dict(decision=row["decision"], action=row["physical"]["actual"]))
+    result["strictPriorEight"] = sum(sustained(v) for v in changes.values())
+    return result
+
+
 def summary(run):
     totals, legacy, mix, events, outcomes = Counter(), Counter(), Counter(), Counter(), Counter()
     measurements = []
     distinct = set()
+    cues = Counter(applications=0, matched=0, negative=0, unknown=0)
     for e in run["episodes"]:
         totals.update(e["stage34"]["counts"])
         legacy.update(e["stage33"]["counts"])
@@ -152,8 +195,9 @@ def summary(run):
             outcomes["afterLoss"] += int(not p["foreground"])
             outcomes["yielded"] += int("yield" in p)
         if p.get("applied"):
-            if p.get("recentCue"):
-                outcomes["priorEight/" + str(p["recentCue"]["matched"])] += 1
+            cues["applications"] += 1
+            match = (p.get("recentCue") or {}).get("matched")
+            cues[{True: "matched", False: "negative", None: "unknown"}[match]] += 1
             if p.get("start"):
                 outcomes["agreementAtStart"] += int(not p["switch"])
             opportunities[p["at"]].append(r["decision"])
@@ -174,6 +218,8 @@ def summary(run):
     return dict(
         counts=totals,
         continuity=outcomes,
+        applicationCues=cues,
+        historical16=historical16(run, legacy),
         legacy=legacy,
         actions=mix,
         events=events,

@@ -15,7 +15,23 @@ from .retinal_data import RECORD
 from .thought import CONFIG, QUESTIONS, Thought, digest
 
 
-def activate(store, memory, args, encoder, paper):
+def profile33b(config, name, policy, rng, saved):
+    """Pin the activation stream once. Each restart must restore the current checkpoint stream."""
+    if config["cutoff"] != dict.fromkeys(QUESTIONS, 0.20):
+        raise ValueError("The 3.3b profile requires three 0.20 cutoffs")
+    current = digest(policy["rng"])
+    if digest(rng.getstate()) != current:
+        raise ValueError("Physical random stream was not restored from the checkpoint")
+    if saved:
+        experiment = saved["binding"].get("experiment33b")
+        if not experiment or experiment["name"] != name or saved.get("physicalRng") != current:
+            raise ValueError("Stage 3.3b experiment or physical stream changed")
+    else:
+        experiment = dict(name=name, initialPhysicalRng=current)
+    return dict(config, experiment33b=experiment, viewTouchFeatureScale=0.352)
+
+
+def activate(store, memory, args, encoder, paper, physical_rng=None):
     active = store.active or {}
     saved = active.get("stage33")
     latest_row = store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()
@@ -74,6 +90,8 @@ def activate(store, memory, args, encoder, paper):
         config = dict(
             CONFIG, cutoff=dict(zip(QUESTIONS, map(float, args.thought_cutoffs.split(",")), strict=True))
         )
+    if getattr(args, "thought_33b_experiment", None):
+        config = profile33b(config, args.thought_33b_experiment, active["policy"], physical_rng, saved)
     thought = Thought(args.stage33, args.seed, identity, encoder, excluded, config, saved)
     if (
         thought.s["now"] != now
@@ -191,6 +209,8 @@ def publish(store, memory, state, record, raw, public, budget):
     model, observer = memory.thought, memory.observer
     index = state["index"]
     saved = dict(**model.state(), observer=observer.state())
+    if "experiment33b" in model.binding:
+        saved["physicalRng"] = digest(state["policy"]["rng"])
     blob = BytesIO()
     if memory.pursuit:
         evidence = memory.evidence34

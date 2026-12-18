@@ -81,8 +81,8 @@ class Evidence:
                     i: m
                     for i, m in pool.items()
                     if m["target"][k] is not None
-                    and abs(distance(cue[k], m["target"][k], k) - p["baseline"])
-                    <= MEMORY["comparisonTolerance"]
+                    and (initial := distance(cue[k], m["target"][k], k)) > RULES["near"]
+                    and abs(initial - p["baseline"]) <= MEMORY["comparisonTolerance"]
                 }
                 other = control(cue, item, candidates, t)
                 window = dict(
@@ -130,12 +130,14 @@ class Evidence:
             detail.setdefault("samples", {})[horizon] = result
         if window:
             self.s["windows"].append(window)
+        incoming = (row["incoming"] or {}).get("id")
         for w in list(self.s["windows"]):
             k = w["channel"]
             detail.setdefault("follow", []).append(
                 dict(
                     start=w["start"],
-                    reminder=(row["incoming"] or {}).get("id") == w["case"]["id"],
+                    reminder=incoming == w["case"]["id"],
+                    otherReminder=w["other"] is not None and incoming == w["other"]["id"],
                     case=observe(w["case"], post, k),
                     other=observe(w["other"], post, k),
                 )

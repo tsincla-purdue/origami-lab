@@ -68,6 +68,38 @@ class Play:
         return index, event
 
 
+def paired_fixture():
+    from .compare34 import ARMS
+
+    runs = {}
+    for mode in ARMS:
+        run = Play(mode)
+        rows = []
+        for t in range(100, 164):
+            i, p = run.tick(0.2, 0.4)
+            if t == 100:
+                p.update(decisionHash="same", target=[0.0], matched=None)
+            p.update(
+                forecastHash=str(i),
+                outcomeHash="same",
+                follow=[
+                    dict(
+                        start=100,
+                        reminder=False,
+                        case=dict(realized=t == 163 and mode == "guided", full=False, gain=0.1),
+                    )
+                ],
+            )
+            rows.append(dict(decision=t, sheet=100, pursuit=p, physical=dict(actual=run.actions[i])))
+        episode = dict(episode=1, retinalScheduleSeed=17, stage34=dict(starts=[100]))
+        runs[mode] = dict(
+            binding=dict(mode=mode, sheet=100, parent="same", length=64, first=100, stop=164),
+            rows=rows,
+            episodes=[episode],
+        )
+    return runs
+
+
 class PursuitTests(unittest.TestCase):
     def test_original_question_and_committed_eligibility(self):
         for kwargs, expected in [
@@ -272,34 +304,9 @@ class PursuitTests(unittest.TestCase):
         self.assertEqual(agent.bayes.count, before + 1)
 
     def test_preselected_comparison_and_prefix_rejection(self):
-        from .compare34 import ARMS, pair
+        from .compare34 import pair
 
-        runs = {}
-        for mode in ARMS:
-            run = Play(mode)
-            rows = []
-            for t in range(100, 164):
-                i, p = run.tick(0.2, 0.4)
-                if t == 100:
-                    p.update(decisionHash="same", target=[0.0], matched=None)
-                p.update(
-                    forecastHash=str(i),
-                    outcomeHash="same",
-                    follow=[
-                        dict(
-                            start=100,
-                            reminder=False,
-                            case=dict(realized=t == 163 and mode == "guided", full=False, gain=0.1),
-                        )
-                    ],
-                )
-                rows.append(dict(decision=t, sheet=100, pursuit=p, physical=dict(actual=run.actions[i])))
-            episode = dict(episode=1, retinalScheduleSeed=17, stage34=dict(starts=[100]))
-            runs[mode] = dict(
-                binding=dict(mode=mode, sheet=100, parent="same", length=64, first=100, stop=164),
-                rows=rows,
-                episodes=[episode],
-            )
+        runs = paired_fixture()
         result = pair(runs)
         self.assertEqual(result["firstDifference"], dict(one=100, persistent=101, guided=102))
         self.assertEqual(result["errorExit"]["decision"], 101)
