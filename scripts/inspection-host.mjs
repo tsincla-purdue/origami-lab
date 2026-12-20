@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import {Inspection, mechanics, motion, runEpisode, replayEpisode, retinalFrame, retinalSchedule,
-  activeFoldAttempts, centeredRetina, createExperiment, serializeExperiment} from '../.worldmodel-build/index.js';
+  activeFoldAttempts, centeredRetina, paperInView, createExperiment, serializeExperiment} from '../.worldmodel-build/index.js';
 import {packFrame, digest} from './retinal-replay.mjs';
 
 const [seed, limit, commands] = process.argv.slice(2).map(Number);
@@ -21,7 +21,7 @@ function sense(motor) {
 }
 
 // Re-run just the motor stream through the ordinary episode driver and independent replay.
-async function verify() {
+async function verify(probe = false) {
   if (!rows.length) return;
   let n = 0;
   const episode = await runEpisode({metadata:{type:'scripted', ...mechanics},
@@ -29,9 +29,17 @@ async function verify() {
   {...motion, trajectoryLimit:commands, maxCommands:commands, maxDecisions:rows.length}, createExperiment(undefined, true),
   undefined, undefined, undefined, undefined, {});
   assert.equal(n, rows.length);
+  assert.equal(episode.ending, host.commands === commands ? 'motor-limit' : 'decision-limit');
   assert.deepEqual(episode.material.end.checkpoint, host.session.checkpoint());
   assert.equal(serializeExperiment(episode.experiment), serializeExperiment(host.session.experiment()));
-  const status = replayEpisode(episode, undefined, (paper, result) => {
+  // The probe's first release defines the realized shape. Keep it on the evaluator side.
+  let geometry;
+  const status = replayEpisode(episode, (index, experiment) => {
+    if (probe && !geometry && rows[index].action.action === 'release') {
+      assert.equal(rows[index].readings.at(-1).sense.outcome, 'accepted');
+      geometry = paperInView(experiment.final).facets.map(({poly, transform, z}) => ({poly, transform, z}));
+    }
+  }, (paper, result) => {
     if (!result) return;
     const row = rows[result.decisionIndex];
     assert.deepEqual(row.readings, result.readings);
@@ -39,6 +47,8 @@ async function verify() {
     assert.equal(row.hash, digest(packFrame(wide)));
   });
   assert.equal(status.status, 'verified');
+  if (probe) assert.ok(geometry);
+  return geometry;
 }
 
 async function handle(request) {
@@ -46,9 +56,10 @@ async function handle(request) {
   if (request.op === 'reset' && !host.B) return sense(true);
   if (request.op === 'verify') { await verify(); return {replay:'verified'}; }
   if (request.op === 'seal') {
-    await verify();
+    const geometry = await verify(request.probe);
     sealed = true;
-    return {closure:host.done ? host.boundary() : null, replay:'verified', labels};
+    return {closure:host.done ? host.boundary() : null, replay:'verified', labels, geometry,
+      tension:host.session.underTension(), depth};
   }
   if (request.op !== 'choose') throw new Error('Unknown request');
   const {readings, closure, complete} = host.step(request.choice);

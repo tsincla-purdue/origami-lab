@@ -5,6 +5,7 @@ import json
 import subprocess
 from collections import Counter, defaultdict
 from copy import deepcopy
+from itertools import chain
 from pathlib import Path
 from statistics import mean
 
@@ -12,7 +13,7 @@ import torch
 from torch.nn import functional as F
 
 from .inspect35 import ROOT, digest, host, inputs, physical, run_sheet
-from .inspection import EXPLORE, InspectionModel
+from .inspection import EXPLORE, InspectionModel, shifted_field
 from .retinal_data import CAMERA, decode_frame
 
 TRAIN = (351, 352, 353)
@@ -153,9 +154,19 @@ def features(vision, raw, wide, motor):
         "pixels": registered.flatten(),
         "field": field.flatten(),
         "pooled": F.avg_pool2d(field, 4).flatten(),
-        "shifted": field.roll(4, -1).flatten(),
+        "shifted": shifted_field(field).flatten(),
         "blank": torch.zeros(1),
     }
+
+
+def geometry_key(facets):
+    """Canonical for these convex single-fold probes. Snap coordinates to a 1e-9 grid."""
+    layers = []
+    for facet in facets:
+        vertices = sorted((round(p["x"] * 1e9), round(p["y"] * 1e9)) for p in facet["poly"])
+        transform = tuple(round(facet["transform"][k] * 1e9) for k in "abcdef")
+        layers.append((facet["z"], vertices, transform))
+    return digest(sorted(layers))
 
 
 def probe_sheet(vision, seed):
@@ -172,9 +183,10 @@ def probe_sheet(vision, seed):
             elif choice["action"] == "beginTrace":
                 contact = r["observation"]["readings"][-1]["sense"]["contact"]
                 examples.append((patch, wide, motor, contact))
-        if send("seal")["replay"] != "verified":
+        evidence = send("seal", probe=True)
+        if evidence["replay"] != "verified":
             raise ValueError("Unverified diagnostic sheet")
-    return [
+    return geometry_key(evidence["geometry"]), [
         (features(vision, patch, wide, motor), [float(c is not None), float(c == "edge")])
         for patch, wide, motor, c in examples
     ]
@@ -182,11 +194,47 @@ def probe_sheet(vision, seed):
 
 def representation(data):
     vision = physical(data, 0).model.vision
-    train = [v for seed in TRAIN for v in probe_sheet(vision, seed)]
-    test = [v for seed in TEST for v in probe_sheet(vision, seed)]
-    y = torch.tensor([v for _, v in train], dtype=torch.double)
-    truth = torch.tensor([v for _, v in test], dtype=torch.double)
-    report = {"train": len(train), "test": len(test), "positive": truth.sum(0).tolist(), "probes": {}}
+    # Group the realized folds before any probe fit. Give the whole group to training
+    # if it contains a training sheet. Never move sheets in the acquisition experiment.
+    groups = defaultdict(list)
+    examples, shapes = {}, {}
+    for seed in (*TRAIN, *TEST):
+        shapes[seed], examples[seed] = probe_sheet(vision, seed)
+        groups[shapes[seed]].append(seed)
+    seen = {shapes[s] for s in TRAIN}
+    overlap = tuple(s for s in TEST if shapes[s] in seen)
+    unseen = tuple(seed for seed in TEST if seed not in overlap)
+    if not unseen:
+        raise ValueError("No geometry-disjoint test sheets")
+
+    def partition(seeds):
+        points = list(chain.from_iterable(examples[s] for s in seeds))
+        labels = torch.tensor([v for _, v in points], dtype=torch.double)
+        contact, edge = labels.sum(0).int().tolist()
+        counts = {
+            "seeds": seeds,
+            "sheets": len(seeds),
+            "points": len(points),
+            "shapes": len({shapes[s] for s in seeds}),
+            "positive": {"contact": contact, "edge": edge},
+        }
+        return counts, points, labels
+
+    def evaluate(training, testing):
+        train_counts, train, y = partition(training)
+        test_counts, test, truth = partition(testing)
+        return {"train": train_counts, "test": test_counts, "probes": fit_probes(train, test, y, truth)}
+
+    return {
+        "geometryGroups": list(groups.values()),
+        "geometryDisjoint": evaluate(TRAIN + overlap, unseen),
+        "originalSeedSplit": evaluate(TRAIN, TEST),
+        "exploratoryTrainingFixed": evaluate(TRAIN, unseen),
+    }
+
+
+def fit_probes(train, test, y, truth):
+    probes = {}
     # Dual ridge. Centering, normalization and intercept are fitted on training sheets only.
     for key in train[0][0]:
         # Perturb the test input only. Fitting on a fixed permutation would undo the control.
@@ -197,8 +245,8 @@ def representation(data):
         a, b = x[: len(train)], x[len(train) :]
         fit = torch.linalg.solve(a @ a.T + torch.eye(len(a)), y - y.mean(0))
         pred = (b @ a.T @ fit + y.mean(0)).clamp(0, 1)
-        report["probes"][key] = dict(zip(("contactMSE", "edgeMSE"), (pred - truth).square().mean(0).tolist()))
-    return report
+        probes[key] = dict(zip(("contactMSE", "edgeMSE"), (pred - truth).square().mean(0).tolist()))
+    return probes
 
 
 def branch_check(data, trace, model):

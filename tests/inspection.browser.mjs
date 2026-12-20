@@ -42,3 +42,41 @@ test('inspect a folded edge without lifting, then open and trace the retained cr
   await page.getByRole('button',{name:'Next touch'}).click();
   await expect(page.locator('#count')).toContainText('6 physical');
 });
+
+// Seed 17 fixture31 trace. The example's first nine choices, move to (0, .5),
+// inspect, release. Retain the actual forecasts at 7, 9 and 12 plus all sensor hashes.
+test('attribute only scored pre-action looks, including a release that closes the view', async ({page}, info) => {
+  const file = info.outputPath('forecast.html');
+  execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--ssr',
+    'src/worldmodel/index.ts', '--outDir', '.worldmodel-build']);
+  execFileSync(process.execPath, ['scripts/inspection-viewer.mjs', file, 'tests/fixtures/inspection-forecast.json']);
+  await page.setContent(await readFile(file, 'utf8'));
+  const next = async n => {
+    await page.getByRole('button', {name:'Next', exact:true}).click();
+    await expect(page.locator('#count')).toContainText(n+' choices');
+  };
+  const loss = page.locator('#loss');
+  const hidden = async () => {
+    await expect(loss).toContainText('outcome hidden');
+    await expect(loss).not.toContainText('Reduction');
+    await expect(page.locator('#numbers')).not.toContainText('target');
+  };
+  await next(6);
+  await hidden();
+  await next(7);
+  await expect(loss).toContainText('Reduction 0.000');
+  await expect(page.locator('#numbers')).toContainText('target');
+  await next(8);
+  await hidden();
+  await expect(loss).toContainText('no local input');
+  await next(9);
+  await expect(loss).toContainText('no local input');
+  await expect(loss).not.toContainText('Reduction');
+  await expect(loss).not.toContainText('Wide + local');
+  await next(10);
+  await next(11);
+  await hidden();
+  await next(12);
+  await expect(page.locator('#title')).toContainText('Release · inspection closed');
+  await expect(loss).toContainText('Reduction -4.308e-8');
+});

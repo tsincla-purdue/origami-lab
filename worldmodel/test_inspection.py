@@ -4,13 +4,14 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 
 from . import fixture31
 from .inspect35 import ROOT, check_equal, experiment, host, physical, run_sheet
-from .inspection import Acquisition, InspectionModel, query
-from .report35 import summary
+from .inspection import Acquisition, InspectionModel, query, shifted_field
+from .report35 import representation, summary
 
 
 class LearningTests(unittest.TestCase):
@@ -24,6 +25,29 @@ class LearningTests(unittest.TestCase):
         outside, mask, _ = query(field, motor, {"action": "move", "at": {"x": 1.5, "y": -0.4}})
         self.assertFalse(mask[1])
         self.assertFalse(outside[1::2].any())
+
+    def test_shift_changes_content_without_moving_either_endpoint(self):
+        motor = {"x": 0, "y": 0}
+        constant = torch.ones(8, 16, 16)
+        pattern = torch.arange(1, 17).float().expand_as(constant)
+        # Endpoint coordinates in the normalized camera are +0.768 and -1.1264.
+        for x, visible in [(0.15, True), (-0.22, False)]:
+            action = {"action": "move", "at": {"x": x, "y": 0}}
+            for field in (constant, pattern):
+                actual, mask, position = query(field, motor, action)
+                shifted, valid, control_position = query(shifted_field(field), motor, action)
+                self.assertEqual(valid.tolist(), [True, visible])
+                self.assertTrue(torch.equal(mask, valid))
+                self.assertEqual(position, control_position)
+                self.assertEqual(bool(shifted[1::2].all()), visible)
+                self.assertEqual(bool(shifted[1::2].any()), visible)
+                if field is constant:
+                    torch.testing.assert_close(actual, shifted)
+                else:
+                    self.assertEqual(shifted_field(field)[0, 0, 0].item(), 13)
+                    torch.testing.assert_close(actual[::2] - shifted[::2], torch.full((8,), 4.0))
+                    if visible:
+                        self.assertFalse(torch.equal(shifted[1::2], actual[1::2]))
 
     def test_pre_entry_context_learns_only_from_later_touch(self):
         from types import SimpleNamespace
@@ -76,6 +100,87 @@ class InspectionTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.folder.cleanup()
+
+    def test_motor_limit_takes_priority_over_choice_limit(self):
+        first_pull = self.script[:3] + [{"action": "unfold"}]
+        traces = []
+        for commands, tension in [(103, False), (104, True)]:
+            t, state = run_sheet(self.data, 17, 4, "script", script=first_pull, commands=commands)
+            self.assertEqual((t["B"], t["M"], t["I"]), (4, 4, 0))
+            self.assertEqual(t["evidence"]["replay"], "verified")
+            self.assertEqual(t["evidence"]["tension"], tension)
+            self.assertEqual(t["evidence"]["depth"], 1)
+            self.assertEqual(len(t["evidence"]["labels"]), 4)
+            self.assertEqual(len(t["rows"]), 4)
+            self.assertEqual(t["rows"][-1]["commands"], 103)
+            self.assertEqual(state["model"]["heads"][0]["count"], 4)
+            traces.append(t["rows"])
+        self.assertEqual(*traces)
+
+    def test_resume_pending_second_pull_at_last_command(self):
+        args = {
+            "data": self.data,
+            "seed": 17,
+            "budget": 5,
+            "commands": 104,
+            "episode": 4,
+            "mode": "script",
+            "script": self.script[:3] + [{"action": "unfold"}] * 2,
+        }
+        out, full = self.root / "pull", self.root / "both"
+        paused = experiment(output=out, pause=True, **args)
+        self.assertTrue(paused["evidence"]["tension"])
+        self.assertFalse(paused["complete"])
+        resumed = experiment(output=out, resume=True, **args)
+        self.assertEqual(resumed, experiment(output=full, **args))
+        self.assertEqual(resumed["evidence"]["depth"], 0)
+        self.assertFalse(resumed["evidence"]["tension"])
+        self.assertEqual(resumed["rows"][-1]["commands"], 104)
+        self.assertEqual([r["B"] for r in resumed["rows"] if r["outcome"] == "accepted"], [3, 5])
+        check_equal(*(torch.load(d / "inspection.pt", weights_only=True)["state"] for d in (out, full)))
+
+    def test_diagnostic_shift_cannot_change_ordinary_learning(self):
+        def run():
+            return run_sheet(self.data, 17, 12, "continuous", rerank=False)
+
+        actual, state = run()
+        with patch("worldmodel.inspection.shifted_field", side_effect=lambda field: field):
+            identity, reference = run()
+        # Includes both physical and diagnostic RNGs, posteriors and the retained field buffer.
+        check_equal(state, reference)
+        changed = False
+        ranked = False
+        for a, b in zip(actual["rows"], identity["rows"], strict=True):
+            if a.get("ranking"):
+                ranked = True
+                for r in (a, b):
+                    ranking = r["ranking"]
+                    ranking.pop("shifted")
+                    ranking["scores"] = [(local, blank) for local, _, blank in ranking["scores"]]
+            if a.get("forecast", {}).get("available"):
+                shifted = a["forecast"]["controls"].pop("shifted")
+                control = b["forecast"]["controls"].pop("shifted")
+                self.assertEqual(control, b["forecast"]["losses"][1])
+                changed |= shifted != control
+            self.assertEqual(a, b)
+        self.assertTrue(ranked and changed)
+
+    def test_probe_partition_uses_realized_folds(self):
+        result = representation(self.data)
+        self.assertIn([351, 352, 364], result["geometryGroups"])
+        split = result["geometryDisjoint"]
+        train, test = split["train"], split["test"]
+        self.assertEqual((train["shapes"], train["sheets"], train["points"]), (2, 4, 44))
+        self.assertEqual((test["shapes"], test["sheets"], test["points"]), (3, 3, 33))
+        self.assertEqual(train["positive"], {"contact": 21, "edge": 3})
+        self.assertEqual(test["positive"], {"contact": 19, "edge": 2})
+        for group in result["geometryGroups"]:
+            self.assertTrue(set(group) <= set(train["seeds"]) or set(group) <= set(test["seeds"]))
+        fixed = result["exploratoryTrainingFixed"]
+        self.assertEqual(fixed["train"], result["originalSeedSplit"]["train"])
+        self.assertEqual(fixed["test"], test)
+        for key, score in (("wide", 0.2666), ("enlarged", 0.0631), ("pixels", 0.0551)):
+            self.assertAlmostEqual(fixed["probes"][key]["contactMSE"], score, delta=0.0001)
 
     def test_restart_mid_trace_and_stale_frame(self):
         args = {

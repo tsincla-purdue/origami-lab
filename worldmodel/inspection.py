@@ -21,12 +21,17 @@ def camera(motor):
     return {"minX": motor["x"] - EXTENT / 2, "maxY": motor["y"] + EXTENT / 2, "extent": EXTENT, "scale": 8}
 
 
-def query(field, motor, action, shift=0.0):
+def shifted_field(field):
+    """Diagnostic only. Move content four columns right, wrapping at the right edge."""
+    return field.roll(4, dims=-1)
+
+
+def query(field, motor, action):
     """Query the present frame, never a camera following a hypothetical move."""
     end = action.get("at", motor)
     dx = (end["x"] - motor["x"]) / EXTENT
     dy = (motor["y"] - end["y"]) / EXTENT
-    grid = field.new_tensor([[shift, 0], [2 * dx + shift, 2 * dy]])
+    grid = field.new_tensor([[0, 0], [2 * dx, 2 * dy]])
     mask = (grid.abs() <= 1).all(-1)
     # Same stride-two convolution origin as Visuotactile.query_vision.
     sampled = F.grid_sample(
@@ -145,7 +150,7 @@ class Acquisition:
         predictions = [h.predict(x) for h, x in zip(self.model.heads, features, strict=True)]
         controls = {}
         if self.field is not None:
-            controls["shifted"] = query(self.field, agent.motor, action, 0.5)[0]
+            controls["shifted"] = query(shifted_field(self.field), agent.motor, action)[0]
             if self.model.patches:
                 donor = self.shuffle.choice(self.model.patches)
                 controls["shuffled"] = query(donor, agent.motor, action)[0]
@@ -202,11 +207,12 @@ class Acquisition:
         actions = [c["action"] for c in candidates]
         head = self.model.heads[1]
         ordinary = log["selectedIndex"]
+        control = shifted_field(self.field)
         records = []
         for candidate in candidates:
             a = candidate["action"]
             common, signal = self.design(agent, a)
-            shifted = query(self.field, agent.motor, a, 0.5)[0]
+            shifted = query(control, agent.motor, a)[0]
             # Remaining uncertainty in the tactile readout, on the same design matrix.
             records.append(
                 [

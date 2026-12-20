@@ -99,6 +99,7 @@ export class Inspection {
       for (const command of path(choice as MotorAction, this.observation.motor, motion)) {
         if (this.commands >= this.commandLimit) {
           this.partial = true;
+          this.session.relaxOpening();
           return {closure: this.close('partial'), readings, complete: false};
         }
         const sense = observe(executeTactileCommand(this.session.hand, command), command);
@@ -113,6 +114,9 @@ export class Inspection {
     }
     this.B++;
     if (this.inspecting) this.local = this.sample();
+    // runEpisode checks the motor limit before the decision limit, even on a tie.
+    // Relax only after the last observation. A clean decision stop keeps the pending pull.
+    if (this.commands === this.commandLimit) this.session.relaxOpening();
     return {closure, readings, complete: true};
   }
 

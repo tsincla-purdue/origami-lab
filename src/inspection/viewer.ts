@@ -2,7 +2,7 @@ import {Inspection, closeCamera} from '../worldmodel/inspection';
 import {camera, surfaces, type RetinalFrame, type Window} from '../worldmodel/retina';
 import type {Point} from '../clydie/protocol';
 
-type Forecast = {wide:number[]; local:number[]; target:number[]; losses:number[]};
+type Forecast = {available:boolean; gain:number|null; wide:number[]; local:number[]; target:number[]; losses:number[]};
 type Row = {partial?:boolean;choice:{action:string}; forecast?:Forecast; selector?:{estimate:number;probability:number;cost:number;draw:number|null}; closure?:string};
 const $ = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
 const {rows, seed, mode, commandLimit} = JSON.parse($('record').textContent!) as {commandLimit?:number;rows:Row[];seed:number;mode:string};
@@ -79,10 +79,16 @@ function draw() {
       $('benefit').textContent+='   ·   Draw '+selection.draw.toFixed(3);
   }
   $('values').style.display=f?'block':'none';
-  $('loss').textContent=row?.partial ? 'Partial movement · no scored touch or new retinal frame' :
-    reveal ? 'Sealed before '+rows[index].choice.action+' · outcome hidden' : f ? 'Wide  '+f.losses[0].toPrecision(5)+'   ·   Wide + local  '+f.losses[1].toPrecision(5)+
-    '   ·   Reduction  '+(f.losses[0]-f.losses[1]).toPrecision(4) :
-    'No new physical outcome. Optical choices do not supply a touch.';
+  // The camera may close on the very action whose forecast used it.
+  const paired=f?.available ? 'Wide + local' : 'Paired head (no local input)';
+  let result='No new physical outcome. Optical choices do not supply a touch.';
+  if (row?.partial) result='Partial movement · no scored touch or new retinal frame';
+  else if (reveal) result='Sealed before '+rows[index].choice.action+' · '+paired+' · outcome hidden';
+  else if (f) {
+    result='Wide  '+f.losses[0].toPrecision(5)+'   ·   '+paired+'  '+f.losses[1].toPrecision(5);
+    if (f.available && f.gain != null) result+='   ·   Reduction  '+f.gain.toPrecision(4);
+  }
+  $('loss').textContent=result;
   $('numbers').textContent='';
   if(f){
     const c=canvas('values'); c.clearRect(0,0,640,66);
@@ -90,7 +96,7 @@ function draw() {
       if(reveal && key==='target') continue;
       f[key].forEach((v,i)=>{c.fillStyle=v>0?'#14645a':'#b05621';c.globalAlpha=Math.min(1,Math.abs(v));
         c.fillRect(10*i,k*22,10,21)});
-      $('numbers').textContent+=key+'  '+f[key].map(v=>v.toFixed(3)).join(' ')+'  ';
+      $('numbers').textContent+=(key==='local' ? paired : key)+'  '+f[key].map(v=>v.toFixed(3)).join(' ')+'  ';
     }
     $('loss').textContent+=reveal?'   ·   Rows show wide and paired':'   ·   Rows show wide, paired, observed';
   }
