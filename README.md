@@ -14,6 +14,8 @@ See [Stage 3.3 associative thought](docs/CLYDIE-THOUGHT-STAGE33.md) for the opti
 
 See [Stage 3.4 sustained intention](docs/CLYDIE-PURSUIT-STAGE34.md) for prediction checks, the offline pursuit timeline and disposable comparisons.
 
+See [Stage 3.5 learning to look closely](docs/CLYDIE-INSPECTION-STAGE35.md) for the disposable inspection experiment, offline controls and held-out results.
+
 ## Run the playground
 
 Node.js 24 or newer is required.
