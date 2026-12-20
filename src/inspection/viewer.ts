@@ -3,12 +3,16 @@ import {camera, surfaces, type RetinalFrame, type Window} from '../worldmodel/re
 import type {Point} from '../clydie/protocol';
 
 type Forecast = {wide:number[]; local:number[]; target:number[]; losses:number[]};
-type Row = {choice:{action:string}; forecast?:Forecast; selector?:{estimate:number}; closure?:string};
+type Row = {partial?:boolean;choice:{action:string}; forecast?:Forecast; selector?:{estimate:number;probability:number;cost:number;draw:number|null}; closure?:string};
 const $ = <T extends HTMLElement = HTMLElement>(id:string) => document.getElementById(id) as T;
-const {rows, seed, mode} = JSON.parse($('record').textContent!) as {rows:Row[];seed:number;mode:string};
+const {rows, seed, mode, commandLimit} = JSON.parse($('record').textContent!) as {commandLimit?:number;rows:Row[];seed:number;mode:string};
 const seek = $<HTMLInputElement>('seek');
 const canvas = (id:string) => $<HTMLCanvasElement>(id).getContext('2d')!;
 const liveArea = $('geometry');
+const names: Record<string,string> = {
+  beginInspect:'Begin inspection', endInspect:'End inspection', beginTrace:'Place finger', beginDrag:'Try grip',
+  move:'Move', release:'Release', unfold:'Pull open', mark:'Mark', flip:'Flip',
+};
 const geometry = {minX:-.25, maxY:1.25, extent:1.5};
 let host:Inspection, index = 0, live = false, label = '', trace:Point[] = [];
 const xy = (p:Point, view:Window):[number,number] =>
@@ -40,7 +44,7 @@ function draw() {
   const last = readings.at(-1)?.sense;
   $('meta').textContent = (live ? 'Operator copy' : mode==='script' ? 'Scripted fixture' : mode+' · disposable replay')+
     '  /  '+handMode+'  /  ('+motor.x.toFixed(3)+', '+motor.y.toFixed(3)+')';
-  $('count').textContent = host.B+' choices   ·   '+host.M+' physical   ·   '+host.I+' switches';
+  $('count').textContent = host.B+(host.B===1?' choice':' choices')+'   ·   '+host.M+' physical   ·   '+host.I+(host.I===1?' switch':' switches');
   $('title').textContent=label;
   image('wide',host.wide,camera);
   image('local',host.local,closeCamera(motor));
@@ -63,22 +67,32 @@ function draw() {
   const tension=host.session.underTension();
   $('sense').textContent = [last?.contact || 'No contact', last?.outcome, tension && 'unverified · under tension',
     final.facets.length+' facet'+(final.facets.length===1?'':'s'),final.creases.length+' crease'+(final.creases.length===1?'':'s'),host.commands+' motor commands'].filter(Boolean).join('  ·  ');
-  const row=live ? undefined : rows[index-1], f=row?.forecast;
-  const estimate=(row?.choice.action==='beginInspect' ? row : rows[index])?.selector?.estimate;
+  const row=live ? undefined : rows[index-1];
+  const reveal=!live && rows[index]?.forecast && !row?.forecast;
+  const f=row?.partial ? undefined : reveal ? rows[index]?.forecast : row?.forecast;
+  const selection=(row?.choice.action==='beginInspect' ? row : rows[index])?.selector;
+  const estimate=selection?.estimate;
   $('benefit').textContent=live || estimate==null ? 'No acquisition estimate' : 'Pre-choice benefit estimate  '+estimate.toPrecision(4);
+  if (!live && selection && mode!=='script') {
+    $('benefit').textContent+='   ·   Cost '+selection.cost+'   ·   Switch chance '+(100*selection.probability).toFixed(0)+'%';
+    if(row?.choice.action==='beginInspect' && selection.draw!==null)
+      $('benefit').textContent+='   ·   Draw '+selection.draw.toFixed(3);
+  }
   $('values').style.display=f?'block':'none';
-  $('loss').textContent=f ? 'Wide  '+f.losses[0].toPrecision(5)+'   ·   Wide + local  '+f.losses[1].toPrecision(5)+
+  $('loss').textContent=row?.partial ? 'Partial movement · no scored touch or new retinal frame' :
+    reveal ? 'Sealed before '+rows[index].choice.action+' · outcome hidden' : f ? 'Wide  '+f.losses[0].toPrecision(5)+'   ·   Wide + local  '+f.losses[1].toPrecision(5)+
     '   ·   Reduction  '+(f.losses[0]-f.losses[1]).toPrecision(4) :
     'No new physical outcome. Optical choices do not supply a touch.';
   $('numbers').textContent='';
   if(f){
     const c=canvas('values'); c.clearRect(0,0,640,66);
     for(const [k,key] of (['wide','local','target'] as const).entries()){
+      if(reveal && key==='target') continue;
       f[key].forEach((v,i)=>{c.fillStyle=v>0?'#14645a':'#b05621';c.globalAlpha=Math.min(1,Math.abs(v));
         c.fillRect(10*i,k*22,10,21)});
       $('numbers').textContent+=key+'  '+f[key].map(v=>v.toFixed(3)).join(' ')+'  ';
     }
-    $('loss').textContent+='   ·   Rows show wide, paired, observed';
+    $('loss').textContent+=reveal?'   ·   Rows show wide and paired':'   ·   Rows show wide, paired, observed';
   }
   seek.value=String(index);
   for(const key of ['prev','next','entry','motor','seek']) ($<HTMLButtonElement>(key)).disabled=live;
@@ -89,14 +103,16 @@ function draw() {
 
 function step(choice:{action:string;at?:Point}) {
   const result=host.step(choice);
-  label=choice.action+(result.closure?' · closed ('+result.closure+')':'');
-  if(choice.action==='beginTrace' || host.observation.handMode!=='tracing') trace=[];
+  label=names[choice.action]+(result.closure && result.closure!=='explicit'?' · inspection closed':'');
+  if((choice.action==='beginTrace' && trace.length && (choice.at?.x!==trace.at(-1)!.x ||
+    choice.at?.y!==trace.at(-1)!.y)) || host.observation.handMode!=='tracing') trace=[];
   if(host.observation.handMode==='tracing') trace.push(...result.readings.map(r=>r.sense.motor));
 }
 function show(n:number) {
   index=Math.max(0,Math.min(rows.length,n));live=false;
-  host=new Inspection(seed,2048);trace=[];label='Start of sheet';
+  host=new Inspection(seed,2048,commandLimit);trace=[];label='Start of sheet';
   for (const row of rows.slice(0,index)) step(row.choice);
+  if(host.partial) label+=' · partial';
   if(rows[index]?.choice.action==='beginInspect') label+=' · before inspection';
   draw();
 }

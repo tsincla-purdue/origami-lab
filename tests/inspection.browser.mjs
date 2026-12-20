@@ -38,7 +38,7 @@ test('inspect a folded edge without lifting, then open and trace the retained cr
   await page.getByText('Return to replay').click();
   await expect(sense).toHaveText(prior);
   await page.getByText('Next',{exact:true}).click();
-  await expect(page.locator('#title')).toContainText('beginInspect');
+  await expect(page.locator('#title')).toContainText('Begin inspection');
   await page.getByRole('button',{name:'Next touch'}).click();
   await expect(page.locator('#count')).toContainText('6 physical');
 });
