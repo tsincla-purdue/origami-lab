@@ -1,0 +1,22 @@
+[
+  {"action":"beginDrag","at":{"x":1,"y":0}},
+  {"action":"move","at":{"x":0,"y":0}},
+  {"action":"release"},
+  {"action":"beginTrace","at":{"x":0,"y":0.18}},
+  {"action":"move","at":{"x":0,"y":0.32}},
+  {"action":"beginInspect"},
+  {"action":"move","at":{"x":0,"y":0.41}},
+  {"action":"endInspect"},
+  {"action":"move","at":{"x":0,"y":0.47}},
+  {"action":"release"},
+  {"action":"unfold"},
+  {"action":"unfold"},
+  {"action":"beginTrace","at":{"x":0.48,"y":0.54}},
+  {"action":"beginInspect"},
+  {"action":"move","at":{"x":0.52,"y":0.54}},
+  {"action":"endInspect"},
+  {"action":"release"},
+  {"action":"move","at":{"x":1.4,"y":1.4}},
+  {"action":"beginInspect"},
+  {"action":"endInspect"}
+]

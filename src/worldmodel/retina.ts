@@ -7,6 +7,7 @@ export const camera = Object.freeze({
   resolution: 64, minX: -1.0625, maxY: 2.0625, extent: 3.125, exposures: 4, version: 1,
 });
 
+export type Window = {minX: number; maxY: number; extent: number};
 export type Offset = readonly [number, number];
 export type OpticalFace = {polygon: Polygon; gray: number; marks?: readonly Vec[]; interior?: Polygon};
 export type RetinalFrame = {pixels: Uint8Array; offsets: Offset[]; available: boolean};
@@ -67,13 +68,14 @@ function span(poly: Polygon, y: number, bounds: Float64Array) {
 
 /** Rasterize optical surfaces, ordered back to front, directly on a displaced grid.
  * Row and offset y increase downwards. Visibility is selected at each optical sample. */
-export function rasterize(faces: readonly OpticalFace[], offset: Offset, resolution: number = camera.resolution, rate = samples) {
+export function rasterize(faces: readonly OpticalFace[], offset: Offset, resolution: number = camera.resolution, rate = samples,
+  view: Window = camera) {
   const pixels = new Uint8Array(resolution * resolution).fill(background);
   if (!faces.length) return pixels;
   const subpixels = resolution * rate;
-  const pitch = camera.extent / subpixels;
-  const left = camera.minX + offset[0] * pitch * rate;
-  const top = camera.maxY - offset[1] * pitch * rate;
+  const pitch = view.extent / subpixels;
+  const left = view.minX + offset[0] * pitch * rate;
+  const top = view.maxY - offset[1] * pitch * rate;
   const line = new Uint8Array(subpixels);
   const sums = new Int32Array(resolution);
   const bounds = new Float64Array(2);
@@ -128,12 +130,13 @@ export function retinalSchedule(seed: number, sequence: number) {
   return offsets;
 }
 
-export function retinalFrame(paper: PaperState | undefined, offsets: Offset[], outlined = false): RetinalFrame {
+export function retinalFrame(paper: PaperState | undefined, offsets: Offset[], outlined = false,
+  view: Window = camera): RetinalFrame {
   const length = camera.resolution ** 2;
   const pixels = new Uint8Array(camera.exposures * length);
   if (paper) {
     const faces = surfaces(paper, outlined);
-    for (const [i, offset] of offsets.entries()) pixels.set(rasterize(faces, offset), i * length);
+    for (const [i, offset] of offsets.entries()) pixels.set(rasterize(faces, offset, camera.resolution, samples, view), i * length);
   }
   return {pixels, offsets, available: paper !== undefined};
 }

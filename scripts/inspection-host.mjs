@@ -1,0 +1,58 @@
+// One disposable sheet per process. The learner receives only sensed data and a switch mask.
+import assert from 'node:assert/strict';
+import {createInterface} from 'node:readline';
+import {Inspection, mechanics, motion, runEpisode, replayEpisode, retinalFrame, retinalSchedule,
+  createExperiment, serializeExperiment} from '../.worldmodel-build/index.js';
+import {packFrame, digest} from './retinal-replay.mjs';
+
+const [seed, limit, commands] = process.argv.slice(2).map(Number);
+const host = new Inspection(seed, limit, commands);
+const pack = frame => packFrame(frame).toString('base64');
+const rows = [];
+let sealed = false;
+
+function sense(motor) {
+  return {legal:host.legal(), done:host.done, B:host.B, M:host.M, I:host.I, commands:host.commands,
+    ...(motor && {wide:pack(host.wide), observation:host.observation}),
+    local:host.local ? pack(host.local) : null};
+}
+
+// Re-run just the motor stream through the ordinary episode driver and independent replay.
+async function verify() {
+  if (!rows.length) return;
+  let n = 0;
+  const episode = await runEpisode({metadata:{type:'scripted', ...mechanics},
+    async decide() { return {raw:JSON.stringify(rows[n++].action)}; }},
+  {...motion, maxCommands:commands, maxDecisions:rows.length}, createExperiment(undefined, true),
+  undefined, undefined, undefined, undefined, {});
+  assert.equal(n, rows.length);
+  assert.deepEqual(episode.material.end.checkpoint, host.session.checkpoint());
+  assert.equal(serializeExperiment(episode.experiment), serializeExperiment(host.session.experiment()));
+  const status = replayEpisode(episode, undefined, (paper, result) => {
+    if (!result) return;
+    const row = rows[result.decisionIndex];
+    assert.deepEqual(row.readings, result.readings);
+    const wide = retinalFrame(paper, retinalSchedule(seed, result.decisionIndex + 1), true);
+    assert.equal(row.hash, digest(packFrame(wide)));
+  });
+  assert.equal(status.status, 'verified');
+}
+
+async function handle(request) {
+  if (sealed) throw new Error('Sheet sealed');
+  if (request.op === 'reset' && !host.B) return sense(true);
+  if (request.op === 'seal') {
+    await verify();
+    sealed = true;
+    return {closure:host.boundary(), replay:'verified'};
+  }
+  if (request.op !== 'choose') throw new Error('Unknown request');
+  const {readings, closure, complete} = host.step(request.choice);
+  if (readings.length) rows.push({action:request.choice, readings, hash:digest(packFrame(host.wide))});
+  if (!complete) return {complete, closure, readings, commands:host.commands};
+  return {complete, closure, ...sense(readings.length > 0)};
+}
+
+for await (const line of createInterface({input:process.stdin})) {
+  console.log(JSON.stringify(await handle(JSON.parse(line))));
+}
