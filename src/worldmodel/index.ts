@@ -10,3 +10,4 @@ export {camera, centeredRetina, rasterize, surfaces, retinalFrame, retinalSchedu
 export {activeFoldAttempts, compactExperiment} from '../lab/experiment';
 export {foldSegments, materialOverlap} from '../lab/construction';
 export {MECHANICS_VERSION} from '../lab/mechanics';
+export {Inspection, mechanics, motion} from './inspection';

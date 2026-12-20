@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Looking closely · Origami Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1080px;padding:4vw;color:#183531;background:#f5f3ea;font:16px/1.45 system-ui}
+header,nav,.flex{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{justify-content:space-between}
+h1{font:normal clamp(32px,5vw,55px) Georgia;margin:6px 0 14px}h2{font:normal 23px Georgia;margin:0 auto 0 0}
+small,b{font:600 12px/1.6 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+header,section{padding:18px 0;border-bottom:1px solid #adbbb1}nav{margin:16px 0}
+button,select{font:inherit;padding:8px 14px;border:1px solid #96ada2;color:inherit;border-radius:5px;background:transparent;cursor:pointer}
+button:hover{background:#d9e3d7}button:disabled{opacity:.42;cursor:default}#next,#switch{background:#165950;color:white;border-color:#165950}
+input{accent-color:#165950;flex:1;min-width:120px}figure{margin:0;min-width:0}figcaption{margin-bottom:8px}
+.grid{display:grid;grid-template-columns:1fr 1fr .82fr;gap:18px}canvas{width:100%;display:block;border-radius:6px;image-rendering:pixelated}
+#geometry{touch-action:none;cursor:crosshair}output{display:block;margin:10px 0;font-variant-numeric:tabular-nums}
+#loss{color:#165950}#values{width:100%;height:66px}#meta{color:#526c61}p{margin:.45em 0}details{overflow-wrap:anywhere}
+@media(max-width:660px){.grid{grid-template-columns:1fr 1fr;gap:10px}.grid figure:last-child{grid-column:span 2;width:65%}}
+</style></head><body>
+<header><div><small>Origami Lab &nbsp; / &nbsp; Clydie 3.5</small><h1>Looking closely</h1><div id="meta"></div></div><b id="count"></b></header>
+<nav><button id="prev">Back</button><button id="next">Next</button><input aria-label="Choice" id="seek" type="range" min="0">
+<button id="entry">Before look</button><button id="motor">Next touch</button></nav>
+<div class="flex"><h2 id="title"></h2><select id="exposure" aria-label="Raw exposure"><option>Exposure 1</option><option>Exposure 2</option><option>Exposure 3</option><option>Exposure 4</option></select></div>
+<section class="grid">
+<figure><figcaption>Wide · 1×</figcaption><canvas width="512" height="512" id="wide"></canvas></figure>
+<figure><figcaption>Local · 8×</figcaption><canvas width="512" height="512" id="local"></canvas></figure>
+<figure><figcaption>Evaluator · geometry</figcaption><canvas width="512" height="512" id="geometry"></canvas></figure>
+</section>
+<output id="sense"></output>
+<small>Raw 64 × 64 exposures enlarged · amber crop and hand overlays · blue trace</small>
+<section><h2>Next touch</h2><output id="benefit"></output>
+<canvas id="values" width="640" height="66" hidden></canvas><output id="loss"></output><details><summary>64 tactile coordinates</summary><p id="numbers"></p></details></section>
+<section><div class="flex"><h2>Try the hand</h2><button id="live">Take a copy</button><button id="reset">Return to replay</button></div>
+<p>Take a copy, then tap the geometry to place the finger or drag to move. This separate experiment has no learning.</p>
+<div class="flex"><button id="switch"></button><select id="tool" aria-label="Hand tool"><option value="beginTrace">Trace</option><option value="move">Move</option><option value="beginDrag">Grip</option></select>
+<button id="release">Release</button><button id="unfold">Pull open</button><button id="flip">Flip</button><button id="mark">Mark</button></div></section>
+</body></html>
