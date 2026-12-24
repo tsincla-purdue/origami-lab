@@ -31,7 +31,7 @@ def profile33b(config, name, policy, rng, saved):
     return dict(config, experiment33b=experiment, viewTouchFeatureScale=0.352)
 
 
-def activate(store, memory, args, encoder, paper, physical_rng=None):
+def activate(store, memory, args, encoder, paper, physical_rng=None, *, joint_parent=None):
     active = store.active or {}
     saved = active.get("stage33")
     latest_row = store.db.execute("SELECT record FROM ledger ORDER BY idx DESC LIMIT 1").fetchone()
@@ -46,8 +46,16 @@ def activate(store, memory, args, encoder, paper, physical_rng=None):
         if saved or expected:
             raise ValueError("Cannot disable Stage 3.3, including on generation fallback")
         return
+    # The verified joint fork creates Full memory at this exact checkpoint.
+    # Never insert a synthetic Stage 3.1 state into the inherited generation.
+    joint = (
+        joint_parent and active.get("stage35") and not saved and not expected
+        and memory and not memory.s["pool"] and memory.s["parent"] == joint_parent["checkpoint"]
+        and memory.s["generation"] == store.index == joint_parent["generation"]
+        and memory.s["start"] == active["decisions"] == joint_parent["physical"]
+    )
     if (
-        not active.get("stage31")
+        (not active.get("stage31") and not joint)
         or memory.arm != "full"
         or MEMORY["calibration"] != CONFIG["calibration"]
         or MEMORY["scales"] != CONFIG["scales"]

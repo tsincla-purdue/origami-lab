@@ -112,13 +112,14 @@ def retained_episodes(episodes, capacity):
 
 
 class Store:
-    def __init__(self, root, config, *, existing=False, social_limit=None):
+    def __init__(self, root, config, *, existing=False, social_limit=None, readonly=False):
         self.root, self.config = Path(root), config
         self.social_limit = social_limit
         path = self.root / "lifetime.sqlite3"
         if existing and not path.is_file():
             raise ValueError("An administrative operation requires an existing lifetime ledger.")
-        self.db = sqlite3.connect(path)
+        self.db = (sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)
+                   if readonly else sqlite3.connect(path))
         self.db.execute("PRAGMA synchronous=FULL")
         self.index = -1
         self.active = None

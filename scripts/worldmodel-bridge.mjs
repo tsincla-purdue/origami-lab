@@ -164,6 +164,23 @@ export async function createPlayer(options) {
     const displayBoundary = state => ({...state, paper:state.paper ? surfaces(state.paper) : undefined});
     let lastBoundary;
     let resetDone = false;
+    const eye = boundary.eye35;
+    let pose = initialTouch.motor, mode = initialTouch.handMode, tension = false, scene35;
+    let switches = 0, inspecting = Boolean(eye?.active), physical = 0;
+    const checks = [];
+    function closeFrame(scene, motor, tick) {
+      const extent = camera.extent / 8;
+      return packFrame(retinalFrame(scene, retinalSchedule(350017 ^ 0x35c105e, tick), true,
+        {extent, minX: motor.x - extent / 2, maxY: motor.y + extent / 2}));
+    }
+    async function sample35(checkOnly = false) {
+      const tick = eye.B + physical + switches;
+      const frame = closeFrame(scene35, pose, tick);
+      const hash = digest(frame);
+      checks.push({index: physical, tick, pose: {...pose}, hash});
+      if (checkOnly) assert.equal(hash, eye.hash, 'Retained optical frame disagrees with the restored sheet');
+      else await bridge.request('crop35', {frame: frame.toString('base64')});
+    }
     async function pushFeedback(signal) {
       if (!awaiting) return;
       const {decisionIndex, action, readings, complete, motorEvidence} = awaiting;
@@ -174,6 +191,13 @@ export async function createPlayer(options) {
       if (spatial || recordProjection || motorModel) projected.push({decision: decisionIndex, action, complete, next: observation});
       const {log} = await bridge.request('observe', {action, complete, observation,
         ...(visuotactile && complete && visual(decisionIndex + 1))}, signal);
+      if (eye) {
+        if (complete) physical++;
+        pose = observation.motor;
+        mode = observation.handMode;
+        if (!complete || action.action === 'release' || action.action === 'beginDrag') inspecting = false;
+        if (inspecting) await sample35();
+      }
       const choice = logs[decisionIndex];
       Object.assign(choice, log);
       if (social && choice.source === 'human') {
@@ -195,6 +219,7 @@ export async function createPlayer(options) {
         if (visuotactile && !resetDone) {
           await reset();
           resetDone = true;
+          if (inspecting) await sample35(true);
         }
         await pushFeedback(request);
       }
@@ -208,6 +233,20 @@ export async function createPlayer(options) {
           ...(lifetime && {lifetimeEpisode: boundary.episodeIndex, lifetimeStart: boundary.start})},
         async decide(_view, request) {
           if (!social) await feedback(request);
+          if (eye) {
+            for (;;) {
+              const remaining = boundary.maxDecisions - physical - switches;
+              assert(remaining > 0);
+              const legal = tension || mode === 'dragging' || remaining === 1 ? null :
+                inspecting ? 'endInspect' : 'beginInspect';
+              const reply = await bridge.request('inspect35', {legal, remaining}, request);
+              if (reply.switch === null) break;
+              assert(legal && reply.switch === legal);
+              switches++;
+              inspecting = !inspecting;
+              if (inspecting) await sample35();
+            }
+          }
           const {action, log} = await bridge.request('choose', {}, request);
           const raw = JSON.stringify(action);
           const choice = parseChoice(raw);
@@ -224,11 +263,14 @@ export async function createPlayer(options) {
       }, {maxDecisions: boundary.maxDecisions ?? maxDecisions, maxCommands,
         trajectoryLimit: Math.max(2048, maxCommands), ...(step !== undefined && {step})},
       initial, signal, result => { awaiting = result; }, visuotactile ? (paper, result) => {
+        if (eye) scene35 = paper;
         const i = result ? result.decisionIndex + 1 : 0;
         if (i !== retinal.length) throw new Error('Noncontiguous live retinal observations.');
         retinal.push(packFrame(retinalFrame(paper, retinalSchedule(appearanceSeed, i), lifetime?.materialEdges)));
       } : undefined, social && {
+        ...(eye && {extraChoicesSpent: () => switches}),
         async before(state, request, relaxOpening) {
+          if (eye) tension = Boolean(state.underTension);
           await feedback();
           return social.before(displayBoundary(state), request, relaxOpening && (() => displayBoundary(relaxOpening())));
         },
@@ -259,6 +301,19 @@ export async function createPlayer(options) {
         }
         if (construction) construction.onFrame(transition);
       }, construction ? construction.onDecision : undefined);
+      if (eye) {
+        let next = 0;
+        const check = replayEpisode(canonical, undefined, (scene, result) => {
+          const index = result ? result.decisionIndex + 1 : 0;
+          while (next < checks.length && checks[next].index === index) {
+            const c = checks[next++];
+            assert.equal(digest(closeFrame(scene, c.pose, c.tick)), c.hash, 'Close-up replay mismatch');
+          }
+        });
+        assert.equal(check.status, 'verified');
+        assert.equal(next, checks.length);
+        assert(physical + switches <= boundary.maxDecisions);
+      }
       if (construction) await construction.write(directory);
       const data = Buffer.concat(retinal);
       if (replay.count !== retinal.length) throw new Error('Visual replay length disagrees with live play.');

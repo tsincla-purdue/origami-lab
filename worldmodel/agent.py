@@ -259,6 +259,9 @@ class Agent:
             predictions = ensemble_predictions(self.heads, states, predictor_inputs)
             scores = disagreement(predictions)
         exploratory = not (continuing or solo) and (self.control == "random" or self.rng.random() < self.epsilon)
+        eye = getattr(self, "eye35", None)
+        if eye is not None:
+            scores = eye.adjust(self, actions, scores, exploratory or continuing or solo)
         index = self.rng.randrange(len(actions)) if exploratory else int(scores.argmax())
         thought = getattr(getattr(self, "autobiography", None), "thought", None)
         if thought is not None:
@@ -472,6 +475,7 @@ class Agent:
 
 
 def serve(agent, extension=None):
+    eye = getattr(agent, "eye35", None)
     active = False
     last_id = -1
     for line in sys.stdin:
@@ -498,12 +502,24 @@ def serve(agent, extension=None):
             if log_mode not in ("compact", "full"):
                 raise ValueError("Unsupported log mode.")
             agent.reset(message["observation"], log_mode, message.get("visual"))
+            if eye:
+                eye.begin(agent)
             active = True
         elif not active:
             raise ValueError("Send reset before playing.")
+        elif eye and kind == "inspect35":
+            fields(message, (*common, "legal", "remaining"))
+            response["switch"] = eye.request(agent, message["legal"], message["remaining"])
+        elif eye and kind == "crop35":
+            fields(message, (*common, "frame"))
+            if not eye.waiting or not message["frame"]:
+                raise ValueError("Unexpected optical observation")
+            eye.frame(agent, message["frame"])
         elif kind == "choose":
             fields(message, common)
             response["action"], response["log"] = agent.decide()
+            if eye:
+                eye.seal(agent, response["action"], response["log"])
         elif kind == "human" and getattr(agent, "social_catalogue", None) is not None:
             fields(message, (*common, "action"))
             response["log"] = agent.prepare_human(message["action"])
@@ -513,6 +529,8 @@ def serve(agent, extension=None):
             if type(message["complete"]) is not bool:
                 raise ValueError("Expected a completion flag.")
             response["log"] = agent.observe(message["action"], message["observation"], message["complete"], message.get("visual"))
+            if eye:
+                eye.observe(agent, message["action"], message["complete"])
         elif kind == "finish":
             fields(message, common)
             response.update(agent.summary())

@@ -75,8 +75,14 @@ class PaperLifetime:
             age = decisions - previous["start"]
             if not 0 <= age <= length:
                 raise ValueError("Invalid committed paper age.")
-            if age < length:
-                return {**previous, "remaining": length - age}
+            remaining = length - age
+            if "stage35" in active:
+                # A paid switch ages the sheet without advancing the physical clock.
+                remaining = -active["stage35"]["B"] % length
+                if remaining > length - age:
+                    raise ValueError("Paid and physical sheet ages disagree")
+            if remaining:
+                return {**previous, "remaining": remaining}
         return {"start": decisions, "policySequence": policy, "remaining": length, "carry": None}
 
     def verify(self, directory, host, first, last):

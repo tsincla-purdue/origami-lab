@@ -145,6 +145,7 @@ export type SharedScene = {initial: ExperimentRecord; origin?: PaperHand; step: 
   mechanics?: Mechanics; mechanicsVersion?: MechanicsVersion; openingRelaxations?: readonly number[];
   material: ReturnType<TactileSession['experiment']>['final']};
 export type SharedPlay = {
+  extraChoicesSpent?: () => number;
   before(boundary: SharedBoundary, signal: AbortSignal, relaxOpening?: () => SharedBoundary): Promise<Action | undefined>;
   forecast(action: Action, signal: AbortSignal): Promise<void>;
   present?: (boundary: SharedBoundary) => void;
@@ -214,7 +215,7 @@ export async function runEpisode(controller: Controller, options: Partial<Settin
       sensoryVersion: TACTILE_VERSION, entries: log, end: log.length, material: session.experiment().final,
       ...mechanical, ...(resistant && {openingRelaxations})}})});
   while (!(ending = hostLimit())) {
-    if (autonomous >= config.maxDecisions) { ending = 'decision-limit'; break; }
+    if (autonomous + (shared?.extraChoicesSpent?.() ?? 0) >= config.maxDecisions) { ending = 'decision-limit'; break; }
     const human = shared && await shared.before(boundary(), signal ? AbortSignal.any([duration, signal]) : duration,
       resistant ? relaxOpening : undefined);
     if ((ending = hostLimit())) break;
