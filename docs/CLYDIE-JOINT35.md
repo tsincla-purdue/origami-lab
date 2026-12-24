@@ -29,6 +29,10 @@ python -B -m worldmodel.continue35 status
 python -B -m worldmodel.continue35 resume
 ```
 
+Keep the continuation checkout at the Git commit printed as `sourceRevision` during preflight. The launcher checks for local changes to `worldmodel/`, `scripts/`, `src/` and the npm manifests. Resume requires the same commit, and the worker also verifies the compiled engine. Keep logs and run files outside these source directories.
+
+The fork's `summary.json` remains the original 400-sheet receipt used for verification. After the production endpoint checks pass, the launcher writes `joint-summary.json` atomically with the final counters, parent and checkpoint hashes, source revision, continuation digest, final episode evidence hash and cumulative inspection totals. Use `status` for progress.
+
 The copy keeps its social catalogue identity and the inspection experiment identity. The separate `continuation.json` binding is recorded in each new checkpoint and ledger row. The worker restores the physical policy, replay, optimizer, RNGs and learned eye. It creates empty Full memory, Full thought with the 3.3b profile (0.352 view-to-touch input scale and three 0.20 cutoffs), then Guided pursuit at the same physical boundary. A restart restores those states. Damaged committed generations require review.
 
 The host charges both kinds of inspection switch. Only completed movements advance the physical clock. A sheet closes every 2,500 paid choices, including across short episodes. The existing extension journal needs a physical upper bound of 5,250,000. The actual stop is **2,250,000 cumulative paid choices and 900 completed sheets**, regardless of generation or switch count.

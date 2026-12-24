@@ -200,6 +200,19 @@ def verify(store, plan, receipt, inputs, branch=None):
     verify_history(store, receipt, branch)
 
 
+def source_revision():
+    """Bind the continuation checkout independently of the original Grow revision."""
+    git = ["git", "--no-optional-locks"]
+    revision = subprocess.check_output([*git, "rev-parse", "--verify", "HEAD"], cwd=REPO, text=True).strip()
+    changes = subprocess.check_output(
+        [*git, "status", "--porcelain", "--untracked-files=all", "--",
+         "worldmodel", "scripts", "src", "package.json", "package-lock.json"],
+        cwd=REPO,
+    )
+    check(not changes, "local runtime changes detected, use a clean continuation checkout")
+    return revision
+
+
 def identity(plan, receipt, calibration, exclusions, smoke):
     cal = configuration("guided", calibration, None, plan["inputs"]["foundation"])["calibration"]
     check(digest(cal) == CALIBRATION, "expected the frozen Guided calibration digest")
@@ -226,6 +239,7 @@ def identity(plan, receipt, calibration, exclusions, smoke):
         modes=dict(mechanics="both", tactile=True, nextView=True, exploration=True, continual=True,
                    retrieval=True, invitations=False, inspection="learned", stage31="full", stage33="full",
                    viewTouchFeatureScale=0.352, stage34="guided"),
+        sourceRevision=source_revision(),
         engine=fingerprint(REPO / ".worldmodel-build/index.js"),
     )
 
@@ -358,6 +372,7 @@ def prepare(parent, output, calibration, exclusions=None, *, smoke=False, prefli
 
 def launch(work):
     plan, binding = read(work / "plan.json"), read(work / "continuation.json")
+    check(binding.get("sourceRevision") == source_revision(), "restore the original continuation revision before resume")
     print(json.dumps(binding, indent=2), flush=True)
     flags = ["--continuation35", "--social", "--invitations-disabled", "--stage31", "full", "--stage33", "full",
              "--thought-33b-experiment", PROFILE, "--thought-archive-mib", str(ARCHIVE_MIB),
@@ -376,6 +391,13 @@ def launch(work):
     )
     endpoint = {key: row[key] for key in ("B", "M", "I", "sheets")}
     endpoint.update(physical=status["decisions"], generation=status["episodes"], optimizerSteps=status["optimizerSteps"])
+    if not binding["smoke"]:
+        # summary.json is the immutable Grow receipt required by verify_branch.
+        checkpoint = work / "lineage" / "generations" / f"{status['episodes']:08d}.pt"
+        summary = dict(endpoint, parent=binding["checkpoint"], checkpoint=fingerprint(checkpoint),
+                       sourceRevision=binding["sourceRevision"], continuation=digest(binding),
+                       evidence=row["evidence"], totals=row["total"])
+        atomic_bytes(work / "joint-summary.json", json_bytes(summary))
     print(json.dumps(endpoint))
 
 

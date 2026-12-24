@@ -184,6 +184,13 @@ def parent(work):
     return receipt
 
 
+class Revision(unittest.TestCase):
+    def test_dirty_source(self):
+        with patch.object(subprocess, "check_output", side_effect=["abc\n", b" M worldmodel/agent.py\n"]):
+            with self.assertRaisesRegex(ValueError, "local runtime changes"):
+                c.source_revision()
+
+
 class Selection(unittest.TestCase):
     def test_one_winner(self):
         for mode in ("inspection", "guided", "thought", "recall"):
@@ -353,6 +360,14 @@ exec {shlex.quote(sys.executable)} -u -m worldmodel.test_continue35 {c.ANCHOR} {
                 with patch.dict(os.environ, CLYDIE_TEST_INTERRUPT_GENERATION="5"):
                     with self.assertRaises(subprocess.CalledProcessError):
                         c.launch(right)
+                self.assertFalse((right / "joint-summary.json").exists())
+                with (
+                    patch.object(c, "source_revision", return_value="different"),
+                    patch.object(subprocess, "run") as run_worker,
+                ):
+                    with self.assertRaisesRegex(ValueError, "continuation revision"):
+                        c.launch(right)
+                    run_worker.assert_not_called()
                 first = torch.load(right / "lineage/generations/00000004.pt", weights_only=True)
                 self.assertTrue(first["stage35"]["local"])
                 self.assertEqual(first["replay"][0]["index"], 2)
@@ -380,6 +395,17 @@ exec {shlex.quote(sys.executable)} -u -m worldmodel.test_continue35 {c.ANCHOR} {
             def result(path):
                 root = path / "lineage"
                 status = c.read(root / "status.json")
+                self.assertEqual(c.read(path / "summary.json"), receipt)
+                joint = c.read(path / "joint-summary.json")
+                binding = c.read(path / "continuation.json")
+                self.assertEqual(joint["sourceRevision"], c.source_revision())
+                self.assertEqual(joint["parent"], receipt["checkpoint"])
+                self.assertEqual(joint["continuation"], digest(binding))
+                self.assertEqual(joint["generation"], status["episodes"])
+                checkpoint = root / "generations" / f"{status['episodes']:08d}.pt"
+                self.assertEqual(joint["checkpoint"], fingerprint(checkpoint))
+                for key in ("B", "M", "I", "sheets", "evidence"):
+                    self.assertEqual(joint[key], status["stage35"][key])
                 self.assertEqual(status["stage35"]["B"], 30)
                 self.assertGreater(status["stage35"]["I"], 0)
                 self.assertEqual(status["stage35"]["sheets"], 2)
