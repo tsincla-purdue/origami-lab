@@ -22,6 +22,7 @@ const {values} = parseArgs({options: {
   milestones: {type: 'string', default: '10000,50000,100000'},
   stage28: {type: 'boolean'}, stage281: {type: 'boolean'}, social: {type: 'boolean'}, 'retrieval-off': {type: 'boolean'},
   stage282: {type: 'boolean'}, 'no-construction-gallery': {type: 'boolean'},
+  continuation35: {type: 'boolean'},
   'invitations-disabled': {type: 'boolean'},
   indefinite: {type: 'boolean'}, 'skip-diagnostics': {type: 'boolean'}, inspect: {type: 'boolean'},
 }});
@@ -79,6 +80,13 @@ for (const name of ['foundation', 'bayes', 'temporal', 'cache', 'stage15-cases']
 }
 for (const name of [...Object.keys(numbers), 'milestones']) args.push(`--${name}`, values[name]);
 if (values['skip-diagnostics']) args.push('--skip-diagnostics');
+if (values.continuation35) {
+  if (admin.length || !values.social || !values['invitations-disabled'] || values.stage34 !== 'guided' ||
+      values['pursuit-sheet'] !== undefined || values['pilot-secret-file'] || probe !== null) {
+    throw new Error('Use the verified listener-free Guided continuation.');
+  }
+  args.push('--continuation35');
+}
 if (values.social) args.push('--social');
 if (values.stage28) args.push('--stage28');
 if (values.stage281) args.push('--stage281');
@@ -132,16 +140,17 @@ try {
   const trialStop = values['pursuit-sheet'] === undefined ? Infinity :
     Number(values['pursuit-sheet']) + Number(values['paper-decisions']);
   const end = Math.min(target, trialStop, probe === null ? Infinity : status.decisions + probe);
-  while (!stop && status.decisions < end) {
-    const cap = Math.min(allowed, end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity, paper?.remaining ?? Infinity);
+  const remaining = () => values.continuation35 ? status.continuation35.until - status.stage35.B : Infinity;
+  while (!stop && status.decisions < end && remaining() > 0) {
+    const cap = Math.min(allowed, remaining(), end - status.decisions, status.recoveryEpisodeDecisions ?? Infinity, paper?.remaining ?? Infinity);
     lifetime.social?.begin(status.episodes+1,status.decisions,status.disk,paper);
     const episode = await player.playEpisode(undefined, undefined, 'compact', {
-      episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap, paper,
+      episodeIndex: status.episodes, start: status.decisions, maxDecisions: cap, paper, eye35: status.stage35,
     });
     ({status, paper} = await player.commitEpisode(episode.directory));
     console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
-      optimizerSteps: status.optimizerSteps, report: resolve(root, 'report.html')}));
-    if (!stop && status.decisions < end) ({status, paper} = await player.lifetimeStatus());
+      optimizerSteps: status.optimizerSteps, B: status.stage35?.B, report: resolve(root, 'report.html')}));
+    if (!stop && status.decisions < end && remaining() > 0) ({status, paper} = await player.lifetimeStatus());
   }
   console.log(JSON.stringify({episodes: status.episodes, decisions: status.decisions,
     optimizerSteps: status.optimizerSteps, paper:status.paper, status: resolve(root, 'status.json')}));

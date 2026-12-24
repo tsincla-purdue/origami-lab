@@ -105,6 +105,12 @@ class Lifetime:
     def __init__(self, args, store, configuration, inputs):
         self.args, self.store, self.configuration = args, store, configuration
         self.paper = store.paper_policy
+        self.continuation35 = None
+        if getattr(args, "continuation35", False):
+            from .continue35 import verify_branch
+            self.continuation35 = verify_branch(store, args, inputs)
+        elif "stage35" in (store.active or {}):
+            raise ValueError("Checkpointed inspection requires the verified continuation worker")
         self.committed_paper = store.active.get("paper") if store.active else None
         self.base = load_foundation(args.foundation)
         self.saved = checkpoint.load(args.temporal, TEMPORAL_KIND)
@@ -203,9 +209,12 @@ class Lifetime:
                 self.memory.count("evidenceMissing")
         if store.initialized:
             thought_store.activate(store, self.memory, args, inputs["foundation"], self.paper.next(),
-                                   self.agent.rng)
+                                   self.agent.rng, joint_parent=self.continuation35)
         elif args.stage33:
             raise ValueError("Start Stage 3.3 from a verified Full parent")
+        if self.continuation35:
+            from .develop35 import Eye
+            self.agent.eye35 = Eye(self)
         store.prepare()
         if args.social:
             self.social_samples = {
@@ -584,6 +593,8 @@ class Lifetime:
         if self.agent.next_view is not None:
             paper = self.paper.next()
             continuing = self.committed_paper is not None and n < paper["remaining"]
+            if self.continuation35:
+                continuing = bool(self.agent.eye35.B % self.paper.configured)
             if not (continuing and complete_boundary):
                 self.agent.next_view.censor()
             self.sheet_memory = self.agent.sheet_memory(complete=complete_boundary) if continuing else None
@@ -622,6 +633,8 @@ class Lifetime:
             memory.stats.clear()
             if memory.thought:
                 thought_store.publish(self.store, memory, state, record, raw, public, self.args.thought_archive_mib)
+        if self.continuation35:
+            self.agent.eye35.publish(self.agent, state, record, continuing)
         self.store.publish(state, record)
         if social:
             self.social_samples.update(reason for reason in reasons if reason.startswith("socialDetailed:"))
@@ -666,6 +679,7 @@ def options():
     visual = parser.add_mutually_exclusive_group()
     visual.add_argument("--stage28", action="store_true")
     visual.add_argument("--stage281", action="store_true")
+    parser.add_argument("--continuation35", action="store_true")
     parser.add_argument("--stage34", choices=PURSUIT_MODES)
     parser.add_argument("--pursuit-calibration", type=Path)
     parser.add_argument("--pursuit-sheet", type=int)

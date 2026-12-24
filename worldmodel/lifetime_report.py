@@ -42,6 +42,11 @@ def publish(runtime, phase):
         "target": runtime.args.run_target,
     }
     status["paper"] = runtime.paper.status(current)
+    if "stage35" in active:
+        status["stage35"] = current["stage35"]
+        status["continuation35"] = runtime.continuation35
+        status["paper"]["physicalAge"] = status["paper"]["age"]
+        status["paper"]["age"] = (current["stage35"]["B"] - 1) % runtime.paper.configured + 1
     if "stage281" in active:
         head = active["stage281"]["head"]
         status["visualPredictor"] = {"version": head["version"], "validation": head["validation"]}
